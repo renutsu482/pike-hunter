@@ -9,6 +9,7 @@
 #include "InputActionValue.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "PikeHunter.h"
+#include "Fishing/FishingComponent.h"
 
 APikeHunterCharacter::APikeHunterCharacter()
 {
@@ -42,6 +43,9 @@ APikeHunterCharacter::APikeHunterCharacter()
 	// Configure character movement
 	GetCharacterMovement()->BrakingDecelerationFalling = 1500.0f;
 	GetCharacterMovement()->AirControl = 0.5f;
+
+	// Fishing (charge, cast, reel in)
+	FishingComponent = CreateDefaultSubobject<UFishingComponent>(TEXT("FishingComponent"));
 }
 
 void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -59,6 +63,17 @@ void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		// Looking/Aiming
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &APikeHunterCharacter::LookInput);
 		EnhancedInputComponent->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &APikeHunterCharacter::LookInput);
+
+		// Fishing
+		if (CastAction)
+		{
+			EnhancedInputComponent->BindAction(CastAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::StartCharge);
+			EnhancedInputComponent->BindAction(CastAction, ETriggerEvent::Completed, FishingComponent.Get(), &UFishingComponent::ReleaseCast);
+		}
+		if (ReelAction)
+		{
+			EnhancedInputComponent->BindAction(ReelAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::ReelIn);
+		}
 	}
 	else
 	{

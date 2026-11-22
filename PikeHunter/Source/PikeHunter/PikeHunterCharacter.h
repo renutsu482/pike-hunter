@@ -11,6 +11,7 @@ class UInputComponent;
 class USkeletalMeshComponent;
 class UCameraComponent;
 class UInputAction;
+class UFishingComponent;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -31,7 +32,19 @@ class APikeHunterCharacter : public ACharacter
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UCameraComponent* FirstPersonCameraComponent;
 
+	/** Handles charging, casting and reeling in (server authoritative) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fishing", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UFishingComponent> FishingComponent;
+
 protected:
+
+	/** Cast Input Action (hold to charge, release to cast) */
+	UPROPERTY(EditAnywhere, Category ="Input")
+	TObjectPtr<UInputAction> CastAction;
+
+	/** Reel In Input Action */
+	UPROPERTY(EditAnywhere, Category ="Input")
+	TObjectPtr<UInputAction> ReelAction;
 
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category ="Input")
