@@ -243,7 +243,7 @@ Karakter özelleştirme (kıyafet), sonar/balık bulucu, trolling, büyük sunuc
 
 ### A. Zorunlu (Faz 0)
 1. **Epic Games Launcher → Unreal Engine 5.** Kararlı (stable) en son sürümü seç ve sabitle. Launcher'da hata ayıklama sembollerini (editor symbols for debugging) de kur.
-2. **Visual Studio 2022 (Community)** + C++ iş yükü. MSVC, Windows SDK ve .NET sürümleri seçtiğin UE sürümünün **sürüm notlarındaki** gereksinimlerle uyumlu olmalı.
+2. **Visual Studio 2026 (Community, 18.x)** + "Game development with C++" iş yükü. MSVC, Windows SDK ve .NET sürümleri seçtiğin UE sürümünün gereksinimleriyle uyumlu olmalı. Kesin kaynak: `<UE klasörü>\Engine\Config\Windows\Windows_SDK.json` (UE 5.8 için VS 2026 en az 18.0, tercih edilen MSVC 14.50.35723+, ek bileşenler: `VC.14.50.18.0.x86.x64` ve `.ATL`, Windows 11 SDK 22621).
 3. **Cursor çalışma alanını oluştur:**
    - UE Editor → Editor Preferences → General → Source Code → **Source Code Editor = Visual Studio Code**, editörü yeniden başlat.
    - Tools → **Refresh Visual Studio Code Project** (ya da `.uproject` sağ tık → Generate Project Files).
@@ -273,4 +273,5 @@ MCP, agent'ın **açık Unreal Editor'ü** doğrudan okuyup yönetmesini sağlar
 - 2026-11-22: Proje ve motor C: diskinde yer az olduğu için D: diskine kuruluyor. Repo kökü: `D:\pike-hunter`, UE kurulumu: `D:\UnrealEngine`. (UE `.uproject` klasörü `D:\pike-hunter\PikeHunter\` olacak.)
 - 2026-11-22: İlk proje şablonu: First Person (C++), Starter Content kapalı, Raytracing kapalı. Proje adı: `PikeHunter`.
 - 2026-11-22: Git + Git LFS kuruldu. `.gitignore` ve `.gitattributes` (uasset/umap lockable, png/wav/fbx vb. LFS) proje dosyalarından önce eklendi.
-- UE sürümü: kurulumdan sonra buraya yazılıp sabitlenecek.
+- 2026-11-22: **UE sürümü sabitlendi: 5.8.4** (`++UE5+Release-5.8`, CL 58902052). Kurulum yolu: `D:\UnrealEngine\UE_5.8`. Proje boyunca bu sürüm kullanılır, güncelleme yapılmaz.
+- 2026-11-22: Visual Studio **2026 Community 18.12.1** kullanılıyor (GDD'deki "2022" ifadesi düzeltildi). Kurulu MSVC: 14.50.35717 ve 14.52.37025, Windows SDK: 10.0.26100.0. İlk derlemede toolset seçimi izlenecek (ayrıntı sohbette).
