@@ -68,7 +68,7 @@ Oyuncu **solo oynayabilir (öncelik solo)**, isterse 2-4 kişilik arkadaş odas�
 
 ### 3.3 Performans (kritik, orta seviye GPU)
 - Hedef: 1080p, orta ayarlarda **stabil 60 FPS** (kendi bilgisayarında ölç).
-- Erken kararlar `[ÖNERİ]`: Lumen ve Nanite'ı **kapalı** başla, Virtual Shadow Maps yerine daha hafif gölge, ağır post-process yok. Gerçekçilik için texture/materyal kalitesi ve iyi aydınlatmaya yaslan. Ölç, sonra yükselt.
+- Erken kararlar `[KARAR]`: **Nanite açık** (Fab asset'leri için), **Lumen kapalı** (GI: None, yansıma: Screen Space), Virtual Shadow Maps yerine daha hafif gölge, ray tracing / path tracing / Substrate kapalı, ağır post-process yok. Gerçekçilik için texture/materyal kalitesi ve iyi aydınlatmaya yaslan. Ölç, sonra yükselt.
 - Her yeni görsel özellikten (su, sis, yoğun bitki örtüsü) sonra FPS kontrol et. `stat fps`, `stat unit` komutları.
 - Scalability (Düşük/Orta/Yüksek/Epic) ayar menüsü Faz 7'de, ama ayarlar hazır kurulmalı.
 
