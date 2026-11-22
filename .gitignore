@@ -1,0 +1,46 @@
+# Pike Hunter - Unreal Engine 5 .gitignore
+# Patterns have no leading slash on purpose, so they also match when the
+# .uproject lives in a sub folder (e.g. D:\pike-hunter\PikeHunter\).
+
+# --- Unreal generated folders (never commit) ---
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+
+# Packaged / staged builds
+Build/*
+!Build/**/*.ini
+!Build/**/PakBlacklist*.txt
+!Build/**/*.xcprivacy
+
+# --- Generated project files (re-create with "Generate Project Files") ---
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.xcodeproj
+*.xcworkspace
+
+# --- clangd / editor caches ---
+.cache/
+compile_commands.json
+.vscode/
+
+# --- Visual Studio / Rider ---
+*.user
+*.userosscache
+*.sln.docstates
+.idea/
+
+# --- OS junk ---
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# --- Plugin / engine build leftovers ---
+Plugins/**/Binaries/
+Plugins/**/Intermediate/
