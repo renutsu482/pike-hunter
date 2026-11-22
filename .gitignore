@@ -17,6 +17,7 @@ Build/*
 
 # --- Generated project files (re-create with "Generate Project Files") ---
 *.sln
+*.slnx
 *.suo
 *.opensdf
 *.sdf
