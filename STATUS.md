@@ -13,9 +13,20 @@ Bitti ölçütü (GDD): boş sahnede yürüyen/bakan karakter, 60 FPS, repo haz�
 - Yedek: GitHub **private** `renutsu482/pike-hunter` (HTTPS). LFS kotası 10 GiB depolama + 10 GiB/ay bant (güncel kullanım ~155 MB).
 - Oynanış testi: Play'de klavye (WASD, boşluk, fare) çalışıyor.
 
-## Sıradaki (Faz 1 öncesi)
-- [ ] Faz 1 planını yap (GDD Faz 1: 1 göl, kıyıdan balıkçılık, 1 tür turna, su, gökyüzü, atış, misina, ısırma, mücadele simülasyonu v1, yakalama ekranı; server-authoritative sınıf yapısı).
-- [ ] Skill / MCP kurulumu (isteğe bağlı, Faz 0'dan sonra). Kurmadan önce commit, her SKILL.md kurmadan önce okunur.
+## Faz 1 planı (dikey dilim, solo, çok küçük)
+Bitti ölçütü: 10 dakika oynayınca "eğlenceli mi?" sorusuna evet.
+- [ ] **1.1 Olta ve atış:** basılı tut, güç dolsun, bırakınca yem fırlasın (sunucu yetkili).
+  - [x] C++ (Cursor, commit `63dd765`, derleme 169 sn, 0 hata 0 uyarı): `Fishing/` altında `FishingTypes`, `FishingRodData` (DataAsset), `Lure` (ALure), `FishingComponent`; karakterde `FishingComponent`, `CastAction`, `ReelAction`. Güç yalnızca sunucu zamanından hesaplanıyor, RPC'de parametre yok.
+  - [ ] Editör işleri (Recep): `Content/Fishing/` klasörü, `DA_BasicRod`, `BP_Lure` (küre mesh), `IA_Cast`, `IA_Reel`, `IMC_Default` eşlemeleri (fare + gamepad), `BP_FirstPersonCharacter` bağlamaları.
+  - [ ] Play testi: basılı tut → "Cast power" yazısı, bırak → yem fırlar, R → geri çeker. Gamepad: sağ tetik / ters yüz tuşu.
+  - Bilinen sınırlar: yem yere inince tekrar atmak için önce R ile toplamak gerekiyor (durum LureLanded). `ChargeStartServerTime` `float` (uzun oturumda hassasiyet kaybı olabilir, gerekirse `double`). Yeni dosyalar için `compile_commands.json` kopyası yenilenecek (UE'de Tools → Generate Visual Studio Code Project, sonra kopyala).
+- [ ] 1.2 Su yüzeyi (yem suya düşsün, FPS ölç).
+- [ ] 1.3 Misina ve bekleme.
+- [ ] 1.4 Isırma (görsel + ses + gamepad titreşimi).
+- [ ] 1.5 Mücadele v1 (gerilim, drag, misina dayanımı, stamina).
+- [ ] 1.6 Balığı sudan alma ve yakalama ekranı.
+- [ ] Gamepad testi (Cast/Reel aksiyonları kurulurken).
+- [ ] Skill / MCP kurulumu: şimdilik **atlandı** (isteğe bağlı, gerekirse sonra, kurmadan önce commit).
 
 ## Açık konular
 - Gamepad henüz denenmedi (GDD: klavye+fare ve gamepad aynı eylemlerle). Enhanced Input aksiyonları kurulurken gamepad da test edilecek.

@@ -28,7 +28,8 @@ Bu dosya Claude'un (rehber/koordinatör) rolünü tanımlar. Cursor için kurall
 - Elle yapılacakları (Unreal Editor, Epic Launcher, ayarlar) ve Cursor'a verilecekleri **ayrı ayrı** yaz.
 
 ## Sınırlar
-- **Unreal Editor ekranını göremezsin.** FPS, `stat unit`, pembe materyal, shader derleme durumu gibi şeyler için Recep'ten **ekran görüntüsü iste**.
+- **Unreal Editor ekranını normalde göremezsin.** FPS, `stat unit`, pembe materyal, shader derleme durumu gibi şeyler için Recep'ten **ekran görüntüsü iste**.
+- **İstisna (computer use):** Recep açıkça izin verirse (oturum başına `request_access`, sadece Unreal Editor) editörde tıklama işlerini ekran görüntüsüyle kendin yapabilirsin. Önce commit at, Recep fareye/klavyeye dokunmasın, belirsiz ya da yıkıcı bir adımda (silme, üzerine yazma, Save All dışı toplu işlem) dur ve sor. Takılırsan o adımı numaralı liste olarak Recep'e bırak.
 - **Faz disiplini:** GDD yol haritasına uy. **Faz 0 bitmeden Faz 1'e geçme.**
 - Skill ve MCP kurulumu **Faz 0'dan sonra**, ve her değişiklikten **önce commit** atılarak yapılır.
 - Emin olmadığın **Unreal 5.8** bilgisini web'den doğrula, tahmin etme.
