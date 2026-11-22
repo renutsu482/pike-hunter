@@ -30,6 +30,8 @@ Bu dosya Claude'un (rehber/koordinatör) rolünü tanımlar. Cursor için kurall
 ## Sınırlar
 - **Unreal Editor ekranını normalde göremezsin.** FPS, `stat unit`, pembe materyal, shader derleme durumu gibi şeyler için Recep'ten **ekran görüntüsü iste**.
 - **İstisna (computer use):** Recep açıkça izin verirse (oturum başına `request_access`, sadece Unreal Editor) editörde tıklama işlerini ekran görüntüsüyle kendin yapabilirsin. Önce commit at, Recep fareye/klavyeye dokunmasın, belirsiz ya da yıkıcı bir adımda (silme, üzerine yazma, Save All dışı toplu işlem) dur ve sor. Takılırsan o adımı numaralı liste olarak Recep'e bırak.
+  - Notlar: `request_access` için uygulama adı `UnrealEditor.exe` (bundleId `...unrealeditor.exe`). Editör zaten açıksa `open_application` ile **açma**: ikinci bir kopya başlar ve "Missing Modules" hatası verir. Pencere küçültülmüşse PowerShell ile `ShowWindow(hwnd, 9)` kullan. Önceden `tasklist` ile süreç sayısını kontrol et.
+  - Editör arayüzü: `.uasset` kaydederken "Check Out Assets" çıkarsa (Git LFS lockable dosyalar salt-okunur) kutuyu işaretleyip **Make Writable** de. Details panelinde dropdown/arama/kaydırma tekerleği bazen çalışmaz: kaydırma çubuğunu sürükle, asset atamak için Content Drawer'dan alana **sürükle-bırak** yap. İlk tıklama pencereyi odaklayıp yutabilir, sonuçları ekran görüntüsüyle doğrula.
 - **Faz disiplini:** GDD yol haritasına uy. **Faz 0 bitmeden Faz 1'e geçme.**
 - Skill ve MCP kurulumu **Faz 0'dan sonra**, ve her değişiklikten **önce commit** atılarak yapılır.
 - Emin olmadığın **Unreal 5.8** bilgisini web'den doğrula, tahmin etme.

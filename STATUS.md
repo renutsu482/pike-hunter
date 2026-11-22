@@ -17,8 +17,10 @@ Bitti ölçütü (GDD): boş sahnede yürüyen/bakan karakter, 60 FPS, repo haz�
 Bitti ölçütü: 10 dakika oynayınca "eğlenceli mi?" sorusuna evet.
 - [ ] **1.1 Olta ve atış:** basılı tut, güç dolsun, bırakınca yem fırlasın (sunucu yetkili).
   - [x] C++ (Cursor, commit `63dd765`, derleme 169 sn, 0 hata 0 uyarı): `Fishing/` altında `FishingTypes`, `FishingRodData` (DataAsset), `Lure` (ALure), `FishingComponent`; karakterde `FishingComponent`, `CastAction`, `ReelAction`. Güç yalnızca sunucu zamanından hesaplanıyor, RPC'de parametre yok.
-  - [ ] Editör işleri (Recep): `Content/Fishing/` klasörü, `DA_BasicRod`, `BP_Lure` (küre mesh), `IA_Cast`, `IA_Reel`, `IMC_Default` eşlemeleri (fare + gamepad), `BP_FirstPersonCharacter` bağlamaları.
-  - [ ] Play testi: basılı tut → "Cast power" yazısı, bırak → yem fırlar, R → geri çeker. Gamepad: sağ tetik / ters yüz tuşu.
+  - [x] Editör işleri (Claude, computer use ile, 2026-11-23): `Content/Fishing/` (`DA_BasicRod`: 1.5 sn / 600 / 2200 / 12° / 1.0 / 80 cm, `Lure Class = BP_Lure`; `BP_Lure`: Lure alt sınıfı + 0.1 ölçekli Sphere mesh, `NoCollision`), `Content/Input/Actions/IA_Cast` + `IA_Reel`, `IMC_Default` eşlemeleri (Cast: Sol Fare + Gamepad Right Trigger Digital; Reel: R + Gamepad Face Button Left), `BP_FirstPersonCharacter`: `FishingComponent.RodData = DA_BasicRod`, `CastAction`, `ReelAction`. Hepsi kaydedildi.
+  - [x] Play testi (klavye+fare): basılı tutunca "Cast power: 70%" yazısı çıktı, bırakınca `LogPikeFishing: Cast: power 1.00, speed 2200 cm/s`, yem gökyüzünde uçtu (beyaz küre). Kısa tıklama `power 0.01, speed 622` verdi ve `Lure ... landed` günlüğe düştü. Sunucu yetkili güç hesabı çalışıyor. R = toplama (günlüğe yazılmıyor).
+  - [ ] Gamepad testi yapılmadı (eşlemeler yapıldı, fiziksel gamepad ile denenecek).
+  - Kalan küçük işler: yem yere inince tekrar atmak için R gerekiyor; güç göstergesi geçici yazı (UI Adım 1.4+); arena dışında zemin yok, uzağa atılan yem hiç inmiyor ve silinmiyor (Adım 1.2'de su/zemin ve yem ömrü).
   - Bilinen sınırlar: yem yere inince tekrar atmak için önce R ile toplamak gerekiyor (durum LureLanded). `ChargeStartServerTime` `float` (uzun oturumda hassasiyet kaybı olabilir, gerekirse `double`). Yeni dosyalar için `compile_commands.json` kopyası yenilenecek (UE'de Tools → Generate Visual Studio Code Project, sonra kopyala).
 - [ ] 1.2 Su yüzeyi (yem suya düşsün, FPS ölç).
 - [ ] 1.3 Misina ve bekleme.
