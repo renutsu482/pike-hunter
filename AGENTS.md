@@ -19,6 +19,7 @@ Bu dosya her sohbette otomatik okunur, bu yüzden kısa tutuldu. Oyun tasarımı
 - Derleme veya çalışma hatasında **tam hata mesajını** iste, tahminle değiştirme.
 - Emin olmadığın UE API'sini **uydurma**, söyle. Sürümler arası API farkı olabilir.
 - Verilen her önemli karar GDD'deki **Karar Günlüğü**'ne yazılır.
+- Görev almak için önce docs/NEXT_TASK.md dosyasını oku ve uygula; bitirince commit at ve sonucu 5 satırda özetle.
 
 ## Kod kuralları
 - **Sunucu yetkili (server-authoritative):** Oyun durumu sunucuda. İstemci girdi gönderir ve sonucu gösterir. Solo = tek oyunculu listen server. Sınıflar replication'a uygun yazılır (`Replicated`, `Server`/`Client` RPC, `GetLifetimeReplicatedProps`).
