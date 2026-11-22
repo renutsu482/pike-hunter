@@ -22,7 +22,14 @@ Bitti ölçütü: 10 dakika oynayınca "eğlenceli mi?" sorusuna evet.
   - [ ] Gamepad testi yapılmadı (eşlemeler yapıldı, fiziksel gamepad ile denenecek).
   - Kalan küçük işler: yem yere inince tekrar atmak için R gerekiyor; güç göstergesi geçici yazı (UI Adım 1.4+); arena dışında zemin yok, uzağa atılan yem hiç inmiyor ve silinmiyor (Adım 1.2'de su/zemin ve yem ömrü).
   - Bilinen sınırlar: yem yere inince tekrar atmak için önce R ile toplamak gerekiyor (durum LureLanded). `ChargeStartServerTime` `float` (uzun oturumda hassasiyet kaybı olabilir, gerekirse `double`). Yeni dosyalar için `compile_commands.json` kopyası yenilenecek (UE'de Tools → Generate Visual Studio Code Project, sonra kopyala).
-- [ ] 1.2 Su yüzeyi (yem suya düşsün, FPS ölç).
+- [x] **1.2 Su yüzeyi (basit su, karar 2026-11-23, tamamlandı):** büyük düzlem + yem için C++ su hacmi (`AFishingWater`), yem suyun yüzeyinde dursun (`LureInWater`). Water eklentisi kullanılmıyor (deneysel 0.1, Landmass + Niagara ister). İlk materyal basit translucent mavi, `Single Layer Water` materyali FPS ölçülerek sonra denenecek.
+  - [x] C++ (Cursor, commit `5eb3b42`, derleme 101 sn, 0 hata 0 uyarı): `AFishingWater` (kutu hacmi + yüzey mesh'i, sadece sunucu overlap), `ALure::EnterWater`, replike `bInWater`, `EFishingState::LureInWater`, `MaxLureFlightTimeSeconds` (6 sn), yerde tekrar atışta otomatik toplama.
+  - [x] Editör (Claude, computer use): `M_WaterSimple` (Translucent, Base Color 0F6E8C, Opacity 0.6), `BP_FishingWater` (SurfaceMesh = SM_Plane + M_WaterSimple), `Lvl_FirstPerson` içinde su aktörü: konum (2000, 0, -140), ölçek (0.2, 0.2, 1) = yaklaşık 20 m x 20 m, yüzey zeminden ~10 cm yukarıda. Hepsi kaydedildi.
+  - [x] Test (PIE, klavye+fare): kısa atış yere düştü (`landed at X=562`), 6 sn dolunca otomatik toplama çalıştı (`Lure did not land within 6.0 seconds`), orta güç `Cast: power 0.34, speed 1139` → **`Lure ... entered water ... at (X=1359.34, Z=10.00)`**, yem yüzeyde duruyor. Not: tam güç (2200 cm/s) havuzun ötesine, arenadan dışarı düşer; havuzun ortasındaki silindirin tepesine inen yem suya girmez (`landed`, Z≈310).
+  - [x] FPS (PIE, havuza bakarken, RenderRes %86.1): su açık **81.7 FPS / Frame 12.24 ms / GPU 11.50 ms**; `showflag.translucency 0` (su kapalı) **81.7 FPS / GPU 11.56 ms**. Su maliyeti ölçülemeyecek kadar küçük. Not: bu kadraj gökyüzü/kapanış kadrajından (110 FPS, GPU 7.3 ms) daha ağır, çünkü arenanın tamamını görüyor. 60 FPS hedefinin (16.6 ms) üzerinde.
+  - [ ] Gamepad testi hâlâ yapılmadı.
+  - Görsel: su şimdilik düz gri-mavi bir plaka (translucent, aydınlatma etkisiyle soluk). Dalga, yansıma, kıyı köpüğü, `Single Layer Water` Adım 1.3 ve sonrasında. Yem suya girince su sıçraması/dalga/ses yok.
+- [ ] 1.3 Göl haritası: arazi (Landscape) ile kıyı ve gerçek göl yatağı, su yüzeyi oraya taşınır (1.2 test arenasında "su birikintisi" olarak denenir).
 - [ ] 1.3 Misina ve bekleme.
 - [ ] 1.4 Isırma (görsel + ses + gamepad titreşimi).
 - [ ] 1.5 Mücadele v1 (gerilim, drag, misina dayanımı, stamina).
