@@ -32,6 +32,7 @@ compile_commands.json
 .vscode/
 *.code-workspace
 .ignore
+__pycache__/
 
 # --- Visual Studio / Rider ---
 *.user
