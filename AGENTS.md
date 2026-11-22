@@ -28,7 +28,9 @@ Bu dosya her sohbette otomatik okunur, bu yüzden kısa tutuldu. Oyun tasarımı
 - Kayıt: `USaveGame`.
 
 ## Performans (kritik)
-- Hedef: 1080p, orta ayar, stabil 60 FPS. Lumen/Nanite/Virtual Shadow Maps **kapalı** başla.
+- Hedef: 1080p, orta ayar, stabil 60 FPS.
+- Kapalı başla: **Lumen** (GI: None, yansıma: Screen Space), **Virtual Shadow Maps**, **ray tracing / path tracing** ve **Substrate**. Her birini sadece FPS ölçerek ve proje sahibine sorarak aç.
+- **Nanite açık** kalır. Sebep: Fab asset'leri.
 - Her ağır görsel özellikten sonra **FPS ölçtür** (`stat fps`, `stat unit`) ve sonucu söyle.
 
 ## Derleme
