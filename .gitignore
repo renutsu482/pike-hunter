@@ -30,6 +30,8 @@ Build/*
 .cache/
 compile_commands.json
 .vscode/
+*.code-workspace
+.ignore
 
 # --- Visual Studio / Rider ---
 *.user

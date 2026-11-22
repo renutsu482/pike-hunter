@@ -1,0 +1,8 @@
+# clangd config for Pike Hunter (UE 5.8).
+# UE's generated compile database has no language standard flag, so clangd
+# falls back to C++14 and reports false errors. UE 5.8 needs C++20.
+CompileFlags:
+  Add:
+    - /std:c++20
+    # UE_PRIVATE_APPEND_VA_ARG_COUNT trips this clang warning, harmless for MSVC builds.
+    - -Wno-invalid-token-paste
