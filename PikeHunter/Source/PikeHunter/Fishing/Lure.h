@@ -8,9 +8,13 @@
 
 class USphereComponent;
 class UProjectileMovementComponent;
+class AFishingWater;
 
-/** Broadcast on the server when the lure comes to rest. */
+/** Broadcast on the server when the lure comes to rest on the ground. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLureLanded);
+
+/** Broadcast on the server when the lure reaches a water surface. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLureEnteredWater);
 
 /**
  * Lure thrown by the fishing component. Has no mesh; add one in a Blueprint subclass.
@@ -28,13 +32,24 @@ public:
 	/** Server only. Starts the flight of the lure. */
 	void Launch(const FVector& InVelocity, float InGravityScale, AActor* InCaster);
 
-	/** Fired on the server when the lure stops moving. */
+	/** Server only. Stops the lure and places it on the water surface. Does nothing if already landed or in water. */
+	void EnterWater(AFishingWater* Water);
+
+	/** Fired on the server when the lure stops moving on the ground. */
 	UPROPERTY(BlueprintAssignable, Category="Fishing")
 	FOnLureLanded OnLureLanded;
 
-	/** True once the lure has come to rest. */
+	/** Fired on the server when the lure comes to rest on a water surface. */
+	UPROPERTY(BlueprintAssignable, Category="Fishing")
+	FOnLureEnteredWater OnLureEnteredWater;
+
+	/** True once the lure has come to rest on the ground. */
 	UPROPERTY(ReplicatedUsing=OnRep_bLanded, BlueprintReadOnly, Category="Fishing")
 	bool bLanded = false;
+
+	/** True once the lure is floating on a water surface. */
+	UPROPERTY(ReplicatedUsing=OnRep_bInWater, BlueprintReadOnly, Category="Fishing")
+	bool bInWater = false;
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
@@ -44,6 +59,9 @@ protected:
 
 	UFUNCTION()
 	void OnRep_bLanded();
+
+	UFUNCTION()
+	void OnRep_bInWater();
 
 	UFUNCTION()
 	void HandleProjectileStop(const FHitResult& ImpactResult);

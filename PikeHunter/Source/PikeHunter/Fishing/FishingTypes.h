@@ -19,5 +19,7 @@ enum class EFishingState : uint8
 	/** Lure was thrown and is flying. */
 	LureInFlight,
 	/** Lure came to rest (ground or water surface). */
-	LureLanded
+	LureLanded,
+	/** Lure is floating on a water surface. */
+	LureInWater
 };

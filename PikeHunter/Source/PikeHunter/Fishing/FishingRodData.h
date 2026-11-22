@@ -39,6 +39,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Casting")
 	float LureGravityScale = 1.f;
 
+	/** If the lure does not land on the ground or reach water within this time, it is reeled in automatically (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Casting", meta=(ClampMin="0.5"))
+	float MaxLureFlightTimeSeconds = 6.f;
+
 	/** Distance in front of the view location where the lure spawns (cm). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Casting")
 	float LureSpawnForwardOffset = 80.f;

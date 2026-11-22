@@ -2,6 +2,7 @@
 
 #include "Fishing/Lure.h"
 #include "Fishing/FishingTypes.h"
+#include "Fishing/FishingWater.h"
 #include "Components/SphereComponent.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Net/UnrealNetwork.h"
@@ -55,15 +56,48 @@ void ALure::Launch(const FVector& InVelocity, float InGravityScale, AActor* InCa
 		SetOwner(InCaster);
 	}
 
+	// The lure may already be floating if it spawned inside a water volume. Do not restart its flight.
+	if (bInWater)
+	{
+		return;
+	}
+
 	bLanded = false;
 	ProjectileMovement->ProjectileGravityScale = InGravityScale;
 	ProjectileMovement->Velocity = InVelocity;
 	ProjectileMovement->UpdateComponentVelocity();
 }
 
+void ALure::EnterWater(AFishingWater* Water)
+{
+	if (!HasAuthority())
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("ALure::EnterWater called on a client, ignoring."));
+		return;
+	}
+
+	if (!Water || bLanded || bInWater)
+	{
+		return;
+	}
+
+	// Set first: StopSimulating() fires OnProjectileStop, and HandleProjectileStop must not report a ground landing.
+	bInWater = true;
+
+	ProjectileMovement->StopSimulating(FHitResult());
+
+	// Keep XY, snap Z to the water surface. Teleport, no sweep.
+	FVector NewLocation = GetActorLocation();
+	NewLocation.Z = Water->GetSurfaceWorldZ();
+	SetActorLocation(NewLocation, false, nullptr, ETeleportType::TeleportPhysics);
+
+	UE_LOG(LogPikeFishing, Log, TEXT("Lure '%s' entered water '%s' at %s"), *GetName(), *Water->GetName(), *NewLocation.ToCompactString());
+	OnLureEnteredWater.Broadcast();
+}
+
 void ALure::HandleProjectileStop(const FHitResult& ImpactResult)
 {
-	if (!HasAuthority() || bLanded)
+	if (!HasAuthority() || bLanded || bInWater)
 	{
 		return;
 	}
@@ -78,9 +112,15 @@ void ALure::OnRep_bLanded()
 	UE_LOG(LogPikeFishing, Verbose, TEXT("Lure '%s' bLanded replicated: %d"), *GetName(), bLanded);
 }
 
+void ALure::OnRep_bInWater()
+{
+	UE_LOG(LogPikeFishing, Verbose, TEXT("Lure '%s' bInWater replicated: %d"), *GetName(), bInWater);
+}
+
 void ALure::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(ALure, bLanded);
+	DOREPLIFETIME(ALure, bInWater);
 }

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Fishing/FishingTypes.h"
+#include "TimerManager.h"
 #include "FishingComponent.generated.h"
 
 class ALure;
@@ -66,6 +67,16 @@ protected:
 	UFUNCTION()
 	void HandleLureLanded();
 
+	/** Bound to ALure::OnLureEnteredWater on the server. */
+	UFUNCTION()
+	void HandleLureEnteredWater();
+
+	/** Server only. Called when the flight time limit runs out. */
+	void HandleFlightTimeExpired();
+
+	/** Server only. Cancels the flight time limit timer. */
+	void ClearFlightTimer();
+
 	/** Current server world time in seconds (0 if there is no game state yet). */
 	double GetServerNow() const;
 
@@ -83,4 +94,7 @@ protected:
 
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fishing")
 	TObjectPtr<ALure> ActiveLure;
+
+	/** Server only. Fires when the lure has been in the air for too long. */
+	FTimerHandle FlightTimerHandle;
 };

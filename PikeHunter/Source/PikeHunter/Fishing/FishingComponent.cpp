@@ -49,6 +49,14 @@ void UFishingComponent::ReelIn()
 
 void UFishingComponent::Server_StartCharge_Implementation()
 {
+	// A lure resting on the ground is simply picked up, so the player can cast again without reeling in.
+	// A lure floating in water must be reeled in first (fishing flow).
+	if (State == EFishingState::LureLanded)
+	{
+		DestroyActiveLure();
+		State = EFishingState::Idle;
+	}
+
 	if (State != EFishingState::Idle)
 	{
 		return;
@@ -102,16 +110,28 @@ void UFishingComponent::Server_ReleaseCast_Implementation()
 	}
 
 	NewLure->OnLureLanded.AddDynamic(this, &UFishingComponent::HandleLureLanded);
+	NewLure->OnLureEnteredWater.AddDynamic(this, &UFishingComponent::HandleLureEnteredWater);
 	NewLure->Launch(AimDirection * CastSpeed, RodData->LureGravityScale, OwnerPawn);
 
 	ActiveLure = NewLure;
 	State = EFishingState::LureInFlight;
 
+	// If the lure does not land or reach water in time, it is picked up automatically.
+	World->GetTimerManager().SetTimer(FlightTimerHandle, this, &UFishingComponent::HandleFlightTimeExpired, RodData->MaxLureFlightTimeSeconds, false);
+
 	UE_LOG(LogPikeFishing, Log, TEXT("Cast: power %.2f, speed %.0f cm/s"), ChargeAlpha, CastSpeed);
+
+	// The lure can already be in water at spawn (before the delegate was bound), so handle that case here.
+	if (NewLure->bInWater)
+	{
+		HandleLureEnteredWater();
+	}
 }
 
 void UFishingComponent::Server_ReelIn_Implementation()
 {
+	// Works for every state that holds a lure (in flight, on the ground, in water).
+	ClearFlightTimer();
 	DestroyActiveLure();
 	State = EFishingState::Idle;
 }
@@ -120,7 +140,37 @@ void UFishingComponent::HandleLureLanded()
 {
 	if (State == EFishingState::LureInFlight)
 	{
+		ClearFlightTimer();
 		State = EFishingState::LureLanded;
+	}
+}
+
+void UFishingComponent::HandleLureEnteredWater()
+{
+	if (State == EFishingState::LureInFlight)
+	{
+		ClearFlightTimer();
+		State = EFishingState::LureInWater;
+	}
+}
+
+void UFishingComponent::HandleFlightTimeExpired()
+{
+	if (State != EFishingState::LureInFlight)
+	{
+		return;
+	}
+
+	UE_LOG(LogPikeFishing, Warning, TEXT("Lure did not land within %.1f seconds, reeling it in automatically."), RodData ? RodData->MaxLureFlightTimeSeconds : 0.f);
+	DestroyActiveLure();
+	State = EFishingState::Idle;
+}
+
+void UFishingComponent::ClearFlightTimer()
+{
+	if (const UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(FlightTimerHandle);
 	}
 }
 
@@ -129,6 +179,7 @@ void UFishingComponent::DestroyActiveLure()
 	if (ActiveLure)
 	{
 		ActiveLure->OnLureLanded.RemoveDynamic(this, &UFishingComponent::HandleLureLanded);
+		ActiveLure->OnLureEnteredWater.RemoveDynamic(this, &UFishingComponent::HandleLureEnteredWater);
 		ActiveLure->Destroy();
 		ActiveLure = nullptr;
 	}
