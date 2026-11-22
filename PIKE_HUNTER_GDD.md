@@ -274,4 +274,5 @@ MCP, agent'ın **açık Unreal Editor'ü** doğrudan okuyup yönetmesini sağlar
 - 2026-11-22: İlk proje şablonu: First Person (C++), Starter Content kapalı, Raytracing kapalı. Proje adı: `PikeHunter`.
 - 2026-11-22: Git + Git LFS kuruldu. `.gitignore` ve `.gitattributes` (uasset/umap lockable, png/wav/fbx vb. LFS) proje dosyalarından önce eklendi.
 - 2026-11-22: **UE sürümü sabitlendi: 5.8.4** (`++UE5+Release-5.8`, CL 58902052). Kurulum yolu: `D:\UnrealEngine\UE_5.8`. Proje boyunca bu sürüm kullanılır, güncelleme yapılmaz.
+- 2026-11-22: Render baseline: GI = None (0), yansıma = Screen Space (2), Virtual Shadow Maps, Lumen HW RT, ray tracing, path tracing ve Substrate **kapalı** (UE 5.8.4 `EngineTypes.h` ile değerler doğrulandı). **Nanite açık kalır** (sebep: Fab asset'leri). Her özellik sadece FPS ölçülerek ve proje sahibine sorularak açılır. Not: GDD 3.3'teki "Nanite kapalı başla" önerisinin yerine bu karar geçerlidir.
 - 2026-11-22: Visual Studio **2026 Community 18.12.1** kullanılıyor (GDD'deki "2022" ifadesi düzeltildi). Kurulu MSVC: 14.50.35717 ve 14.52.37025, Windows SDK: 10.0.26100.0. İlk derlemede toolset seçimi izlenecek (ayrıntı sohbette).
