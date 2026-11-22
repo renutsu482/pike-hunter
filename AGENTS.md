@@ -34,5 +34,14 @@ Bu dosya her sohbette otomatik okunur, bu yüzden kısa tutuldu. Oyun tasarımı
 - Her ağır görsel özellikten sonra **FPS ölçtür** (`stat fps`, `stat unit`) ve sonucu söyle.
 
 ## Derleme
-- Ctrl+Shift+B → `<Proje>Editor Win64 Development`. Hata ayıklama (debug) **Visual Studio**'da yapılır (Cursor'da MS debugger çalışmaz).
+- Ctrl+Shift+B → `<Proje>Editor Win64 Development` (**sadece UE editörü kapalıyken**, aşağıdaki hatırlatma kurallarına bak). Hata ayıklama (debug) **Visual Studio**'da yapılır (Cursor'da MS debugger çalışmaz).
 - `Binaries/`, `Intermediate/`, `Saved/`, `DerivedDataCache/` commit edilmez. Büyük dosyalar Git LFS.
+
+## Derleme ve yeniden başlatma hatırlatmaları
+Her değişiklikten sonra proje sahibine **ne yapması gerektiğini açıkça söyle**. Hangi değişiklik hangi eylemi gerektirir:
+- Sadece `.ini` config değiştiyse: "Editörü kapat ve yeniden aç."
+- `.cpp` içinde **yalnızca fonksiyon gövdesi** değiştiyse ve editör açıksa: "Editörde Ctrl+Alt+F11 (Live Coding) ile derle."
+- `.h` değiştiyse (yeni sınıf, `UPROPERTY`, `UFUNCTION`), `Build.cs`, `.uproject` veya eklenti değiştiyse: "Editörü kapat, Ctrl+Shift+B ile derle, editörü yeniden aç."
+- Editör açıkken **Ctrl+Shift+B ile derlemeyi önerme**, dosyalar kilitlenir.
+- Blueprint, harita ve materyal (`.uasset`/`.umap`) işlerini Cursor yapamaz. Editörde yapılacak adımları **numaralı** yaz.
+- Render veya materyal ayarı gibi **shader'ları yeniden derleten** değişikliklerde uyar: "Uzun sürebilir, tarayıcıları kapat."
