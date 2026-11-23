@@ -38,9 +38,8 @@ enum class EShopResult : uint8
 static constexpr int32 EquipmentCategoryCount = 4;
 
 /**
- * Per-item gameplay modifiers. Defined and shown in the inventory UI;
- * NOT applied to cast/fight physics until step 2.5.
- * Neutral defaults leave gameplay unchanged when read.
+ * Per-item gameplay modifiers. Applied to cast / bite / fight via FEffectiveTackle.
+ * Neutral defaults (1 / 0) leave gameplay unchanged when merged.
  */
 USTRUCT(BlueprintType)
 struct FEquipmentStats
@@ -74,6 +73,45 @@ struct FEquipmentStats
 	float BiteWaitMultiplier = 1.f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stats")
+	float SizeBias = 0.f;
+};
+
+/**
+ * Merged loadout modifiers from the four equipped categories.
+ * Multipliers start at 1; bonuses / SizeBias at 0; line fields 0 = use rod defaults.
+ */
+USTRUCT(BlueprintType)
+struct FEffectiveTackle
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Tackle")
+	float CastSpeedMultiplier = 1.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Tackle")
+	float BiteWindowBonusSeconds = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Tackle")
+	float MaxDragMultiplier = 1.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Tackle")
+	float ReelPowerMultiplier = 1.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Tackle")
+	float ReelSpeedMultiplier = 1.f;
+
+	/** 0 = keep UFishingRodData::LineBreakKg. */
+	UPROPERTY(BlueprintReadOnly, Category="Tackle")
+	float LineBreakKg = 0.f;
+
+	/** 0 = keep UFishingRodData::MaxLineLengthCm. */
+	UPROPERTY(BlueprintReadOnly, Category="Tackle")
+	float MaxLineLengthCm = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Tackle")
+	float BiteWaitMultiplier = 1.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Tackle")
 	float SizeBias = 0.f;
 };
 

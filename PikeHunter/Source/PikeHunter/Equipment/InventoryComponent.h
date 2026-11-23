@@ -16,7 +16,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPikeInventory, Log, All);
 
 /**
  * Server-authoritative ownership and loadout. Local menu state is not replicated.
- * Equipment stats are stored but not applied to fishing until step 2.5.
+ * Equipped stats are merged via GetEffectiveStats() and applied by FishingComponent.
  */
 UCLASS(ClassGroup=(Equipment), meta=(BlueprintSpawnableComponent))
 class UInventoryComponent : public UActorComponent
@@ -43,6 +43,21 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	const UEquipmentCatalog* ResolveCatalog() const;
+
+	/**
+	 * Merge four catalog items into one effective loadout.
+	 * Missing / unknown ids fall back to that category's starter. Null catalog → neutral.
+	 */
+	static FEffectiveTackle MergeStats(
+		const UEquipmentCatalog* InCatalog,
+		FName RodId,
+		FName ReelId,
+		FName LineId,
+		FName LureId);
+
+	/** Equipped (or starter fallback) merged stats. Neutral if catalog missing. */
+	UFUNCTION(BlueprintPure, Category="Equipment")
+	FEffectiveTackle GetEffectiveStats() const;
 
 	/**
 	 * Server: grant an item if it exists in the catalog and is not already owned.

@@ -242,6 +242,94 @@ const FEquipmentDef* UInventoryComponent::GetEquippedDef(EEquipmentCategory Cate
 	return Cat->Find(GetEquipped(Category));
 }
 
+FEffectiveTackle UInventoryComponent::MergeStats(
+	const UEquipmentCatalog* InCatalog,
+	FName RodId,
+	FName ReelId,
+	FName LineId,
+	FName LureId)
+{
+	FEffectiveTackle Result;
+	if (!InCatalog)
+	{
+		return Result;
+	}
+
+	auto ResolveDef = [InCatalog](FName Id, EEquipmentCategory Category) -> const FEquipmentDef*
+	{
+		const FEquipmentDef* Def = InCatalog->Find(Id);
+		if (!Def)
+		{
+			Def = InCatalog->Find(InCatalog->GetStarterId(Category));
+		}
+		return Def;
+	};
+
+	const FEquipmentDef* Defs[EquipmentCategoryCount] = {
+		ResolveDef(RodId, EEquipmentCategory::Rod),
+		ResolveDef(ReelId, EEquipmentCategory::Reel),
+		ResolveDef(LineId, EEquipmentCategory::Line),
+		ResolveDef(LureId, EEquipmentCategory::Lure)
+	};
+
+	for (const FEquipmentDef* Def : Defs)
+	{
+		if (!Def)
+		{
+			continue;
+		}
+
+		const FEquipmentStats& S = Def->Stats;
+		Result.CastSpeedMultiplier *= S.CastSpeedMultiplier;
+		Result.BiteWindowBonusSeconds += S.BiteWindowBonusSeconds;
+		Result.MaxDragMultiplier *= S.MaxDragMultiplier;
+		Result.ReelPowerMultiplier *= S.ReelPowerMultiplier;
+		Result.ReelSpeedMultiplier *= S.ReelSpeedMultiplier;
+		Result.BiteWaitMultiplier *= S.BiteWaitMultiplier;
+		Result.SizeBias = FMath::Clamp(Result.SizeBias + S.SizeBias, 0.f, 1.f);
+
+		if (Def->Category == EEquipmentCategory::Line)
+		{
+			if (S.LineBreakKg > 0.f)
+			{
+				Result.LineBreakKg = S.LineBreakKg;
+			}
+			if (S.MaxLineLengthCm > 0.f)
+			{
+				Result.MaxLineLengthCm = S.MaxLineLengthCm;
+			}
+		}
+	}
+
+	return Result;
+}
+
+FEffectiveTackle UInventoryComponent::GetEffectiveStats() const
+{
+	const UEquipmentCatalog* Cat = ResolveCatalog();
+	if (!Cat)
+	{
+		return FEffectiveTackle();
+	}
+
+	auto ResolveId = [this, Cat](EEquipmentCategory Category) -> FName
+	{
+		FName Id = GetEquipped(Category);
+		if (Id.IsNone())
+		{
+			Id = Cat->GetStarterId(Category);
+		}
+		return Id;
+	};
+
+	return MergeStats(
+		Cat,
+		ResolveId(EEquipmentCategory::Rod),
+		ResolveId(EEquipmentCategory::Reel),
+		ResolveId(EEquipmentCategory::Line),
+		ResolveId(EEquipmentCategory::Lure));
+}
+
 bool UInventoryComponent::GrantItem(FName ItemId, bool bAutosave)
 {
 	AActor* OwnerActor = GetOwner();

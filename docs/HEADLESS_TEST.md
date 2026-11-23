@@ -24,7 +24,9 @@ Modlar:
 - `pike.fishing.autotest 13` = savaş yok; 2000 sahte yakalama ile tempo (pacing) simülasyonu → `PACING OK`
 - `pike.fishing.autotest 14` = savaş yok; mağaza satın alma doğrulama → `SHOP OK` (slotu **silmeden** bırakır; `lure_jerkbait` sahip+kuşanılmış)
 - `pike.fishing.autotest 15` = savaş yok; **ayrı süreçte**, mod 14'ün bıraktığı mağaza kalıcılığı → `SHOP PERSIST OK`
-- Süre: mod 1–2, 8–15 için ~90 sn, mücadele modları (3–7) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 16` = savaş yok; saf simülasyon: starter / mid / pro donanımda 200'er mücadele → `TACKLE OK`
+- `pike.fishing.autotest 17` = mid donanım kuşan → atış + ısırma + hook → canlı çarpan doğrulama → `TACKLE LIVE OK`, sonra `DONE`
+- Süre: mod 1–2, 8–17 için ~90 sn, mücadele modları (3–7) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234** (tekrarlanabilir)
 - Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12 ve 15 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
@@ -76,13 +78,14 @@ Beklenen kuşanma: rod_trail, reel_smooth, line_mono (starter), lure_spoon (star
 ```
 AutoTest: starting charge
 AutoTest: releasing cast
-Cast: power 1.00, speed 2200 cm/s
+Cast: power 1.00, speed 2200 cm/s (rod x1.00)
 Lure ... entered water ...
-Bite scheduled in X.X s
+Bite scheduled in X.X s (lure x1.00)
 Bite: fish is biting, window 1.5 s
 AutoTest: bite seen, hooking in 0.3 s
 AutoTest: setting hook
 Hook set: reaction time 0.30 s
+Tackle: drag 12.0 kg, reel 6.0 kg @ 180 cm/s, line 10 kg / 5500 cm
 Fight started: distance NNNN cm, size alpha X.XX
 AutoTest: DONE
 ```
@@ -92,9 +95,9 @@ AutoTest: DONE
 ```
 AutoTest: starting charge
 AutoTest: releasing cast
-Cast: power 1.00, ...
+Cast: power 1.00, speed 2200 cm/s (rod x1.00)
 Lure ... entered water ...
-Bite scheduled in X.X s
+Bite scheduled in X.X s (lure x1.00)
 Bite: fish is biting, window 1.5 s
 Fish escaped: no reaction within 1.5 s
 AutoTest: DONE
@@ -242,6 +245,38 @@ AutoTest: running shop persist checks
 AutoTest: SHOP PERSIST OK
 AutoTest: DONE
 ```
+
+## Beklenen günlük satırları (`autotest 16`)
+
+```
+AutoTest: running tackle sim
+AutoTest: tackle starter landed=NN% broke=NN% lost=NN% avgTime=N.N s avgSize=NN cm
+AutoTest: tackle mid landed=NN% broke=NN% lost=NN% avgTime=N.N s avgSize=NN cm
+AutoTest: tackle pro landed=NN% broke=NN% lost=NN% avgTime=N.N s avgSize=NN cm
+AutoTest: TACKLE OK
+AutoTest: DONE
+```
+
+Hedefler: starter `landed >= 30%`, pro `landed <= 97%`, landed monoton artan (eşitlikte avgTime azalan), `avgSize` starter < mid < pro.
+
+## Beklenen günlük satırları (`autotest 17`)
+
+```
+AutoTest: tackle live mid gear equipped
+AutoTest: starting charge
+AutoTest: releasing cast
+Cast: power 1.00, speed 2530 cm/s (rod x1.15)
+...
+Bite scheduled in X.X s (lure x0.85)   # X.X ∈ [3.4, 10.2]
+Bite: fish is biting, window 1.7 s
+...
+Tackle: drag 16.8 kg, reel 6.9 kg @ 225 cm/s, line 16 kg / 6500 cm
+Fight started: ...
+AutoTest: TACKLE LIVE OK
+AutoTest: DONE
+```
+
+(Mid donanım `FEquipmentStats`: rod_trail cast×1.15 / window+0.2, reel_smooth drag×1.4 / reelPower×1.15 / reelSpeed×1.25, line_braid 16 kg / 6500 cm, lure_jerkbait wait×0.85.)
 
 ## Beklenen günlük satırları (`autotest 4`)
 

@@ -2,12 +2,11 @@
 
 #include "Fishing/FishingFight.h"
 #include "Fishing/FishData.h"
-#include "Fishing/FishingRodData.h"
 
-void FFishingFightSim::Init(float InDistanceCm, int32 Seed, const UFishData& Fish, const UFishingRodData& Rod, float InPullScale)
+void FFishingFightSim::Init(float InDistanceCm, int32 Seed, const UFishData& Fish, const FFightTackle& Tackle, float InPullScale)
 {
 	Rng.Initialize(Seed);
-	DistanceCm = FMath::Clamp(InDistanceCm, 0.f, Rod.MaxLineLengthCm);
+	DistanceCm = FMath::Clamp(InDistanceCm, 0.f, Tackle.MaxLineLengthCm);
 	Stamina = 1.f;
 	Tension = 0.f;
 	BreakTimer = 0.f;
@@ -97,7 +96,7 @@ void FFishingFightSim::AdvancePhase(const UFishData& Fish)
 	}
 }
 
-FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& Input, const UFishingRodData& Rod, const UFishData& Fish)
+FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& Input, const FFightTackle& Tackle, const UFishData& Fish)
 {
 	FFishingFightResult Result;
 	if (bFinished || Dt <= 0.f)
@@ -111,7 +110,7 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 	FightTimeSeconds += Dt;
 
 	// Near-shore last dash: if close but not exhausted, force a run.
-	if (DistanceCm <= Rod.LandDistanceCm && Stamina > Fish.ExhaustedStamina && Phase != EFishPhase::Running)
+	if (DistanceCm <= Tackle.LandDistanceCm && Stamina > Fish.ExhaustedStamina && Phase != EFishPhase::Running)
 	{
 		BeginPhase(EFishPhase::Running, Fish);
 	}
@@ -127,21 +126,21 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 	const float FishPull = PhasePull * StaminaMul * PullScale;
 
 	const float Drag01 = FMath::Clamp(Input.Drag01, 0.f, 1.f);
-	const float DragForce = Drag01 * Rod.MaxDragKg;
+	const float DragForce = Drag01 * Tackle.MaxDragKg;
 	const float SafeDragForce = FMath::Max(DragForce, KINDA_SMALL_NUMBER);
-	const float RawLoad = FishPull + (Input.bReeling ? Rod.ReelPowerKg : 0.f);
+	const float RawLoad = FishPull + (Input.bReeling ? Tackle.ReelPowerKg : 0.f);
 	const float Load = FMath::Min(RawLoad, DragForce);
-	const float SafeBreakKg = FMath::Max(Rod.LineBreakKg, KINDA_SMALL_NUMBER);
+	const float SafeBreakKg = FMath::Max(Tackle.LineBreakKg, KINDA_SMALL_NUMBER);
 	Tension = Load / SafeBreakKg;
 
 	bool bPaidOutToMax = false;
 	if (RawLoad > DragForce)
 	{
 		const float SlipAlpha = FMath::Clamp((RawLoad - DragForce) / SafeDragForce, 0.f, 1.f);
-		const float SlipDelta = Rod.SlipSpeedMaxCmPerSec * SlipAlpha * Dt;
-		if (DistanceCm + SlipDelta >= Rod.MaxLineLengthCm)
+		const float SlipDelta = Tackle.SlipSpeedMaxCmPerSec * SlipAlpha * Dt;
+		if (DistanceCm + SlipDelta >= Tackle.MaxLineLengthCm)
 		{
-			DistanceCm = Rod.MaxLineLengthCm;
+			DistanceCm = Tackle.MaxLineLengthCm;
 			bPaidOutToMax = true;
 		}
 		else
@@ -151,12 +150,12 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 	}
 	else if (Input.bReeling)
 	{
-		const float SafeReelPower = FMath::Max(Rod.ReelPowerKg, KINDA_SMALL_NUMBER);
-		const float Net = FMath::Clamp((Rod.ReelPowerKg - FishPull) / SafeReelPower, -1.f, 1.f);
-		DistanceCm -= Rod.ReelSpeedCmPerSec * Net * Dt;
+		const float SafeReelPower = FMath::Max(Tackle.ReelPowerKg, KINDA_SMALL_NUMBER);
+		const float Net = FMath::Clamp((Tackle.ReelPowerKg - FishPull) / SafeReelPower, -1.f, 1.f);
+		DistanceCm -= Tackle.ReelSpeedCmPerSec * Net * Dt;
 	}
 
-	DistanceCm = FMath::Clamp(DistanceCm, 0.f, Rod.MaxLineLengthCm);
+	DistanceCm = FMath::Clamp(DistanceCm, 0.f, Tackle.MaxLineLengthCm);
 
 	// Stamina
 	float StaminaDelta = 0.f;
@@ -165,17 +164,17 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 		StaminaDelta -= Fish.StaminaDrainRunPerSec * Dt;
 	}
 	StaminaDelta -= Tension * Fish.StaminaDrainPerTensionPerSec * Dt;
-	if (Tension < Rod.SlackTensionThreshold)
+	if (Tension < Tackle.SlackTensionThreshold)
 	{
 		StaminaDelta += Fish.StaminaRecoverPerSecWhenSlack * Dt;
 	}
 	Stamina = FMath::Clamp(Stamina + StaminaDelta, 0.f, 1.f);
 
 	// Line break
-	if (Tension > Rod.BreakTensionThreshold)
+	if (Tension > Tackle.BreakTensionThreshold)
 	{
 		BreakTimer += Dt;
-		if (BreakTimer >= Rod.BreakTimeSeconds)
+		if (BreakTimer >= Tackle.BreakTimeSeconds)
 		{
 			bFinished = true;
 			ResultState = EFishingState::LineBroken;
@@ -191,10 +190,10 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 
 	// Slack throw during an active surge
 	const bool bSurging = (Phase == EFishPhase::Running || Phase == EFishPhase::HeadShake);
-	if (Tension < Rod.SlackTensionThreshold && bSurging)
+	if (Tension < Tackle.SlackTensionThreshold && bSurging)
 	{
 		SlackTimer += Dt;
-		if (SlackTimer >= Rod.SlackTimeSeconds)
+		if (SlackTimer >= Tackle.SlackTimeSeconds)
 		{
 			bFinished = true;
 			bLostToSlack = true;
@@ -211,7 +210,7 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 	}
 
 	// Line fully paid out (hit the spool while the fish was taking line)
-	if (bPaidOutToMax || DistanceCm >= Rod.MaxLineLengthCm)
+	if (bPaidOutToMax || DistanceCm >= Tackle.MaxLineLengthCm)
 	{
 		bFinished = true;
 		bLostToSlack = false;
@@ -223,7 +222,7 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 	}
 
 	// Land when close and exhausted
-	if (DistanceCm <= Rod.LandDistanceCm && Stamina <= Fish.ExhaustedStamina)
+	if (DistanceCm <= Tackle.LandDistanceCm && Stamina <= Fish.ExhaustedStamina)
 	{
 		bFinished = true;
 		ResultState = EFishingState::Landed;

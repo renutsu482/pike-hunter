@@ -59,16 +59,18 @@ UEquipmentCatalog::UEquipmentCatalog()
 		EEquipmentCategory::Reel, 0, 1, ReelStarter));
 
 	FEquipmentStats ReelSmooth;
-	ReelSmooth.MaxDragMultiplier = 1.15f;
-	ReelSmooth.ReelSpeedMultiplier = 1.1f;
+	// Drag must keep pace with stronger lines so tension (and stamina drain) stay useful.
+	ReelSmooth.MaxDragMultiplier = 1.4f;
+	ReelSmooth.ReelSpeedMultiplier = 1.25f;
+	ReelSmooth.ReelPowerMultiplier = 1.15f;
 	Items.Add(MakeDef(
 		FName(TEXT("reel_smooth")), TEXT("Smooth Reel"),
 		TEXT("Stronger drag and slightly faster retrieve."),
 		EEquipmentCategory::Reel, 180, 3, ReelSmooth));
 
 	FEquipmentStats ReelPro;
-	ReelPro.MaxDragMultiplier = 1.3f;
-	ReelPro.ReelSpeedMultiplier = 1.25f;
+	ReelPro.MaxDragMultiplier = 1.45f;
+	ReelPro.ReelSpeedMultiplier = 1.3f;
 	ReelPro.ReelPowerMultiplier = 1.15f;
 	Items.Add(MakeDef(
 		FName(TEXT("reel_pro")), TEXT("Pro Reel"),
@@ -93,7 +95,7 @@ UEquipmentCatalog::UEquipmentCatalog()
 
 	FEquipmentStats LineFluoro;
 	LineFluoro.LineBreakKg = 22.f;
-	LineFluoro.MaxLineLengthCm = 8000.f;
+	LineFluoro.MaxLineLengthCm = 7200.f;
 	Items.Add(MakeDef(
 		FName(TEXT("line_fluoro")), TEXT("22 kg Fluoro Braid"),
 		TEXT("Heavy fluoro braid for big fish and long casts."),
@@ -109,7 +111,7 @@ UEquipmentCatalog::UEquipmentCatalog()
 
 	FEquipmentStats LureJerkbait;
 	LureJerkbait.BiteWaitMultiplier = 0.85f;
-	LureJerkbait.SizeBias = 0.1f;
+	LureJerkbait.SizeBias = 0.18f;
 	Items.Add(MakeDef(
 		FName(TEXT("lure_jerkbait")), TEXT("Jerkbait"),
 		TEXT("Attracts bites sooner and slightly larger fish."),
@@ -117,7 +119,7 @@ UEquipmentCatalog::UEquipmentCatalog()
 
 	FEquipmentStats LureSwimbait;
 	LureSwimbait.BiteWaitMultiplier = 1.2f;
-	LureSwimbait.SizeBias = 0.35f;
+	LureSwimbait.SizeBias = 0.55f;
 	Items.Add(MakeDef(
 		FName(TEXT("lure_swimbait")), TEXT("Big Swimbait"),
 		TEXT("Slower wait but a strong bias toward bigger fish."),

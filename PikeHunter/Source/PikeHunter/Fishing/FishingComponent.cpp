@@ -25,7 +25,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14)"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear"),
 	ECVF_Default);
 #endif
 
@@ -208,7 +208,9 @@ void UFishingComponent::Server_ReleaseCast_Implementation()
 
 	// Power is computed from server time only. The client never sends it.
 	const float ChargeAlpha = ComputeChargeAlpha();
-	const float CastSpeed = FMath::Lerp(RodData->MinCastSpeed, RodData->MaxCastSpeed, ChargeAlpha);
+	const FEffectiveTackle Eff = GetActiveEffectiveTackle();
+	const float CastSpeed = FMath::Lerp(RodData->MinCastSpeed, RodData->MaxCastSpeed, ChargeAlpha)
+		* Eff.CastSpeedMultiplier;
 
 	FRotator AimRotation = OwnerPawn->GetBaseAimRotation();
 	AimRotation.Pitch += RodData->CastPitchOffsetDegrees;
@@ -241,7 +243,13 @@ void UFishingComponent::Server_ReleaseCast_Implementation()
 	// If the lure does not land or reach water in time, it is picked up automatically.
 	World->GetTimerManager().SetTimer(FlightTimerHandle, this, &UFishingComponent::HandleFlightTimeExpired, RodData->MaxLureFlightTimeSeconds, false);
 
-	UE_LOG(LogPikeFishing, Log, TEXT("Cast: power %.2f, speed %.0f cm/s"), ChargeAlpha, CastSpeed);
+#if !UE_BUILD_SHIPPING
+	AutoTestLastCastSpeed = CastSpeed;
+	AutoTestLastCastSpeedMult = Eff.CastSpeedMultiplier;
+#endif
+
+	UE_LOG(LogPikeFishing, Log, TEXT("Cast: power %.2f, speed %.0f cm/s (rod x%.2f)"),
+		ChargeAlpha, CastSpeed, Eff.CastSpeedMultiplier);
 
 	// The lure can already be in water at spawn (before the delegate was bound), so handle that case here.
 	if (NewLure->bInWater)
@@ -521,8 +529,11 @@ void UFishingComponent::StartFight()
 		return;
 	}
 
+	const FEffectiveTackle Eff = GetActiveEffectiveTackle();
+	ActiveFightTackle = MakeFightTackle(*RodData, Eff);
+
 	APawn* OwnerPawn = Cast<APawn>(GetOwner());
-	float DistanceCm = RodData->LandDistanceCm + 500.f;
+	float DistanceCm = ActiveFightTackle.LandDistanceCm + 500.f;
 	if (OwnerPawn && ActiveLure)
 	{
 		DistanceCm = FVector::Dist(OwnerPawn->GetActorLocation(), ActiveLure->GetActorLocation());
@@ -536,22 +547,29 @@ void UFishingComponent::StartFight()
 
 	FRandomStream SizeRng(Seed);
 	const float SizeSkew = FMath::Max(Fish->SizeSkew, KINDA_SMALL_NUMBER);
-	PendingSizeAlpha = FMath::Pow(SizeRng.FRand(), SizeSkew);
+	const float SizeExponent = FMath::Max(0.5f, SizeSkew * (1.f - Eff.SizeBias));
+	PendingSizeAlpha = FMath::Pow(SizeRng.FRand(), SizeExponent);
 
 	const float PullScale = FMath::Lerp(Fish->PullScaleAtMinSize, Fish->PullScaleAtMaxSize, PendingSizeAlpha);
-	FightSim.Init(DistanceCm, Seed, *Fish, *RodData, PullScale);
+	FightSim.Init(DistanceCm, Seed, *Fish, ActiveFightTackle, PullScale);
 
 	DragSetting = RodData->InitialDrag;
 	bReelHeld = false;
 	FightTension = 0.f;
 	FightStamina = FightSim.Stamina;
-	FightDistanceAlpha = RodData->MaxLineLengthCm > KINDA_SMALL_NUMBER
-		? FightSim.DistanceCm / RodData->MaxLineLengthCm
+	FightDistanceAlpha = ActiveFightTackle.MaxLineLengthCm > KINDA_SMALL_NUMBER
+		? FightSim.DistanceCm / ActiveFightTackle.MaxLineLengthCm
 		: 0.f;
 	FightPhase = FightSim.Phase;
 	FightStartServerTime = GetServerNow();
 
 	State = EFishingState::Fighting;
+	UE_LOG(LogPikeFishing, Log, TEXT("Tackle: drag %.1f kg, reel %.1f kg @ %.0f cm/s, line %.0f kg / %.0f cm"),
+		ActiveFightTackle.MaxDragKg,
+		ActiveFightTackle.ReelPowerKg,
+		ActiveFightTackle.ReelSpeedCmPerSec,
+		ActiveFightTackle.LineBreakKg,
+		ActiveFightTackle.MaxLineLengthCm);
 	UE_LOG(LogPikeFishing, Log, TEXT("Fight started: distance %.0f cm, size alpha %.2f"), FightSim.DistanceCm, PendingSizeAlpha);
 }
 
@@ -651,8 +669,9 @@ void UFishingComponent::ScheduleBite()
 		return;
 	}
 
-	float MinWait = RodData->MinBiteWaitSeconds;
-	float MaxWait = RodData->MaxBiteWaitSeconds;
+	const FEffectiveTackle Eff = GetActiveEffectiveTackle();
+	float MinWait = RodData->MinBiteWaitSeconds * Eff.BiteWaitMultiplier;
+	float MaxWait = RodData->MaxBiteWaitSeconds * Eff.BiteWaitMultiplier;
 	if (MaxWait < MinWait)
 	{
 		MaxWait = MinWait;
@@ -664,7 +683,12 @@ void UFishingComponent::ScheduleBite()
 		World->GetTimerManager().SetTimer(BiteWaitTimerHandle, this, &UFishingComponent::HandleBiteStart, WaitSeconds, false);
 	}
 
-	UE_LOG(LogPikeFishing, Log, TEXT("Bite scheduled in %.1f s"), WaitSeconds);
+#if !UE_BUILD_SHIPPING
+	AutoTestLastBiteWait = WaitSeconds;
+	AutoTestLastBiteWaitMult = Eff.BiteWaitMultiplier;
+#endif
+
+	UE_LOG(LogPikeFishing, Log, TEXT("Bite scheduled in %.1f s (lure x%.2f)"), WaitSeconds, Eff.BiteWaitMultiplier);
 }
 
 void UFishingComponent::HandleBiteStart()
@@ -678,12 +702,19 @@ void UFishingComponent::HandleBiteStart()
 	ActiveLure->SetBiting(true);
 	BiteStartServerTime = GetServerNow();
 
+	const FEffectiveTackle Eff = GetActiveEffectiveTackle();
+	const float BiteWindow = RodData->BiteWindowSeconds + Eff.BiteWindowBonusSeconds;
+
 	if (UWorld* World = GetWorld())
 	{
-		World->GetTimerManager().SetTimer(BiteWindowTimerHandle, this, &UFishingComponent::HandleBiteWindowExpired, RodData->BiteWindowSeconds, false);
+		World->GetTimerManager().SetTimer(BiteWindowTimerHandle, this, &UFishingComponent::HandleBiteWindowExpired, BiteWindow, false);
 	}
 
-	UE_LOG(LogPikeFishing, Log, TEXT("Bite: fish is biting, window %.1f s"), RodData->BiteWindowSeconds);
+#if !UE_BUILD_SHIPPING
+	AutoTestLastBiteWindow = BiteWindow;
+#endif
+
+	UE_LOG(LogPikeFishing, Log, TEXT("Bite: fish is biting, window %.1f s"), BiteWindow);
 }
 
 void UFishingComponent::HandleBiteWindowExpired()
@@ -699,7 +730,11 @@ void UFishingComponent::HandleBiteWindowExpired()
 		return;
 	}
 
-	const float WindowSeconds = RodData ? RodData->BiteWindowSeconds : 0.f;
+	float WindowSeconds = 0.f;
+	if (RodData)
+	{
+		WindowSeconds = RodData->BiteWindowSeconds + GetActiveEffectiveTackle().BiteWindowBonusSeconds;
+	}
 	ActiveLure->SetBiting(false);
 	State = EFishingState::LureInWater;
 	UE_LOG(LogPikeFishing, Log, TEXT("Fish escaped: no reaction within %.1f s"), WindowSeconds);
@@ -786,6 +821,38 @@ UPlayerProfileComponent* UFishingComponent::ResolveProfile() const
 {
 	AActor* OwnerActor = GetOwner();
 	return OwnerActor ? OwnerActor->FindComponentByClass<UPlayerProfileComponent>() : nullptr;
+}
+
+UInventoryComponent* UFishingComponent::ResolveInventory() const
+{
+	AActor* OwnerActor = GetOwner();
+	return OwnerActor ? OwnerActor->FindComponentByClass<UInventoryComponent>() : nullptr;
+}
+
+FEffectiveTackle UFishingComponent::GetActiveEffectiveTackle() const
+{
+	if (const UInventoryComponent* Inventory = ResolveInventory())
+	{
+		return Inventory->GetEffectiveStats();
+	}
+	return FEffectiveTackle();
+}
+
+FFightTackle UFishingComponent::MakeFightTackle(const UFishingRodData& Rod, const FEffectiveTackle& Eff)
+{
+	FFightTackle Tackle;
+	Tackle.MaxDragKg = Rod.MaxDragKg * Eff.MaxDragMultiplier;
+	Tackle.ReelPowerKg = Rod.ReelPowerKg * Eff.ReelPowerMultiplier;
+	Tackle.ReelSpeedCmPerSec = Rod.ReelSpeedCmPerSec * Eff.ReelSpeedMultiplier;
+	Tackle.LineBreakKg = Eff.LineBreakKg > 0.f ? Eff.LineBreakKg : Rod.LineBreakKg;
+	Tackle.MaxLineLengthCm = Eff.MaxLineLengthCm > 0.f ? Eff.MaxLineLengthCm : Rod.MaxLineLengthCm;
+	Tackle.SlipSpeedMaxCmPerSec = Rod.SlipSpeedMaxCmPerSec;
+	Tackle.LandDistanceCm = Rod.LandDistanceCm;
+	Tackle.BreakTensionThreshold = Rod.BreakTensionThreshold;
+	Tackle.BreakTimeSeconds = Rod.BreakTimeSeconds;
+	Tackle.SlackTensionThreshold = Rod.SlackTensionThreshold;
+	Tackle.SlackTimeSeconds = Rod.SlackTimeSeconds;
+	return Tackle;
 }
 
 float UFishingComponent::ComputeChargeAlpha() const
@@ -1726,11 +1793,242 @@ void UFishingComponent::AutoTest_RunShop()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunTackleSim()
+{
+	const UFishData* Fish = ResolveFishData();
+	if (!RodData || !Fish)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: TACKLE FAIL missing RodData/FishData"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const UEquipmentCatalog* Catalog = UEquipmentCatalog::Get();
+	if (!Catalog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: TACKLE FAIL missing catalog"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	struct FLoadout
+	{
+		const TCHAR* Label;
+		FName Rod;
+		FName Reel;
+		FName Line;
+		FName Lure;
+	};
+
+	const FLoadout Loadouts[3] = {
+		{ TEXT("starter"), FName(TEXT("rod_starter")), FName(TEXT("reel_starter")), FName(TEXT("line_mono")), FName(TEXT("lure_spoon")) },
+		{ TEXT("mid"), FName(TEXT("rod_trail")), FName(TEXT("reel_smooth")), FName(TEXT("line_braid")), FName(TEXT("lure_jerkbait")) },
+		{ TEXT("pro"), FName(TEXT("rod_pro")), FName(TEXT("reel_pro")), FName(TEXT("line_fluoro")), FName(TEXT("lure_swimbait")) },
+	};
+
+	struct FLoadoutResult
+	{
+		int32 Landed = 0;
+		int32 Broke = 0;
+		int32 Lost = 0;
+		float TotalTime = 0.f;
+		float TotalSizeCm = 0.f;
+	};
+
+	FLoadoutResult Results[3];
+	constexpr int32 FightCount = 200;
+	constexpr int32 BaseSeed = 1234;
+	constexpr float SimDt = 1.f / 30.f;
+	/** Mid/pro drain stamina slower (stronger line → lower tension); allow long fights. */
+	constexpr float MaxFightSeconds = 400.f;
+	/** Near spool for starter/mid; pro's longer line still has margin but big fish can dump. */
+	constexpr float InitialDistanceCm = 5600.f;
+	const float InitialDrag = RodData->InitialDrag;
+	const float DragStep = RodData->DragStep;
+
+	for (int32 LoadoutIndex = 0; LoadoutIndex < 3; ++LoadoutIndex)
+	{
+		const FLoadout& Loadout = Loadouts[LoadoutIndex];
+		const FEffectiveTackle Eff = UInventoryComponent::MergeStats(
+			Catalog, Loadout.Rod, Loadout.Reel, Loadout.Line, Loadout.Lure);
+		const FFightTackle Tackle = MakeFightTackle(*RodData, Eff);
+
+		for (int32 FightIndex = 0; FightIndex < FightCount; ++FightIndex)
+		{
+			const int32 Seed = BaseSeed + FightIndex;
+			FRandomStream SizeRng(Seed);
+			const float SizeSkew = FMath::Max(Fish->SizeSkew, KINDA_SMALL_NUMBER);
+			const float SizeExponent = FMath::Max(0.5f, SizeSkew * (1.f - Eff.SizeBias));
+			const float SizeAlpha = FMath::Pow(SizeRng.FRand(), SizeExponent);
+			const float SizeCm = FMath::Lerp(Fish->MinLengthCm, Fish->MaxLengthCm, SizeAlpha);
+			const float PullScale = FMath::Lerp(Fish->PullScaleAtMinSize, Fish->PullScaleAtMaxSize, SizeAlpha);
+
+			FFishingFightSim Sim;
+			Sim.Init(InitialDistanceCm, Seed, *Fish, Tackle, PullScale);
+
+			float Drag01 = InitialDrag;
+			bool bReeling = false;
+			FFishingFightResult StepResult;
+
+			while (!Sim.bFinished && Sim.FightTimeSeconds < MaxFightSeconds)
+			{
+				// Same policy as mode 3 good bot (reachable drag steps from InitialDrag).
+				if (Sim.Phase == EFishPhase::HeadShake)
+				{
+					Drag01 = InitialDrag;
+				}
+				else
+				{
+					while (Drag01 + KINDA_SMALL_NUMBER < 0.7f)
+					{
+						Drag01 = FMath::Clamp(Drag01 + DragStep, 0.f, 1.f);
+					}
+				}
+
+				if (Sim.Tension > 0.8f)
+				{
+					bReeling = false;
+				}
+				else if (Sim.Tension < 0.6f)
+				{
+					bReeling = true;
+				}
+
+				FFishingFightInput Input;
+				Input.bReeling = bReeling;
+				Input.Drag01 = Drag01;
+				StepResult = Sim.Step(SimDt, Input, Tackle, *Fish);
+			}
+
+			if (!Sim.bFinished)
+			{
+				Results[LoadoutIndex].Lost++;
+			}
+			else if (StepResult.EndState == EFishingState::Landed)
+			{
+				Results[LoadoutIndex].Landed++;
+				Results[LoadoutIndex].TotalTime += Sim.FightTimeSeconds;
+			}
+			else if (StepResult.EndState == EFishingState::LineBroken)
+			{
+				Results[LoadoutIndex].Broke++;
+			}
+			else
+			{
+				Results[LoadoutIndex].Lost++;
+			}
+
+			Results[LoadoutIndex].TotalSizeCm += SizeCm;
+		}
+	}
+
+	bool bOk = true;
+	FString FailReason;
+	float LandedPct[3];
+	float AvgTime[3];
+	float AvgSize[3];
+
+	for (int32 i = 0; i < 3; ++i)
+	{
+		const FLoadoutResult& R = Results[i];
+		LandedPct[i] = 100.f * static_cast<float>(R.Landed) / static_cast<float>(FightCount);
+		AvgTime[i] = R.Landed > 0 ? (R.TotalTime / static_cast<float>(R.Landed)) : 0.f;
+		AvgSize[i] = R.TotalSizeCm / static_cast<float>(FightCount);
+		const float BrokePct = 100.f * static_cast<float>(R.Broke) / static_cast<float>(FightCount);
+		const float LostPct = 100.f * static_cast<float>(R.Lost) / static_cast<float>(FightCount);
+
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("AutoTest: tackle %s landed=%.0f%% broke=%.0f%% lost=%.0f%% avgTime=%.1f s avgSize=%.0f cm"),
+			Loadouts[i].Label,
+			LandedPct[i],
+			BrokePct,
+			LostPct,
+			AvgTime[i],
+			AvgSize[i]);
+	}
+
+	if (LandedPct[0] < 30.f)
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("starter landed %.0f%% < 30%%"), LandedPct[0]);
+	}
+	else if (LandedPct[2] > 97.f)
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("pro landed %.0f%% > 97%% (trivial)"), LandedPct[2]);
+	}
+	else if (!(LandedPct[0] < LandedPct[1]
+		|| (FMath::IsNearlyEqual(LandedPct[0], LandedPct[1]) && AvgTime[1] < AvgTime[0])))
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("landed not mono starter(%.0f) -> mid(%.0f)"), LandedPct[0], LandedPct[1]);
+	}
+	else if (!(LandedPct[1] < LandedPct[2]
+		|| (FMath::IsNearlyEqual(LandedPct[1], LandedPct[2]) && AvgTime[2] < AvgTime[1])))
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("landed not mono mid(%.0f) -> pro(%.0f)"), LandedPct[1], LandedPct[2]);
+	}
+	else if (!(AvgSize[0] < AvgSize[1] && AvgSize[1] < AvgSize[2]))
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("avgSize not increasing %.0f/%.0f/%.0f"), AvgSize[0], AvgSize[1], AvgSize[2]);
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: TACKLE OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: TACKLE FAIL %s"), *FailReason);
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_PrepareTackleLive()
+{
+	UInventoryComponent* Inventory = ResolveInventory();
+	if (!Inventory || !RodData)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: TACKLE LIVE FAIL missing inventory/RodData"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const FName RodTrail(TEXT("rod_trail"));
+	const FName ReelSmooth(TEXT("reel_smooth"));
+	const FName LineBraid(TEXT("line_braid"));
+	const FName LureJerkbait(TEXT("lure_jerkbait"));
+
+	Inventory->GrantItem(RodTrail, false);
+	Inventory->GrantItem(ReelSmooth, false);
+	Inventory->GrantItem(LineBraid, false);
+	Inventory->GrantItem(LureJerkbait, false);
+
+	if (!Inventory->EquipItem(RodTrail)
+		|| !Inventory->EquipItem(ReelSmooth)
+		|| !Inventory->EquipItem(LineBraid)
+		|| !Inventory->EquipItem(LureJerkbait))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: TACKLE LIVE FAIL equip mid loadout"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: tackle live mid gear equipped"));
+	bAutoTestTackleLivePrepared = true;
+}
+
 void UFishingComponent::AutoTest_RunShopPersist()
 {
-	UInventoryComponent* Inventory = GetOwner()
-		? GetOwner()->FindComponentByClass<UInventoryComponent>()
-		: nullptr;
+	UInventoryComponent* Inventory = ResolveInventory();
 	UPlayerProfileComponent* Profile = ResolveProfile();
 	const UEquipmentCatalog* Catalog = Inventory ? Inventory->ResolveCatalog() : UEquipmentCatalog::Get();
 
@@ -1883,13 +2181,13 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 			Input.bReeling = bReelHeld;
 			Input.Drag01 = DragSetting;
 
-			const FFishingFightResult StepResult = FightSim.Step(DeltaTime, Input, *RodData, *Fish);
+			const FFishingFightResult StepResult = FightSim.Step(DeltaTime, Input, ActiveFightTackle, *Fish);
 
 			FightTension = FightSim.Tension;
 			FightStamina = FightSim.Stamina;
 			FightPhase = FightSim.Phase;
-			FightDistanceAlpha = RodData->MaxLineLengthCm > KINDA_SMALL_NUMBER
-				? FightSim.DistanceCm / RodData->MaxLineLengthCm
+			FightDistanceAlpha = ActiveFightTackle.MaxLineLengthCm > KINDA_SMALL_NUMBER
+				? FightSim.DistanceCm / ActiveFightTackle.MaxLineLengthCm
 				: 0.f;
 
 			if (StepResult.bFinished)
@@ -1980,9 +2278,27 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					AutoTest_RunShopPersist();
 				}
 			}
+			else if (AutoTestMode == 16)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestTackleQueued)
+				{
+					bAutoTestTackleQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running tackle sim"));
+					AutoTest_RunTackleSim();
+				}
+			}
 			else
 			{
-				if (State == EFishingState::Idle && WorldTime >= 2.0 && !bAutoTestCastQueued)
+				if (AutoTestMode == 17 && !bAutoTestTackleLivePrepared && !bAutoTestFinished)
+				{
+					if (WorldTime >= 1.0)
+					{
+						AutoTest_PrepareTackleLive();
+					}
+				}
+
+				const bool bReadyToCast = (AutoTestMode != 17) || bAutoTestTackleLivePrepared;
+				if (bReadyToCast && State == EFishingState::Idle && WorldTime >= 2.0 && !bAutoTestCastQueued && !bAutoTestFinished)
 				{
 					bAutoTestCastQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: starting charge"));
@@ -1996,7 +2312,7 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 				}
 
 				const bool bAutoHook = (AutoTestMode == 2 || AutoTestMode == 3 || AutoTestMode == 4
-					|| AutoTestMode == 5 || AutoTestMode == 6 || AutoTestMode == 7);
+					|| AutoTestMode == 5 || AutoTestMode == 6 || AutoTestMode == 7 || AutoTestMode == 17);
 				if (bAutoHook && State == EFishingState::FishBiting && !bAutoTestHookQueued)
 				{
 					bAutoTestHookQueued = true;
@@ -2021,6 +2337,77 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 
 				if (AutoTestMode == 2 && State == EFishingState::Fighting)
 				{
+					bAutoTestFinished = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+				}
+
+				if (AutoTestMode == 17 && State == EFishingState::Fighting && !bAutoTestFinished)
+				{
+					bool bOk = true;
+					FString FailReason;
+
+					const FEffectiveTackle MidEff = UInventoryComponent::MergeStats(
+						UEquipmentCatalog::Get(),
+						FName(TEXT("rod_trail")),
+						FName(TEXT("reel_smooth")),
+						FName(TEXT("line_braid")),
+						FName(TEXT("lure_jerkbait")));
+					const FFightTackle ExpectedTackle = MakeFightTackle(*RodData, MidEff);
+					const float ExpectedCastSpeed = RodData->MaxCastSpeed * MidEff.CastSpeedMultiplier;
+					const float ExpectedWindow = RodData->BiteWindowSeconds + MidEff.BiteWindowBonusSeconds;
+					const float MinBite = RodData->MinBiteWaitSeconds * MidEff.BiteWaitMultiplier;
+					const float MaxBite = RodData->MaxBiteWaitSeconds * MidEff.BiteWaitMultiplier;
+
+					if (!FMath::IsNearlyEqual(AutoTestLastCastSpeed, ExpectedCastSpeed, 1.f)
+						|| !FMath::IsNearlyEqual(AutoTestLastCastSpeedMult, MidEff.CastSpeedMultiplier, 0.01f))
+					{
+						bOk = false;
+						FailReason = FString::Printf(TEXT("cast speed %.0f (want %.0f, x%.2f)"),
+							AutoTestLastCastSpeed, ExpectedCastSpeed, AutoTestLastCastSpeedMult);
+					}
+					else if (AutoTestLastBiteWait < MinBite - 0.05f || AutoTestLastBiteWait > MaxBite + 0.05f
+						|| !FMath::IsNearlyEqual(AutoTestLastBiteWaitMult, MidEff.BiteWaitMultiplier, 0.01f))
+					{
+						bOk = false;
+						FailReason = FString::Printf(TEXT("bite wait %.1f not in [%.1f, %.1f] (x%.2f)"),
+							AutoTestLastBiteWait, MinBite, MaxBite, AutoTestLastBiteWaitMult);
+					}
+					else if (!FMath::IsNearlyEqual(AutoTestLastBiteWindow, ExpectedWindow, 0.05f))
+					{
+						bOk = false;
+						FailReason = FString::Printf(TEXT("bite window %.1f (want %.1f)"),
+							AutoTestLastBiteWindow, ExpectedWindow);
+					}
+					else if (!FMath::IsNearlyEqual(ActiveFightTackle.MaxDragKg, ExpectedTackle.MaxDragKg, 0.05f)
+						|| !FMath::IsNearlyEqual(ActiveFightTackle.ReelPowerKg, ExpectedTackle.ReelPowerKg, 0.05f)
+						|| !FMath::IsNearlyEqual(ActiveFightTackle.ReelSpeedCmPerSec, ExpectedTackle.ReelSpeedCmPerSec, 0.5f)
+						|| !FMath::IsNearlyEqual(ActiveFightTackle.LineBreakKg, ExpectedTackle.LineBreakKg, 0.05f)
+						|| !FMath::IsNearlyEqual(ActiveFightTackle.MaxLineLengthCm, ExpectedTackle.MaxLineLengthCm, 1.f))
+					{
+						bOk = false;
+						FailReason = FString::Printf(
+							TEXT("tackle drag=%.1f reel=%.1f@%.0f line=%.0f/%.0f (want drag=%.1f reel=%.1f@%.0f line=%.0f/%.0f)"),
+							ActiveFightTackle.MaxDragKg,
+							ActiveFightTackle.ReelPowerKg,
+							ActiveFightTackle.ReelSpeedCmPerSec,
+							ActiveFightTackle.LineBreakKg,
+							ActiveFightTackle.MaxLineLengthCm,
+							ExpectedTackle.MaxDragKg,
+							ExpectedTackle.ReelPowerKg,
+							ExpectedTackle.ReelSpeedCmPerSec,
+							ExpectedTackle.LineBreakKg,
+							ExpectedTackle.MaxLineLengthCm);
+					}
+
+					if (bOk)
+					{
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: TACKLE LIVE OK"));
+					}
+					else
+					{
+						UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: TACKLE LIVE FAIL %s"), *FailReason);
+					}
+
 					bAutoTestFinished = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 				}

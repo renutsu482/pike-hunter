@@ -6,7 +6,6 @@
 #include "Fishing/FishingTypes.h"
 
 class UFishData;
-class UFishingRodData;
 
 /** Player inputs sampled each fight tick. */
 struct FFishingFightInput
@@ -25,7 +24,26 @@ struct FFishingFightResult
 };
 
 /**
- * Server-side fight physics. Stateless regarding UE objects; rod/fish data are passed in.
+ * Effective fight parameters for one cast (snapshot).
+ * Built from UFishingRodData + equipped gear; sim stays free of UObject deps.
+ */
+struct FFightTackle
+{
+	float MaxDragKg = 12.f;
+	float ReelPowerKg = 6.f;
+	float ReelSpeedCmPerSec = 180.f;
+	float LineBreakKg = 10.f;
+	float MaxLineLengthCm = 5500.f;
+	float SlipSpeedMaxCmPerSec = 700.f;
+	float LandDistanceCm = 350.f;
+	float BreakTensionThreshold = 0.9f;
+	float BreakTimeSeconds = 0.6f;
+	float SlackTensionThreshold = 0.05f;
+	float SlackTimeSeconds = 2.5f;
+};
+
+/**
+ * Server-side fight physics. Stateless regarding UE objects; fish/tackle are passed in.
  * Seed the RNG externally so tests can reproduce outcomes.
  */
 struct FFishingFightSim
@@ -45,10 +63,10 @@ struct FFishingFightSim
 	bool bLostToSlack = false;
 
 	/** Begin a fight. Distance is clamped to MaxLineLengthCm. PullScale multiplies fish pull. */
-	void Init(float InDistanceCm, int32 Seed, const UFishData& Fish, const UFishingRodData& Rod, float InPullScale = 1.f);
+	void Init(float InDistanceCm, int32 Seed, const UFishData& Fish, const FFightTackle& Tackle, float InPullScale = 1.f);
 
 	/** Advance the sim by Dt seconds. Returns a finished result when the fight ends. */
-	FFishingFightResult Step(float Dt, const FFishingFightInput& Input, const UFishingRodData& Rod, const UFishData& Fish);
+	FFishingFightResult Step(float Dt, const FFishingFightInput& Input, const FFightTackle& Tackle, const UFishData& Fish);
 
 private:
 

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Equipment/EquipmentTypes.h"
 #include "Fishing/FishingFight.h"
 #include "Fishing/FishingTypes.h"
 #include "TimerManager.h"
@@ -191,6 +192,15 @@ protected:
 	/** Owner's profile component, if any. */
 	UPlayerProfileComponent* ResolveProfile() const;
 
+	/** Owner's inventory component, if any. */
+	UInventoryComponent* ResolveInventory() const;
+
+	/** Equipped loadout stats, or neutral if inventory is missing. */
+	FEffectiveTackle GetActiveEffectiveTackle() const;
+
+	/** Build fight params from rod + effective equipment (server snapshot). */
+	static FFightTackle MakeFightTackle(const UFishingRodData& Rod, const FEffectiveTackle& Eff);
+
 	/** After a catch decision: clear fight readouts and return to Idle. */
 	void ReturnToIdleAfterDecision();
 
@@ -240,6 +250,12 @@ protected:
 	/** Auto-test mode 15: shop persistence from mode 14 (separate process). */
 	void AutoTest_RunShopPersist();
 
+	/** Auto-test mode 16: pure fight sim across starter/mid/pro loadouts. */
+	void AutoTest_RunTackleSim();
+
+	/** Auto-test mode 17: equip mid gear, cast once, verify live multipliers. */
+	void AutoTest_PrepareTackleLive();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -264,8 +280,20 @@ protected:
 	/** Server only. Active fight simulation. */
 	FFishingFightSim FightSim;
 
+	/** Server only. Fight params snapshot for the current cast (equipment applied). */
+	FFightTackle ActiveFightTackle;
+
 	/** Server only. Size roll for the current hooked fish (0..1). */
 	float PendingSizeAlpha = 0.f;
+
+#if !UE_BUILD_SHIPPING
+	/** Server only. Last cast / bite values for live tackle autotest. */
+	float AutoTestLastCastSpeed = 0.f;
+	float AutoTestLastBiteWait = 0.f;
+	float AutoTestLastBiteWindow = 0.f;
+	float AutoTestLastCastSpeedMult = 1.f;
+	float AutoTestLastBiteWaitMult = 1.f;
+#endif
 
 	/** Server only. World time when the current fight started. */
 	double FightStartServerTime = 0.0;
@@ -295,6 +323,8 @@ protected:
 	bool bAutoTestInventoryQueued = false;
 	bool bAutoTestPacingQueued = false;
 	bool bAutoTestShopQueued = false;
+	bool bAutoTestTackleQueued = false;
+	bool bAutoTestTackleLivePrepared = false;
 	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;
 	FTimerHandle AutoTestHookTimerHandle;
