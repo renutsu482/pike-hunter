@@ -3,6 +3,7 @@
 #include "Fishing/FishingComponent.h"
 #include "Fishing/CatchScreenWidget.h"
 #include "Fishing/FishData.h"
+#include "Fishing/FishSpeciesCatalog.h"
 #include "Fishing/FishingHUDWidget.h"
 #include "Fishing/FishingRodData.h"
 #include "Fishing/Lure.h"
@@ -25,7 +26,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20)"),
 	ECVF_Default);
 #endif
 
@@ -325,6 +326,7 @@ void UFishingComponent::Server_DragDown_Implementation()
 
 void UFishingComponent::ReturnToIdleAfterDecision()
 {
+	ActiveFishData = nullptr;
 	FightTension = 0.f;
 	FightStamina = 1.f;
 	FightDistanceAlpha = 0.f;
@@ -363,7 +365,8 @@ void UFishingComponent::Server_SellFish_Implementation()
 	if (!bAutoTestFinished)
 	{
 		const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
-		if (AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7)
+		if (AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7
+			|| AutoTestMode == 18 || AutoTestMode == 19)
 		{
 			bAutoTestFinished = true;
 			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
@@ -395,7 +398,7 @@ void UFishingComponent::Server_TrophyFish_Implementation()
 
 	if (!Profile->ApplyTrophy(LastCatch, *Fish))
 	{
-		UE_LOG(LogPikeFishing, Log, TEXT("Decision: Trophy room full (smaller than all trophies)"));
+		UE_LOG(LogPikeFishing, Log, TEXT("Decision: Trophy room full (lighter than all trophies)"));
 		return;
 	}
 
@@ -411,7 +414,8 @@ void UFishingComponent::Server_TrophyFish_Implementation()
 	if (!bAutoTestFinished)
 	{
 		const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
-		if (AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7)
+		if (AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7
+			|| AutoTestMode == 18 || AutoTestMode == 19)
 		{
 			bAutoTestFinished = true;
 			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
@@ -450,7 +454,8 @@ void UFishingComponent::Server_ReleaseFish_Implementation()
 	if (!bAutoTestFinished)
 	{
 		const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
-		if (AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7)
+		if (AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7
+			|| AutoTestMode == 18 || AutoTestMode == 19)
 		{
 			bAutoTestFinished = true;
 			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
@@ -487,6 +492,7 @@ void UFishingComponent::BuildLastCatch(float FightSeconds)
 	FCaughtFish Catch;
 	Catch.SizeAlpha = PendingSizeAlpha;
 	Catch.SpeciesName = Fish->SpeciesName;
+	Catch.SpeciesId = Fish->SpeciesId;
 	Catch.LengthCm = FMath::Lerp(Fish->MinLengthCm, Fish->MaxLengthCm, PendingSizeAlpha);
 	Catch.WeightKg = Fish->WeightCoefficient * FMath::Pow(Catch.LengthCm, 3.f);
 	Catch.FightSeconds = FightSeconds;
@@ -506,6 +512,14 @@ void UFishingComponent::BuildLastCatch(float FightSeconds)
 	else
 	{
 		Catch.Rarity = EFishRarity::Common;
+	}
+
+	if (const UPlayerProfileComponent* Profile = ResolveProfile())
+	{
+		const int32 PrevCount = Profile->CatchCountBySpecies.FindRef(Catch.SpeciesId);
+		Catch.bFirstOfSpecies = (PrevCount <= 0);
+		const float PrevBest = Profile->BestLengthBySpecies.FindRef(Catch.SpeciesId);
+		Catch.bPersonalBest = (Catch.LengthCm > PrevBest);
 	}
 
 	LastCatch = Catch;
@@ -629,6 +643,7 @@ void UFishingComponent::HandleEndStateExpired()
 {
 	if (State == EFishingState::LineBroken || State == EFishingState::FishLost)
 	{
+		ActiveFishData = nullptr;
 		FightTension = 0.f;
 		FightStamina = 1.f;
 		FightDistanceAlpha = 0.f;
@@ -698,6 +713,8 @@ void UFishingComponent::HandleBiteStart()
 		return;
 	}
 
+	ActiveFishData = SelectSpeciesForBite();
+
 	State = EFishingState::FishBiting;
 	ActiveLure->SetBiting(true);
 	BiteStartServerTime = GetServerNow();
@@ -714,7 +731,10 @@ void UFishingComponent::HandleBiteStart()
 	AutoTestLastBiteWindow = BiteWindow;
 #endif
 
-	UE_LOG(LogPikeFishing, Log, TEXT("Bite: fish is biting, window %.1f s"), BiteWindow);
+	const FName SpeciesId = ActiveFishData ? ActiveFishData->SpeciesId : NAME_None;
+	UE_LOG(LogPikeFishing, Log, TEXT("Bite: fish is biting, window %.1f s (species %s)"),
+		BiteWindow,
+		*SpeciesId.ToString());
 }
 
 void UFishingComponent::HandleBiteWindowExpired()
@@ -814,7 +834,109 @@ double UFishingComponent::GetServerNow() const
 
 const UFishData* UFishingComponent::ResolveFishData() const
 {
-	return FishData ? FishData.Get() : GetDefault<UFishData>();
+	if (ActiveFishData)
+	{
+		return ActiveFishData;
+	}
+	if (FishData)
+	{
+		return FishData.Get();
+	}
+	return GetDefault<UFishData>();
+}
+
+float UFishingComponent::GetSpeciesAttraction(const TMap<FName, float>& Attraction, FName SpeciesId)
+{
+	if (const float* Found = Attraction.Find(SpeciesId))
+	{
+		return *Found;
+	}
+	return 1.f;
+}
+
+const UFishData* UFishingComponent::PickWeightedSpecies(
+	const UFishSpeciesCatalog& Catalog,
+	const TMap<FName, float>& Attraction,
+	FRandomStream& Rng)
+{
+	float TotalWeight = 0.f;
+	TArray<float> Weights;
+	Weights.Reserve(Catalog.Species.Num());
+
+	for (const TObjectPtr<UFishData>& Entry : Catalog.Species)
+	{
+		const float Weight = Entry
+			? Entry->BaseSpawnWeight * GetSpeciesAttraction(Attraction, Entry->SpeciesId)
+			: 0.f;
+		Weights.Add(Weight);
+		TotalWeight += Weight;
+	}
+
+	if (TotalWeight <= KINDA_SMALL_NUMBER || Weights.Num() == 0)
+	{
+		return Catalog.Find(FName(TEXT("pike")));
+	}
+
+	float Roll = Rng.FRand() * TotalWeight;
+	for (int32 i = 0; i < Catalog.Species.Num(); ++i)
+	{
+		Roll -= Weights[i];
+		if (Roll <= 0.f)
+		{
+			return Catalog.Species[i].Get();
+		}
+	}
+
+	return Catalog.Species.Last().Get();
+}
+
+const UFishData* UFishingComponent::SelectSpeciesForBite()
+{
+	// Manual FishData on the component forces that species (tests / future content).
+	if (FishData)
+	{
+		return FishData.Get();
+	}
+
+	const UFishSpeciesCatalog* Catalog = UFishSpeciesCatalog::Get();
+	if (!Catalog || Catalog->Species.Num() == 0)
+	{
+		return GetDefault<UFishData>();
+	}
+
+#if !UE_BUILD_SHIPPING
+	const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
+	if (AutoTestMode >= 2 && AutoTestMode <= 17)
+	{
+		if (const UFishData* Pike = Catalog->Find(FName(TEXT("pike"))))
+		{
+			return Pike;
+		}
+	}
+	else if (AutoTestMode == 18)
+	{
+		if (const UFishData* Perch = Catalog->Find(FName(TEXT("perch"))))
+		{
+			return Perch;
+		}
+	}
+	else if (AutoTestMode == 19)
+	{
+		if (const UFishData* Zander = Catalog->Find(FName(TEXT("zander"))))
+		{
+			return Zander;
+		}
+	}
+#endif
+
+	const FEffectiveTackle Eff = GetActiveEffectiveTackle();
+#if !UE_BUILD_SHIPPING
+	const int32 Seed = IsAutoTestActive() ? 4321 : FMath::Rand();
+#else
+	const int32 Seed = FMath::Rand();
+#endif
+	FRandomStream SpeciesRng(Seed);
+	return PickWeightedSpecies(*Catalog, Eff.SpeciesAttraction, SpeciesRng);
 }
 
 UPlayerProfileComponent* UFishingComponent::ResolveProfile() const
@@ -902,7 +1024,7 @@ void UFishingComponent::AutoTest_DecideCatch()
 	}
 
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
-	if (Mode == 3)
+	if (Mode == 3 || Mode == 18 || Mode == 19)
 	{
 		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: selling fish"));
 		Server_SellFish_Implementation();
@@ -1062,7 +1184,7 @@ void UFishingComponent::AutoTest_RunEconomy()
 	}
 	else
 	{
-		UE_LOG(LogPikeFishing, Log, TEXT("Decision: Trophy room full (smaller than all trophies)"));
+		UE_LOG(LogPikeFishing, Log, TEXT("Decision: Trophy room full (lighter than all trophies)"));
 	}
 
 	if (bOk)
@@ -1508,19 +1630,29 @@ void UFishingComponent::AutoTest_RunInventoryPersist()
 void UFishingComponent::AutoTest_RunPacing()
 {
 	UPlayerProfileComponent* Profile = ResolveProfile();
-	const UFishData* Fish = ResolveFishData();
 	const UProgressionData* Prog = Profile ? Profile->ResolveProgressionData() : GetDefault<UProgressionData>();
-	if (!Profile || !Fish || !Prog)
+	const UFishSpeciesCatalog* Catalog = UFishSpeciesCatalog::Get();
+	const UEquipmentCatalog* EquipCat = UEquipmentCatalog::Get();
+	if (!Profile || !Prog || !Catalog || !EquipCat)
 	{
-		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: PACING FAIL missing profile/fish/progression"));
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: PACING FAIL missing profile/catalog/progression"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const FEquipmentDef* Spoon = EquipCat->Find(FName(TEXT("lure_spoon")));
+	if (!Spoon)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: PACING FAIL missing lure_spoon"));
 		bAutoTestFinished = true;
 		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 		return;
 	}
 
 	constexpr int32 SampleCount = 2000;
-	constexpr int32 Seed = 1234;
-	FRandomStream Rng(Seed);
+	FRandomStream SpeciesRng(4321);
+	FRandomStream SizeRng(1234);
 
 	TArray<int32> CoinSamples;
 	TArray<int32> XpSamples;
@@ -1532,8 +1664,14 @@ void UFishingComponent::AutoTest_RunPacing()
 
 	for (int32 i = 0; i < SampleCount; ++i)
 	{
+		const UFishData* Fish = PickWeightedSpecies(*Catalog, Spoon->Stats.SpeciesAttraction, SpeciesRng);
+		if (!Fish)
+		{
+			continue;
+		}
+
 		const float SizeSkew = FMath::Max(Fish->SizeSkew, KINDA_SMALL_NUMBER);
-		const float SizeAlpha = FMath::Pow(Rng.FRand(), SizeSkew);
+		const float SizeAlpha = FMath::Pow(SizeRng.FRand(), SizeSkew);
 		const float LengthCm = FMath::Lerp(Fish->MinLengthCm, Fish->MaxLengthCm, SizeAlpha);
 		const float WeightKg = Fish->WeightCoefficient * FMath::Pow(LengthCm, 3.f);
 
@@ -1552,6 +1690,7 @@ void UFishingComponent::AutoTest_RunPacing()
 		}
 
 		FCaughtFish Catch;
+		Catch.SpeciesId = Fish->SpeciesId;
 		Catch.LengthCm = LengthCm;
 		Catch.WeightKg = WeightKg;
 		Catch.Rarity = Rarity;
@@ -1563,6 +1702,14 @@ void UFishingComponent::AutoTest_RunPacing()
 		XpSamples.Add(AwardedXp);
 		SumCoins += Price;
 		SumXp += AwardedXp;
+	}
+
+	if (CoinSamples.Num() != SampleCount)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: PACING FAIL sample count %d"), CoinSamples.Num());
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
 	}
 
 	CoinSamples.Sort();
@@ -2079,6 +2226,346 @@ void UFishingComponent::AutoTest_RunShopPersist()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunSpecies()
+{
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UFishSpeciesCatalog* Catalog = UFishSpeciesCatalog::Get();
+	const UEquipmentCatalog* EquipCat = UEquipmentCatalog::Get();
+	const UProgressionData* Prog = Profile ? Profile->ResolveProgressionData() : GetDefault<UProgressionData>();
+
+	if (!Profile || !Catalog || !EquipCat || !Prog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL missing profile/catalog"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	const FName LureIds[3] = {
+		FName(TEXT("lure_spoon")),
+		FName(TEXT("lure_jerkbait")),
+		FName(TEXT("lure_swimbait"))
+	};
+
+	int32 SpoonZanderPct = 0;
+	int32 SpoonPerchPct = 0;
+	int32 SwimbaitZanderPct = 0;
+	int32 SwimbaitPerchPct = 0;
+	int32 JerkPikePct = 0;
+	int32 JerkPerchPct = 0;
+	int32 JerkZanderPct = 0;
+
+	constexpr int32 SampleCount = 5000;
+	for (const FName LureId : LureIds)
+	{
+		const FEquipmentDef* Lure = EquipCat->Find(LureId);
+		if (!Lure)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL missing %s"), *LureId.ToString());
+			bOk = false;
+			continue;
+		}
+
+		FRandomStream Rng(4321);
+		int32 PikeCount = 0;
+		int32 PerchCount = 0;
+		int32 ZanderCount = 0;
+
+		for (int32 i = 0; i < SampleCount; ++i)
+		{
+			const UFishData* Picked = PickWeightedSpecies(*Catalog, Lure->Stats.SpeciesAttraction, Rng);
+			if (!Picked)
+			{
+				continue;
+			}
+			if (Picked->SpeciesId == FName(TEXT("pike")))
+			{
+				++PikeCount;
+			}
+			else if (Picked->SpeciesId == FName(TEXT("perch")))
+			{
+				++PerchCount;
+			}
+			else if (Picked->SpeciesId == FName(TEXT("zander")))
+			{
+				++ZanderCount;
+			}
+		}
+
+		const int32 PikePct = FMath::RoundToInt(100.f * static_cast<float>(PikeCount) / static_cast<float>(SampleCount));
+		const int32 PerchPct = FMath::RoundToInt(100.f * static_cast<float>(PerchCount) / static_cast<float>(SampleCount));
+		const int32 ZanderPct = FMath::RoundToInt(100.f * static_cast<float>(ZanderCount) / static_cast<float>(SampleCount));
+
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: species %s pike=%d%% perch=%d%% zander=%d%%"),
+			*LureId.ToString(),
+			PikePct,
+			PerchPct,
+			ZanderPct);
+
+		if (LureId == FName(TEXT("lure_spoon")))
+		{
+			SpoonZanderPct = ZanderPct;
+			SpoonPerchPct = PerchPct;
+		}
+		else if (LureId == FName(TEXT("lure_jerkbait")))
+		{
+			JerkPikePct = PikePct;
+			JerkPerchPct = PerchPct;
+			JerkZanderPct = ZanderPct;
+		}
+		else if (LureId == FName(TEXT("lure_swimbait")))
+		{
+			SwimbaitZanderPct = ZanderPct;
+			SwimbaitPerchPct = PerchPct;
+		}
+	}
+
+	if (!(SwimbaitZanderPct > SpoonZanderPct))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL swimbait zander=%d%% not > spoon zander=%d%%"),
+			SwimbaitZanderPct, SpoonZanderPct);
+		bOk = false;
+	}
+	if (!(SpoonPerchPct > SwimbaitPerchPct))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL spoon perch=%d%% not > swimbait perch=%d%%"),
+			SpoonPerchPct, SwimbaitPerchPct);
+		bOk = false;
+	}
+	if (!(JerkPikePct >= JerkPerchPct && JerkPikePct >= JerkZanderPct))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL jerkbait pike=%d%% not highest (perch=%d%% zander=%d%%)"),
+			JerkPikePct, JerkPerchPct, JerkZanderPct);
+		bOk = false;
+	}
+
+	Profile->ResetProfileToDefaults();
+
+	const UFishData* Pike = Catalog->Find(FName(TEXT("pike")));
+	const UFishData* Perch = Catalog->Find(FName(TEXT("perch")));
+	const UFishData* Zander = Catalog->Find(FName(TEXT("zander")));
+	if (!Pike || !Perch || !Zander)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL catalog species missing"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	auto MakeCatch = [](const UFishData& Data, float LengthCm, float WeightKg) -> FCaughtFish
+	{
+		FCaughtFish Catch;
+		Catch.SpeciesName = Data.SpeciesName;
+		Catch.SpeciesId = Data.SpeciesId;
+		Catch.LengthCm = LengthCm;
+		Catch.WeightKg = WeightKg;
+		Catch.Rarity = EFishRarity::Common;
+		return Catch;
+	};
+
+	auto PreviewFlags = [Profile](FCaughtFish& Catch)
+	{
+		const int32 PrevCount = Profile->CatchCountBySpecies.FindRef(Catch.SpeciesId);
+		Catch.bFirstOfSpecies = (PrevCount <= 0);
+		const float PrevBest = Profile->BestLengthBySpecies.FindRef(Catch.SpeciesId);
+		Catch.bPersonalBest = (Catch.LengthCm > PrevBest);
+	};
+
+	FCaughtFish PerchFirst = MakeCatch(*Perch, 20.f, 0.11f);
+	PreviewFlags(PerchFirst);
+	if (!PerchFirst.bFirstOfSpecies || !PerchFirst.bPersonalBest)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL perch first flags first=%d best=%d"),
+			PerchFirst.bFirstOfSpecies ? 1 : 0, PerchFirst.bPersonalBest ? 1 : 0);
+		bOk = false;
+	}
+	Profile->ApplySale(PerchFirst, *Perch);
+
+	FCaughtFish PerchBest = MakeCatch(*Perch, 35.f, 0.60f);
+	PreviewFlags(PerchBest);
+	if (PerchBest.bFirstOfSpecies || !PerchBest.bPersonalBest)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL perch best flags first=%d best=%d"),
+			PerchBest.bFirstOfSpecies ? 1 : 0, PerchBest.bPersonalBest ? 1 : 0);
+		bOk = false;
+	}
+	Profile->ApplySale(PerchBest, *Perch);
+
+	FCaughtFish PerchSmaller = MakeCatch(*Perch, 25.f, 0.22f);
+	PreviewFlags(PerchSmaller);
+	if (PerchSmaller.bFirstOfSpecies || PerchSmaller.bPersonalBest)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL perch non-best flags first=%d best=%d"),
+			PerchSmaller.bFirstOfSpecies ? 1 : 0, PerchSmaller.bPersonalBest ? 1 : 0);
+		bOk = false;
+	}
+	Profile->ApplySale(PerchSmaller, *Perch);
+
+	FCaughtFish PikeCatch = MakeCatch(*Pike, 80.f, 3.0f);
+	PreviewFlags(PikeCatch);
+	if (!PikeCatch.bFirstOfSpecies || !PikeCatch.bPersonalBest)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL pike first flags"));
+		bOk = false;
+	}
+	Profile->ApplySale(PikeCatch, *Pike);
+
+	FCaughtFish ZanderCatch = MakeCatch(*Zander, 70.f, 2.5f);
+	PreviewFlags(ZanderCatch);
+	if (!ZanderCatch.bFirstOfSpecies || !ZanderCatch.bPersonalBest)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL zander first flags"));
+		bOk = false;
+	}
+	Profile->ApplySale(ZanderCatch, *Zander);
+
+	if (Profile->CatchCountBySpecies.FindRef(FName(TEXT("perch"))) != 3
+		|| Profile->CatchCountBySpecies.FindRef(FName(TEXT("pike"))) != 1
+		|| Profile->CatchCountBySpecies.FindRef(FName(TEXT("zander"))) != 1
+		|| !FMath::IsNearlyEqual(Profile->BestLengthBySpecies.FindRef(FName(TEXT("perch"))), 35.f)
+		|| !FMath::IsNearlyEqual(Profile->BestLengthBySpecies.FindRef(FName(TEXT("pike"))), 80.f)
+		|| !FMath::IsNearlyEqual(Profile->BestLengthBySpecies.FindRef(FName(TEXT("zander"))), 70.f))
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: SPECIES FAIL counters/records perch=%d/%.0f pike=%d/%.0f zander=%d/%.0f"),
+			Profile->CatchCountBySpecies.FindRef(FName(TEXT("perch"))),
+			Profile->BestLengthBySpecies.FindRef(FName(TEXT("perch"))),
+			Profile->CatchCountBySpecies.FindRef(FName(TEXT("pike"))),
+			Profile->BestLengthBySpecies.FindRef(FName(TEXT("pike"))),
+			Profile->CatchCountBySpecies.FindRef(FName(TEXT("zander"))),
+			Profile->BestLengthBySpecies.FindRef(FName(TEXT("zander"))));
+		bOk = false;
+	}
+
+	// Trophy by weight: fill with heavy pike, small perch cannot displace; heavy zander can.
+	Profile->Trophies.Reset();
+	for (int32 i = 0; i < Prog->TrophyCapacity; ++i)
+	{
+		FCaughtFish HeavyPike = MakeCatch(*Pike, 90.f, 5.0f + static_cast<float>(i) * 0.01f);
+		PreviewFlags(HeavyPike);
+		if (!Profile->ApplyTrophy(HeavyPike, *Pike))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL trophy fill at %d"), i);
+			bOk = false;
+			break;
+		}
+	}
+
+	FCaughtFish LightPerch = MakeCatch(*Perch, 40.f, 0.5f);
+	PreviewFlags(LightPerch);
+	if (Profile->ApplyTrophy(LightPerch, *Perch))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL light perch displaced heavy pike"));
+		bOk = false;
+	}
+
+	FCaughtFish HeavyZander = MakeCatch(*Zander, 95.f, 8.0f);
+	PreviewFlags(HeavyZander);
+	if (!Profile->ApplyTrophy(HeavyZander, *Zander))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL heavy zander should displace lightest pike"));
+		bOk = false;
+	}
+
+	if (!Profile->SaveProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL SaveProfile"));
+		bOk = false;
+	}
+
+	const int32 SavedPerchCount = Profile->CatchCountBySpecies.FindRef(FName(TEXT("perch")));
+	const int32 SavedPikeCount = Profile->CatchCountBySpecies.FindRef(FName(TEXT("pike")));
+	const int32 SavedZanderCount = Profile->CatchCountBySpecies.FindRef(FName(TEXT("zander")));
+	const float SavedPerchBest = Profile->BestLengthBySpecies.FindRef(FName(TEXT("perch")));
+	const float SavedPikeBest = Profile->BestLengthBySpecies.FindRef(FName(TEXT("pike")));
+	const float SavedZanderBest = Profile->BestLengthBySpecies.FindRef(FName(TEXT("zander")));
+
+	Profile->CatchCountBySpecies.Reset();
+	Profile->BestLengthBySpecies.Reset();
+	if (!Profile->LoadProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL LoadProfile"));
+		bOk = false;
+	}
+	else if (Profile->CatchCountBySpecies.FindRef(FName(TEXT("perch"))) != SavedPerchCount
+		|| Profile->CatchCountBySpecies.FindRef(FName(TEXT("pike"))) != SavedPikeCount
+		|| Profile->CatchCountBySpecies.FindRef(FName(TEXT("zander"))) != SavedZanderCount
+		|| !FMath::IsNearlyEqual(Profile->BestLengthBySpecies.FindRef(FName(TEXT("perch"))), SavedPerchBest)
+		|| !FMath::IsNearlyEqual(Profile->BestLengthBySpecies.FindRef(FName(TEXT("pike"))), SavedPikeBest)
+		|| !FMath::IsNearlyEqual(Profile->BestLengthBySpecies.FindRef(FName(TEXT("zander"))), SavedZanderBest))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL reload mismatch"));
+		bOk = false;
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: SPECIES OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunSpeciesPersist()
+{
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	if (!Profile)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES PERSIST FAIL missing profile"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	// Mode 20 leaves: perch x3 best 35, pike x1+trophies best 80, zander x1+trophy best 95 (trophy ApplyTrophy also RecordCatch).
+	// ApplySale: perch 3, pike 1, zander 1.
+	// Trophy fill: TrophyCapacity ApplyTrophy of pike → +10 pike catches, then rejected perch, then zander trophy → +1 zander.
+	// Final: perch=3, pike=1+10=11, zander=1+1=2; best perch=35, pike=90 (trophy length), zander=95.
+	const UProgressionData* Prog = Profile->ResolveProgressionData();
+	const int32 TrophyCap = Prog ? Prog->TrophyCapacity : 10;
+	const int32 ExpectedPikeCount = 1 + TrophyCap;
+	const int32 ExpectedZanderCount = 2;
+	const float ExpectedPikeBest = 90.f;
+	const float ExpectedZanderBest = 95.f;
+
+	const bool bOk =
+		Profile->CatchCountBySpecies.FindRef(FName(TEXT("perch"))) == 3
+		&& Profile->CatchCountBySpecies.FindRef(FName(TEXT("pike"))) == ExpectedPikeCount
+		&& Profile->CatchCountBySpecies.FindRef(FName(TEXT("zander"))) == ExpectedZanderCount
+		&& FMath::IsNearlyEqual(Profile->BestLengthBySpecies.FindRef(FName(TEXT("perch"))), 35.f)
+		&& FMath::IsNearlyEqual(Profile->BestLengthBySpecies.FindRef(FName(TEXT("pike"))), ExpectedPikeBest)
+		&& FMath::IsNearlyEqual(Profile->BestLengthBySpecies.FindRef(FName(TEXT("zander"))), ExpectedZanderBest);
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: SPECIES PERSIST OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: SPECIES PERSIST FAIL perch=%d/%.0f pike=%d/%.0f zander=%d/%.0f (want 3/35 %d/%.0f %d/%.0f)"),
+			Profile->CatchCountBySpecies.FindRef(FName(TEXT("perch"))),
+			Profile->BestLengthBySpecies.FindRef(FName(TEXT("perch"))),
+			Profile->CatchCountBySpecies.FindRef(FName(TEXT("pike"))),
+			Profile->BestLengthBySpecies.FindRef(FName(TEXT("pike"))),
+			Profile->CatchCountBySpecies.FindRef(FName(TEXT("zander"))),
+			Profile->BestLengthBySpecies.FindRef(FName(TEXT("zander"))),
+			ExpectedPikeCount,
+			ExpectedPikeBest,
+			ExpectedZanderCount,
+			ExpectedZanderBest);
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -2087,7 +2574,7 @@ void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 		return;
 	}
 
-	const bool bGoodBot = (Mode == 3 || Mode == 6 || Mode == 7);
+	const bool bGoodBot = (Mode == 3 || Mode == 6 || Mode == 7 || Mode == 18 || Mode == 19);
 	if (!bGoodBot && Mode != 4 && Mode != 5)
 	{
 		return;
@@ -2287,6 +2774,24 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					AutoTest_RunTackleSim();
 				}
 			}
+			else if (AutoTestMode == 20)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestSpeciesQueued)
+				{
+					bAutoTestSpeciesQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running species checks"));
+					AutoTest_RunSpecies();
+				}
+			}
+			else if (AutoTestMode == 21)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestSpeciesQueued)
+				{
+					bAutoTestSpeciesQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running species persist checks"));
+					AutoTest_RunSpeciesPersist();
+				}
+			}
 			else
 			{
 				if (AutoTestMode == 17 && !bAutoTestTackleLivePrepared && !bAutoTestFinished)
@@ -2312,7 +2817,8 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 				}
 
 				const bool bAutoHook = (AutoTestMode == 2 || AutoTestMode == 3 || AutoTestMode == 4
-					|| AutoTestMode == 5 || AutoTestMode == 6 || AutoTestMode == 7 || AutoTestMode == 17);
+					|| AutoTestMode == 5 || AutoTestMode == 6 || AutoTestMode == 7
+					|| AutoTestMode == 17 || AutoTestMode == 18 || AutoTestMode == 19);
 				if (bAutoHook && State == EFishingState::FishBiting && !bAutoTestHookQueued)
 				{
 					bAutoTestHookQueued = true;
@@ -2323,7 +2829,8 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					}
 				}
 
-				if ((AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7)
+				if ((AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7
+						|| AutoTestMode == 18 || AutoTestMode == 19)
 					&& State == EFishingState::CatchScreen
 					&& !bAutoTestCatchQueued)
 				{

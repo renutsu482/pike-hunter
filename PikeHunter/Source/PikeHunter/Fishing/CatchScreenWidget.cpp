@@ -2,6 +2,7 @@
 
 #include "Fishing/CatchScreenWidget.h"
 #include "Fishing/FishData.h"
+#include "Fishing/FishSpeciesCatalog.h"
 #include "Fishing/FishingComponent.h"
 #include "Fishing/FishingTypes.h"
 #include "Progression/PlayerProfileComponent.h"
@@ -75,6 +76,18 @@ TSharedRef<SWidget> UCatchScreenWidget::RebuildWidget()
 		.Justification(ETextJustify::Center);
 	SpeciesText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 22));
 
+	NewSpeciesText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("NEW SPECIES!")))
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.35f, 1.f, 0.55f)))
+		.Justification(ETextJustify::Center);
+	NewSpeciesText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 16));
+
+	PersonalBestText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("PERSONAL BEST!")))
+		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.85f, 0.25f)))
+		.Justification(ETextJustify::Center);
+	PersonalBestText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 16));
+
 	LengthText = SNew(STextBlock)
 		.Text(FText::GetEmpty())
 		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.9f, 0.9f)))
@@ -132,6 +145,14 @@ TSharedRef<SWidget> UCatchScreenWidget::RebuildWidget()
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f)
 					[
 						SpeciesText.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
+					[
+						NewSpeciesText.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
+					[
+						PersonalBestText.ToSharedRef()
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
 					[
@@ -195,6 +216,16 @@ void UCatchScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		SpeciesText->SetText(Catch.SpeciesName);
 	}
 
+	if (NewSpeciesText.IsValid())
+	{
+		NewSpeciesText->SetVisibility(Catch.bFirstOfSpecies ? EVisibility::Visible : EVisibility::Collapsed);
+	}
+
+	if (PersonalBestText.IsValid())
+	{
+		PersonalBestText->SetVisibility(Catch.bPersonalBest ? EVisibility::Visible : EVisibility::Collapsed);
+	}
+
 	if (LengthText.IsValid())
 	{
 		LengthText->SetText(FText::FromString(FString::Printf(TEXT("Length: %.0f cm"), Catch.LengthCm)));
@@ -211,7 +242,15 @@ void UCatchScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		RarityText->SetColorAndOpacity(FSlateColor(CatchScreenWidgetPrivate::RarityColor(Catch.Rarity)));
 	}
 
-	const UFishData* FishData = Comp->FishData ? Comp->FishData.Get() : GetDefault<UFishData>();
+	const UFishData* FishData = nullptr;
+	if (const UFishSpeciesCatalog* Catalog = UFishSpeciesCatalog::Get())
+	{
+		FishData = Catalog->Find(Catch.SpeciesId);
+	}
+	if (!FishData)
+	{
+		FishData = Comp->FishData ? Comp->FishData.Get() : GetDefault<UFishData>();
+	}
 	UPlayerProfileComponent* Profile = nullptr;
 	if (AActor* Owner = Comp->GetOwner())
 	{

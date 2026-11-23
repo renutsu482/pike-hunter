@@ -26,10 +26,15 @@ Modlar:
 - `pike.fishing.autotest 15` = savaş yok; **ayrı süreçte**, mod 14'ün bıraktığı mağaza kalıcılığı → `SHOP PERSIST OK`
 - `pike.fishing.autotest 16` = savaş yok; saf simülasyon: starter / mid / pro donanımda 200'er mücadele → `TACKLE OK`
 - `pike.fishing.autotest 17` = mid donanım kuşan → atış + ısırma + hook → canlı çarpan doğrulama → `TACKLE LIVE OK`, sonra `DONE`
-- Süre: mod 1–2, 8–17 için ~90 sn, mücadele modları (3–7) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 18` = perch zorla + iyi bot → `Landed` (8–35 sn) → `Catch: European Perch ...` → **Sell** → `DONE`
+- `pike.fishing.autotest 19` = zander zorla + iyi bot → `Landed` (20–50 sn) → `Catch: Zander ...` → **Sell** → `DONE`
+- `pike.fishing.autotest 20` = savaş yok; yem tür seçimi yüzdeleri + tür sayaçları/rekorlar/trofe ağırlık → `SPECIES OK` (slotu **silmeden** bırakır)
+- `pike.fishing.autotest 21` = savaş yok; **ayrı süreçte**, mod 20'nin bıraktığı tür istatistikleri → `SPECIES PERSIST OK`
+- Süre: mod 1–2, 8–17, 20–21 için ~90 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory"`
-- Mücadele / boy tohumu: autotest modlarında sabit **1234** (tekrarlanabilir)
-- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12 ve 15 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
+- Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir)
+- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15 ve 21 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
+- Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`).
 
 ## Kayıt kalıcılığı (mod 9 → sonra ayrı süreçte mod 10)
 
@@ -81,7 +86,7 @@ AutoTest: releasing cast
 Cast: power 1.00, speed 2200 cm/s (rod x1.00)
 Lure ... entered water ...
 Bite scheduled in X.X s (lure x1.00)
-Bite: fish is biting, window 1.5 s
+Bite: fish is biting, window 1.5 s (species pike)
 AutoTest: bite seen, hooking in 0.3 s
 AutoTest: setting hook
 Hook set: reaction time 0.30 s
@@ -98,7 +103,7 @@ AutoTest: releasing cast
 Cast: power 1.00, speed 2200 cm/s (rod x1.00)
 Lure ... entered water ...
 Bite scheduled in X.X s (lure x1.00)
-Bite: fish is biting, window 1.5 s
+Bite: fish is biting, window 1.5 s (species ...)
 Fish escaped: no reaction within 1.5 s
 AutoTest: DONE
 ```
@@ -161,7 +166,7 @@ AutoTest: economy Legendary 115 cm 8.8 kg -> price=528 xp=282
 Profile: sold ... (üç satış; en az bir LEVEL UP satırı)
 Profile: LEVEL UP -> ...
 Profile: trophy ... (kapasite dolana kadar)
-Decision: Trophy room full (smaller than all trophies)
+Decision: Trophy room full (lighter than all trophies)
 AutoTest: ECONOMY OK
 AutoTest: DONE
 ```
@@ -212,16 +217,68 @@ AutoTest: DONE
 
 ```
 AutoTest: running pacing checks
-AutoTest: pacing median coins=14.0 median xp=62.0 (mean coins=57.2 mean xp=83.3)
-AutoTest: pacing catches to afford 150 coins=7.1
-AutoTest: pacing catches to reach level 3=4.1
-AutoTest: pacing catches to reach level 6=28.0
-AutoTest: pacing catches to afford 450 coins=28.6
+AutoTest: pacing median coins=12.0 median xp=60.0 (mean coins=51.1 mean xp=78.6)
+AutoTest: pacing catches to afford 150 coins=8.3
+AutoTest: pacing catches to reach level 3=4.2
+AutoTest: pacing catches to reach level 6=28.9
+AutoTest: pacing catches to afford 450 coins=33.3
 AutoTest: PACING OK
 AutoTest: DONE
 ```
 
-(Son denge: `PricePerKg=10`, `BaseXp=25`, `XpPerCm=0.6`, `XpBase=70`. Tempo hesabı **medyan** coin/XP; tohum 1234 ile sabit.)
+(Son denge: turna `PricePerKg=10`, `BaseXp=25`, `XpPerCm=0.6`; perch `PricePerKg=28`, `BaseXp=20`, `XpPerCm=1.2`; zander `PricePerKg=18`, `BaseXp=28`, `XpPerCm=0.7`; `XpBase=70`. Tempo **starter spoon** ile tür karışımı + medyan; tür tohumu 4321, boy tohumu 1234.)
+
+## Beklenen günlük satırları (`autotest 18`)
+
+```
+... Fight started ...
+Fight result: Landed (... time N.N s)   # 8–35 sn
+Catch: European Perch ...
+Decision: Sold (...)
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 19`)
+
+```
+... Fight started ...
+Fight result: Landed (... time N.N s)   # 20–50 sn
+Catch: Zander ...
+Decision: Sold (...)
+AutoTest: DONE
+```
+
+## Tür seçimi + kalıcılık (mod 20 → sonra ayrı süreçte mod 21)
+
+```powershell
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 20"
+# DONE → SPECIES OK (yüzdeler: spoon / jerkbait / swimbait)
+
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 21"
+# DONE → SPECIES PERSIST OK
+```
+
+## Beklenen günlük satırları (`autotest 20`)
+
+```
+AutoTest: running species checks
+AutoTest: species lure_spoon pike=NN% perch=NN% zander=NN%
+AutoTest: species lure_jerkbait pike=NN% perch=NN% zander=NN%
+AutoTest: species lure_swimbait pike=NN% perch=NN% zander=NN%
+AutoTest: SPECIES OK
+AutoTest: DONE
+```
+
+Doğrulama: swimbait zander > spoon zander, spoon perch > swimbait perch, jerkbait pike payı en yüksek.
+
+## Beklenen günlük satırları (`autotest 21`)
+
+```
+Save: loaded slot 'AutoTest_Profile' ...
+AutoTest: running species persist checks
+AutoTest: SPECIES PERSIST OK
+AutoTest: DONE
+```
 
 ## Beklenen günlük satırları (`autotest 14`)
 

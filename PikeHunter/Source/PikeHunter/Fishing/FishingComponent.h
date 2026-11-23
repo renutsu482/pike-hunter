@@ -13,6 +13,7 @@
 class ALure;
 class UCatchScreenWidget;
 class UFishData;
+class UFishSpeciesCatalog;
 class UFishingHUDWidget;
 class UFishingRodData;
 class UInventoryComponent;
@@ -186,8 +187,23 @@ protected:
 	/** Current server world time in seconds (0 if there is no game state yet). */
 	double GetServerNow() const;
 
-	/** Resolves FishData, falling back to the UFishData CDO. */
+	/**
+	 * Active bite/fight species when set; else manual FishData; else pike CDO.
+	 * Cleared when returning to Idle after a decision or failed fight display.
+	 */
 	const UFishData* ResolveFishData() const;
+
+	/** Server: pick species for the current bite (catalog + lure attraction). */
+	const UFishData* SelectSpeciesForBite();
+
+	/** Weighted pick helper (shared by bite selection and autotests). */
+	static const UFishData* PickWeightedSpecies(
+		const UFishSpeciesCatalog& Catalog,
+		const TMap<FName, float>& Attraction,
+		FRandomStream& Rng);
+
+	/** Attraction for SpeciesId; missing key = 1.0. */
+	static float GetSpeciesAttraction(const TMap<FName, float>& Attraction, FName SpeciesId);
 
 	/** Owner's profile component, if any. */
 	UPlayerProfileComponent* ResolveProfile() const;
@@ -256,6 +272,12 @@ protected:
 	/** Auto-test mode 17: equip mid gear, cast once, verify live multipliers. */
 	void AutoTest_PrepareTackleLive();
 
+	/** Auto-test mode 20: lure species mix + per-species profile stats. */
+	void AutoTest_RunSpecies();
+
+	/** Auto-test mode 21: load species stats left by mode 20 (separate process). */
+	void AutoTest_RunSpeciesPersist();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -285,6 +307,9 @@ protected:
 
 	/** Server only. Size roll for the current hooked fish (0..1). */
 	float PendingSizeAlpha = 0.f;
+
+	/** Server only. Species selected at bite start (catalog/CDO; not GC-tracked). */
+	const UFishData* ActiveFishData = nullptr;
 
 #if !UE_BUILD_SHIPPING
 	/** Server only. Last cast / bite values for live tackle autotest. */
@@ -325,6 +350,7 @@ protected:
 	bool bAutoTestShopQueued = false;
 	bool bAutoTestTackleQueued = false;
 	bool bAutoTestTackleLivePrepared = false;
+	bool bAutoTestSpeciesQueued = false;
 	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;
 	FTimerHandle AutoTestHookTimerHandle;

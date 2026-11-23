@@ -104,6 +104,9 @@ UEquipmentCatalog::UEquipmentCatalog()
 	FEquipmentStats LureSpoon;
 	LureSpoon.BiteWaitMultiplier = 1.f;
 	LureSpoon.SizeBias = 0.f;
+	LureSpoon.SpeciesAttraction.Add(FName(TEXT("pike")), 1.0f);
+	LureSpoon.SpeciesAttraction.Add(FName(TEXT("perch")), 1.0f);
+	LureSpoon.SpeciesAttraction.Add(FName(TEXT("zander")), 0.5f);
 	Items.Add(MakeDef(
 		FName(TEXT("lure_spoon")), TEXT("Spoon"),
 		TEXT("Classic spoon lure with no size bias."),
@@ -112,6 +115,9 @@ UEquipmentCatalog::UEquipmentCatalog()
 	FEquipmentStats LureJerkbait;
 	LureJerkbait.BiteWaitMultiplier = 0.85f;
 	LureJerkbait.SizeBias = 0.18f;
+	LureJerkbait.SpeciesAttraction.Add(FName(TEXT("pike")), 1.4f);
+	LureJerkbait.SpeciesAttraction.Add(FName(TEXT("perch")), 0.6f);
+	LureJerkbait.SpeciesAttraction.Add(FName(TEXT("zander")), 1.0f);
 	Items.Add(MakeDef(
 		FName(TEXT("lure_jerkbait")), TEXT("Jerkbait"),
 		TEXT("Attracts bites sooner and slightly larger fish."),
@@ -120,6 +126,9 @@ UEquipmentCatalog::UEquipmentCatalog()
 	FEquipmentStats LureSwimbait;
 	LureSwimbait.BiteWaitMultiplier = 1.2f;
 	LureSwimbait.SizeBias = 0.55f;
+	LureSwimbait.SpeciesAttraction.Add(FName(TEXT("pike")), 1.2f);
+	LureSwimbait.SpeciesAttraction.Add(FName(TEXT("perch")), 0.2f);
+	LureSwimbait.SpeciesAttraction.Add(FName(TEXT("zander")), 2.0f);
 	Items.Add(MakeDef(
 		FName(TEXT("lure_swimbait")), TEXT("Big Swimbait"),
 		TEXT("Slower wait but a strong bias toward bigger fish."),

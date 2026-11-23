@@ -139,9 +139,13 @@ void UPlayerProfileComponent::BeginPlay()
 	if (bServerPlayer)
 	{
 #if !UE_BUILD_SHIPPING
-		// Autotest modes (except 10/12/15 persistence) start from a clean AutoTest_Profile slot.
+		// Autotest modes (except persistence follow-ups) start from a clean AutoTest_Profile slot.
 		const int32 AutoTestMode = PlayerProfilePrivate::GetAutoTestMode();
-		if (AutoTestMode > 0 && AutoTestMode != 10 && AutoTestMode != 12 && AutoTestMode != 15)
+		if (AutoTestMode > 0
+			&& AutoTestMode != 10
+			&& AutoTestMode != 12
+			&& AutoTestMode != 15
+			&& AutoTestMode != 21)
 		{
 			DeleteSlot(GetSaveSlotName());
 		}
@@ -224,6 +228,8 @@ void UPlayerProfileComponent::ResetProfileToDefaults()
 	TotalCatches = 0;
 	BestLengthCm = 0.f;
 	Trophies.Reset();
+	CatchCountBySpecies.Reset();
+	BestLengthBySpecies.Reset();
 	PreviousReplicatedLevel = 1;
 }
 
@@ -287,6 +293,8 @@ bool UPlayerProfileComponent::SaveProfile()
 	SaveObject->TotalCatches = TotalCatches;
 	SaveObject->BestLengthCm = BestLengthCm;
 	SaveObject->Trophies = Trophies;
+	SaveObject->CatchCountBySpecies = CatchCountBySpecies;
+	SaveObject->BestLengthBySpecies = BestLengthBySpecies;
 
 	if (UInventoryComponent* Inventory = OwnerActor->FindComponentByClass<UInventoryComponent>())
 	{
@@ -351,6 +359,17 @@ bool UPlayerProfileComponent::LoadProfile()
 	TotalCatches = Loaded->TotalCatches;
 	BestLengthCm = Loaded->BestLengthCm;
 	Trophies = Loaded->Trophies;
+	// v2 and older have no per-species maps → leave empty (no error).
+	if (Loaded->SaveVersion >= 3)
+	{
+		CatchCountBySpecies = Loaded->CatchCountBySpecies;
+		BestLengthBySpecies = Loaded->BestLengthBySpecies;
+	}
+	else
+	{
+		CatchCountBySpecies.Reset();
+		BestLengthBySpecies.Reset();
+	}
 	Level = ComputeLevelFromXp(Xp);
 	PreviousReplicatedLevel = Level;
 
@@ -442,6 +461,18 @@ void UPlayerProfileComponent::RecordCatch(const FCaughtFish& Fish)
 {
 	TotalCatches += 1;
 	BestLengthCm = FMath::Max(BestLengthCm, Fish.LengthCm);
+
+	if (!Fish.SpeciesId.IsNone())
+	{
+		const int32 PrevCount = CatchCountBySpecies.FindRef(Fish.SpeciesId);
+		CatchCountBySpecies.Add(Fish.SpeciesId, PrevCount + 1);
+
+		const float PrevBest = BestLengthBySpecies.FindRef(Fish.SpeciesId);
+		if (Fish.LengthCm > PrevBest)
+		{
+			BestLengthBySpecies.Add(Fish.SpeciesId, Fish.LengthCm);
+		}
+	}
 }
 
 void UPlayerProfileComponent::GrantXp(int32 Amount)
@@ -478,14 +509,18 @@ void UPlayerProfileComponent::ApplySale(const FCaughtFish& Fish, const UFishData
 	RecordCatch(Fish);
 	GrantXp(AwardedXp);
 
-	UE_LOG(LogPikeProfile, Log, TEXT("Profile: sold %s %.0f cm +%d coins +%d xp -> money=%d xp=%d level=%d"),
+	UE_LOG(LogPikeProfile, Log,
+		TEXT("Profile: sold %s %.0f cm +%d coins +%d xp -> money=%d xp=%d level=%d species=%s first=%d best=%d"),
 		*Fish.SpeciesName.ToString(),
 		Fish.LengthCm,
 		Coins,
 		AwardedXp,
 		Money,
 		Xp,
-		Level);
+		Level,
+		*Fish.SpeciesId.ToString(),
+		Fish.bFirstOfSpecies ? 1 : 0,
+		Fish.bPersonalBest ? 1 : 0);
 
 	SaveProfile();
 }
@@ -500,23 +535,23 @@ bool UPlayerProfileComponent::ApplyTrophy(const FCaughtFish& Fish, const UFishDa
 
 	if (Trophies.Num() >= Data->TrophyCapacity)
 	{
-		int32 SmallestIndex = 0;
-		float SmallestLength = Trophies[0].LengthCm;
+		int32 LightestIndex = 0;
+		float LightestWeight = Trophies[0].WeightKg;
 		for (int32 i = 1; i < Trophies.Num(); ++i)
 		{
-			if (Trophies[i].LengthCm < SmallestLength)
+			if (Trophies[i].WeightKg < LightestWeight)
 			{
-				SmallestLength = Trophies[i].LengthCm;
-				SmallestIndex = i;
+				LightestWeight = Trophies[i].WeightKg;
+				LightestIndex = i;
 			}
 		}
 
-		if (Fish.LengthCm <= SmallestLength)
+		if (Fish.WeightKg <= LightestWeight)
 		{
 			return false;
 		}
 
-		Trophies.RemoveAt(SmallestIndex);
+		Trophies.RemoveAt(LightestIndex);
 	}
 
 	Trophies.Add(Fish);
@@ -526,14 +561,18 @@ bool UPlayerProfileComponent::ApplyTrophy(const FCaughtFish& Fish, const UFishDa
 	RecordCatch(Fish);
 	GrantXp(AwardedXp);
 
-	UE_LOG(LogPikeProfile, Log, TEXT("Profile: trophy %s %.0f cm +%d xp (%d/%d) -> xp=%d level=%d"),
+	UE_LOG(LogPikeProfile, Log,
+		TEXT("Profile: trophy %s %.0f cm +%d xp (%d/%d) -> xp=%d level=%d species=%s first=%d best=%d"),
 		*Fish.SpeciesName.ToString(),
 		Fish.LengthCm,
 		AwardedXp,
 		Trophies.Num(),
 		Data->TrophyCapacity,
 		Xp,
-		Level);
+		Level,
+		*Fish.SpeciesId.ToString(),
+		Fish.bFirstOfSpecies ? 1 : 0,
+		Fish.bPersonalBest ? 1 : 0);
 
 	SaveProfile();
 	return true;
@@ -552,12 +591,16 @@ void UPlayerProfileComponent::ApplyRelease(const FCaughtFish& Fish, const UFishD
 	RecordCatch(Fish);
 	GrantXp(AwardedXp);
 
-	UE_LOG(LogPikeProfile, Log, TEXT("Profile: released %s %.0f cm +%d xp -> xp=%d level=%d"),
+	UE_LOG(LogPikeProfile, Log,
+		TEXT("Profile: released %s %.0f cm +%d xp -> xp=%d level=%d species=%s first=%d best=%d"),
 		*Fish.SpeciesName.ToString(),
 		Fish.LengthCm,
 		AwardedXp,
 		Xp,
-		Level);
+		Level,
+		*Fish.SpeciesId.ToString(),
+		Fish.bFirstOfSpecies ? 1 : 0,
+		Fish.bPersonalBest ? 1 : 0);
 
 	SaveProfile();
 }

@@ -54,6 +54,14 @@ public:
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Progression")
 	TArray<FCaughtFish> Trophies;
 
+	/** Catches per SpeciesId (SaveVersion 3+). Server-only (TMap cannot replicate). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Progression")
+	TMap<FName, int32> CatchCountBySpecies;
+
+	/** Best length (cm) per SpeciesId (SaveVersion 3+). Server-only. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Progression")
+	TMap<FName, float> BestLengthBySpecies;
+
 	/** Fired locally when Level increases (server Apply* and client OnRep_Level). */
 	UPROPERTY(BlueprintAssignable, Category="Progression")
 	FOnLevelUp OnLevelUp;
@@ -88,7 +96,7 @@ public:
 
 	/**
 	 * Server: add fish to the trophy room + XP.
-	 * Returns false if the room is full and the new fish is not larger than the smallest trophy.
+	 * Returns false if the room is full and the new fish is not heavier than the lightest trophy.
 	 * Autosaves when true.
 	 */
 	bool ApplyTrophy(const FCaughtFish& Fish, const UFishData& FishData);
@@ -146,6 +154,7 @@ protected:
 	/** Adds XP, updates Level, broadcasts OnLevelUp when it rises. */
 	void GrantXp(int32 Amount);
 
+	/** Updates total + per-species catch stats. */
 	void RecordCatch(const FCaughtFish& Fish);
 
 	UPROPERTY()

@@ -74,6 +74,13 @@ struct FEquipmentStats
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stats")
 	float SizeBias = 0.f;
+
+	/**
+	 * Per-species bite attraction (lure). Missing key = 1.0.
+	 * Only the equipped lure's map is used when merging loadouts.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stats")
+	TMap<FName, float> SpeciesAttraction;
 };
 
 /**
@@ -113,6 +120,10 @@ struct FEffectiveTackle
 
 	UPROPERTY(BlueprintReadOnly, Category="Tackle")
 	float SizeBias = 0.f;
+
+	/** Copied from the equipped lure (missing key = 1.0 when queried). */
+	UPROPERTY(BlueprintReadOnly, Category="Tackle")
+	TMap<FName, float> SpeciesAttraction;
 };
 
 /** One catalog entry: identity, economy gate, and (unused-for-now) stats. */

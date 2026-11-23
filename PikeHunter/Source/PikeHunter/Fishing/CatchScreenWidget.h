@@ -38,6 +38,8 @@ private:
 	TSharedPtr<SBox> PanelBox;
 	TSharedPtr<STextBlock> TitleText;
 	TSharedPtr<STextBlock> SpeciesText;
+	TSharedPtr<STextBlock> NewSpeciesText;
+	TSharedPtr<STextBlock> PersonalBestText;
 	TSharedPtr<STextBlock> LengthText;
 	TSharedPtr<STextBlock> WeightText;
 	TSharedPtr<STextBlock> RarityText;

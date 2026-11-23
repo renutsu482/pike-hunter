@@ -66,6 +66,10 @@ struct FCaughtFish
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Catch")
 	FText SpeciesName;
 
+	/** Matches UFishData::SpeciesId (pike / perch / zander). */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Catch")
+	FName SpeciesId = NAME_None;
+
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Catch")
 	float LengthCm = 0.f;
 
@@ -81,4 +85,12 @@ struct FCaughtFish
 	/** Normalized size roll used for length / rarity / pull scale (0..1). */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Catch")
 	float SizeAlpha = 0.f;
+
+	/** True when this is the first catch of this SpeciesId on the profile. */
+	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	bool bFirstOfSpecies = false;
+
+	/** True when LengthCm beats BestLengthBySpecies for this SpeciesId. */
+	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	bool bPersonalBest = false;
 };

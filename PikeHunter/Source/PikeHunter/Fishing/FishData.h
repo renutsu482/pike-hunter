@@ -18,6 +18,14 @@ class UFishData : public UPrimaryDataAsset
 
 public:
 
+	/** Stable id used for lure attraction and per-species profile stats (e.g. pike, perch, zander). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch")
+	FName SpeciesId = FName(TEXT("pike"));
+
+	/** Relative spawn weight before lure attraction is applied. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch", meta=(ClampMin="0.0"))
+	float BaseSpawnWeight = 1.f;
+
 	/** Pull force while resting (kg). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0"))
 	float RestPullKg = 1.5f;

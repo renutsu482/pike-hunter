@@ -299,6 +299,11 @@ FEffectiveTackle UInventoryComponent::MergeStats(
 				Result.MaxLineLengthCm = S.MaxLineLengthCm;
 			}
 		}
+
+		if (Def->Category == EEquipmentCategory::Lure)
+		{
+			Result.SpeciesAttraction = S.SpeciesAttraction;
+		}
 	}
 
 	return Result;

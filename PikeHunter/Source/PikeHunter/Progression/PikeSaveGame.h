@@ -21,7 +21,7 @@ public:
 
 	/** Bump when adding/removing fields so LoadProfile can adapt. */
 	UPROPERTY(SaveGame)
-	int32 SaveVersion = 2;
+	int32 SaveVersion = 3;
 
 	UPROPERTY(SaveGame)
 	int32 Money = 0;
@@ -39,6 +39,14 @@ public:
 	UPROPERTY(SaveGame)
 	TArray<FCaughtFish> Trophies;
 
+	/** Per-species catch counts (empty on SaveVersion < 3). */
+	UPROPERTY(SaveGame)
+	TMap<FName, int32> CatchCountBySpecies;
+
+	/** Per-species best length in cm (empty on SaveVersion < 3). */
+	UPROPERTY(SaveGame)
+	TMap<FName, float> BestLengthBySpecies;
+
 	/** Owned equipment ids (empty on v1 saves → starters on load). */
 	UPROPERTY(SaveGame)
 	TArray<FName> OwnedItems;
@@ -53,7 +61,7 @@ public:
 	static constexpr int32 UserIndex = 0;
 
 	/** Highest SaveVersion this build understands. */
-	static constexpr int32 CurrentSaveVersion = 2;
+	static constexpr int32 CurrentSaveVersion = 3;
 
 	/** Slot used by pike.fishing.autotest so tests never touch the real Profile. */
 	static const FString AutoTestSlotName;
