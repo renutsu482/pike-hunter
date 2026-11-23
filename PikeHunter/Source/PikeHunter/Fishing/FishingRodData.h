@@ -87,7 +87,7 @@ public:
 
 	/** Hard cap on line length; reaching it loses the fish (cm). Tuned so a passive fight can pay out before the fish exhausts. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="100.0"))
-	float MaxLineLengthCm = 3600.f;
+	float MaxLineLengthCm = 5500.f;
 
 	/** Distance at which an exhausted fish can be landed (cm). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="1.0"))
@@ -99,7 +99,7 @@ public:
 
 	/** Drag setting when a fight starts (0..1). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0", ClampMax="1.0"))
-	float InitialDrag = 0.4f;
+	float InitialDrag = 0.55f;
 
 	/** Tension (Load / LineBreakKg) above which the break timer runs. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0"))

@@ -16,6 +16,13 @@ void UFishingHUDWidget::SetFishingComponent(UFishingComponent* InComponent)
 	FishingComponent = InComponent;
 }
 
+void UFishingHUDWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	// Never collapse the UUserWidget itself — Collapsed/Hidden stops NativeTick.
+	SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
 TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 {
 	TensionBar = SNew(SProgressBar)
@@ -31,7 +38,7 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 		.FillColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.85f, 0.2f)));
 
 	DragText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Drag: 40%")))
+		.Text(FText::FromString(TEXT("Drag: 55%")))
 		.ColorAndOpacity(FSlateColor(FLinearColor::White))
 		.Justification(ETextJustify::Center);
 
@@ -73,8 +80,9 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 		.HAlign(HAlign_Center)
 		.Padding(FMargin(0.f, 0.f, 0.f, 48.f))
 		[
-			SNew(SBox)
+			SAssignNew(PanelBox, SBox)
 			.WidthOverride(420.f)
+			.Visibility(EVisibility::Collapsed)
 			[
 				SNew(SBorder)
 				.Padding(FMargin(16.f))
@@ -115,9 +123,12 @@ void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
 	UFishingComponent* Comp = FishingComponent.Get();
-	if (!Comp || !TensionBar.IsValid())
+	if (!Comp || !TensionBar.IsValid() || !PanelBox.IsValid())
 	{
-		SetVisibility(ESlateVisibility::Collapsed);
+		if (PanelBox.IsValid())
+		{
+			PanelBox->SetVisibility(EVisibility::Collapsed);
+		}
 		return;
 	}
 
@@ -130,11 +141,11 @@ void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 
 	if (!bFighting && !bResult)
 	{
-		SetVisibility(ESlateVisibility::Collapsed);
+		PanelBox->SetVisibility(EVisibility::Collapsed);
 		return;
 	}
 
-	SetVisibility(ESlateVisibility::HitTestInvisible);
+	PanelBox->SetVisibility(EVisibility::HitTestInvisible);
 
 	const float Tension = Comp->FightTension;
 	TensionBar->SetPercent(FMath::Clamp(Tension, 0.f, 1.f));

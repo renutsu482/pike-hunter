@@ -24,7 +24,7 @@ public:
 
 	/** Pull force while running (kg). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0"))
-	float RunPullKg = 7.0f;
+	float RunPullKg = 9.0f;
 
 	/** Pull force during a head shake (kg). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0"))
@@ -75,5 +75,5 @@ public:
 	 * Keeps a minimum pull even when stamina is low.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0", ClampMax="1.0"))
-	float PullStaminaFloor = 0.4f;
+	float PullStaminaFloor = 0.8f;
 };
