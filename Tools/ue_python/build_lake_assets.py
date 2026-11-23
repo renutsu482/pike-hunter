@@ -32,14 +32,19 @@ def noise(x, y):
             + math.sin(x * 0.0021 - y * 0.0017 + 0.7) * 0.2)
 
 
-def height_and_color(x, y):
+def lake_r(x, y):
+    """Normalized distance from the lake center: < 1 is water, 1 is the shore line, grows outward."""
     cx, cy = LAKE_CENTER
     ax, by = LAKE_RADII
     dx, dy = (x - cx) / ax, (y - cy) / by
     ang = math.atan2(dy, dx)
     r = math.sqrt(dx * dx + dy * dy)
     # irregular shoreline
-    r = r * (1.0 + 0.10 * math.sin(3.0 * ang + 0.5) + 0.06 * math.sin(7.0 * ang + 2.0) + 0.04 * noise(x, y))
+    return r * (1.0 + 0.10 * math.sin(3.0 * ang + 0.5) + 0.06 * math.sin(7.0 * ang + 2.0) + 0.04 * noise(x, y))
+
+
+def height_and_color(x, y):
+    r = lake_r(x, y)
     if r < 1.0:
         z = SHORE_Z - LAKE_DEPTH * (1.0 - r * r)
     else:

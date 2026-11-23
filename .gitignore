@@ -34,6 +34,9 @@ compile_commands.json
 .ignore
 __pycache__/
 
+# --- Fab packs added to the project as-is (huge, re-downloadable). See docs/FAB_ASSETS.md ---
+PikeHunter/Content/PN_interactiveSpruceForest/
+
 # --- Visual Studio / Rider ---
 *.user
 *.userosscache

@@ -24,6 +24,95 @@ def spawn(actor_cls, loc, rot=(0.0, 0.0, 0.0)):
     return sub.spawn_actor_from_class(actor_cls, unreal.Vector(*loc), unreal.Rotator(rot[2], rot[0], rot[1]))  # (roll, pitch, yaw)
 
 
+TREE_ROOT = "/Game/PN_interactiveSpruceForest/Meshes"
+FOREST_SEED = 7
+TREE_GRID = 900.0            # candidate spacing (cm), jittered
+SHORE_CLEAR_R = 1.28         # no trees closer than this to the lake (normalized radius)
+PLAYER_CLEAR = 1600.0        # no trees within this distance (cm) of the player start
+NEAR_HIGH_DIST = 6000.0      # use the high poly variants closer than this to the player, low poly beyond
+TREE_CULL_END = 32000.0
+
+
+def tree_pools():
+    """Mesh variants by size class: ({'full': [(high, low), ...], 'half': [...], 'small': [...]})."""
+    def load(path):
+        return unreal.EditorAssetLibrary.load_asset(path)
+    pools = {"full": [], "half": [], "small": []}
+    for n in (1, 2, 3):
+        pools["full"].append((load("%s/full/high/spruce_full_0%d" % (TREE_ROOT, n)), load("%s/full/low/spruce_full_0%d_low" % (TREE_ROOT, n))))
+    for n in (1, 2, 3, 4):
+        pools["half"].append((load("%s/half/high/spruce_half_0%d" % (TREE_ROOT, n)), load("%s/half/low/spruce_half_0%d_low" % (TREE_ROOT, n))))
+    for n in (3, 4, 5, 6, 7):    # skip the two tiniest saplings, they are not visible from far
+        m = load("%s/small/spruce_small_0%d" % (TREE_ROOT, n))
+        pools["small"].append((m, m))
+    return pools
+
+
+def foliage_type_for(mesh, cache):
+    """One FoliageType asset per tree mesh, no collision (cheap), shadows on."""
+    key = mesh.get_path_name()
+    if key in cache:
+        return cache[key]
+    name = "FT_" + mesh.get_name()
+    path = "/Game/Lake/Foliage/" + name
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        ft = unreal.EditorAssetLibrary.load_asset(path)
+    else:
+        tools = unreal.AssetToolsHelpers.get_asset_tools()
+        ft = tools.create_asset(name, "/Game/Lake/Foliage", unreal.FoliageType_InstancedStaticMesh, unreal.FoliageType_InstancedStaticMeshFactory())
+    ft.set_editor_property("mesh", mesh)
+    ft.set_editor_property("collision_with_world", False)
+    ft.set_editor_property("cast_shadow", True)
+    ft.set_editor_property("cast_dynamic_shadow", True)
+    unreal.EditorAssetLibrary.save_asset(path)
+    cache[key] = ft
+    return ft
+
+
+def place_forest():
+    """Scatter spruces with the engine foliage system (InstancedFoliageActor, hierarchical instancing)."""
+    import random
+    rng = random.Random(FOREST_SEED)
+    pools = tree_pools()
+    cache = {}
+    batches = {}            # foliage type -> [Transform]
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+
+    count = 0
+    half = terrain.HALF_SIZE - 800.0
+    gx = -half
+    while gx <= half:
+        gy = -half
+        while gy <= half:
+            x = gx + rng.uniform(-0.4, 0.4) * TREE_GRID
+            y = gy + rng.uniform(-0.4, 0.4) * TREE_GRID
+            gy += TREE_GRID
+            r = terrain.lake_r(x, y)
+            if r < SHORE_CLEAR_R:
+                continue
+            if math.hypot(x - PLAYER_XY[0], y - PLAYER_XY[1]) < PLAYER_CLEAR:
+                continue
+            density = 0.12 + 0.80 * terrain.smoothstep(SHORE_CLEAR_R, 2.4, r)
+            if rng.random() > density:
+                continue
+            z, _ = terrain.height_and_color(x, y)
+            dist_player = math.hypot(x - PLAYER_XY[0], y - PLAYER_XY[1])
+            kind = rng.choices(["full", "half", "small"], weights=[0.30, 0.30, 0.40])[0]
+            high, low = rng.choice(pools[kind])
+            mesh = high if dist_player < NEAR_HIGH_DIST else low
+            if mesh is None:
+                continue
+            s = rng.uniform(0.85, 1.2)
+            t = unreal.Transform(unreal.Vector(x, y, z - 10.0), unreal.Rotator(0.0, 0.0, rng.uniform(0.0, 360.0)), unreal.Vector(s, s, s))
+            ft = foliage_type_for(mesh, cache)
+            batches.setdefault(ft, []).append(t)
+            count += 1
+        gx += TREE_GRID
+    for ft, transforms in batches.items():
+        unreal.InstancedFoliageActor.add_instances(world, ft, transforms)
+    log("forest: %d trees in %d foliage types" % (count, len(batches)))
+
+
 def main():
     lvl_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -31,10 +120,10 @@ def main():
         # Re-run: open the existing level and remove only the actors this script creates.
         ok = lvl_sub.load_level(LEVEL_PATH)
         log("load_level: %s" % ok)
-        mine = {"LakeTerrain", "LakeWater", "Sun", "SkyAtmosphere", "SkyLight", "HeightFog", "PlayerStart"}
+        mine = {"LakeTerrain", "LakeWater", "Sun", "SkyAtmosphere", "SkyLight", "HeightFog", "PlayerStart", "Forest"}
         removed = 0
         for act in actor_sub.get_all_level_actors():
-            if act.get_actor_label() in mine:
+            if act.get_actor_label() in mine or act.get_class().get_name() == "InstancedFoliageActor":
                 actor_sub.destroy_actor(act)
                 removed += 1
         log("removed %d old actors" % removed)
@@ -95,6 +184,12 @@ def main():
     ps = spawn(unreal.PlayerStart, (PLAYER_XY[0], PLAYER_XY[1], z + 100.0), rot=(0.0, 90.0, 0.0))
     ps.set_actor_label("PlayerStart")
     log("player start z = %.1f" % (z + 100.0))
+
+    # --- spruce forest (needs the Spruce Forest Fab pack added to the project, see docs/FAB_ASSETS.md) ---
+    if unreal.EditorAssetLibrary.does_directory_exist(TREE_ROOT):
+        place_forest()
+    else:
+        log("Spruce Forest pack not found, skipping the forest")
 
     lvl_sub.save_current_level()
     log("level saved: %s" % LEVEL_PATH)
