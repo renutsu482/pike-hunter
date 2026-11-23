@@ -23,6 +23,10 @@ Bu dosya Claude'un (rehber/koordinatör) rolünü tanımlar. Cursor için kurall
 - Recep Cursor'a sadece **"docs/NEXT_TASK.md'yi uygula"** der.
 - Görev bitince `STATUS.md`'yi güncelle ve `NEXT_TASK.md`'yi "Görev yok" haline getir.
 
+## Canlı log (Recep izliyor)
+- Recep `PikeHunter/Saved/cursor_live.log` dosyasını izler. Cursor'a görev gönderirken `Tools/run_cursor_task.ps1 -Task "kısa Türkçe açıklama"` kullan (log'un başına `NOW:` satırı yazılır).
+- Sen bir şey yaparken (test koşturma, Python betiği, inceleme) de `Tools/log_status.ps1 -Text "NOW: ..."` ile **kısa, sade Türkçe** durum satırı ekle (örnek: "NOW: Olta modeli yapılıyor", "NOW: Testler koşuyor, mod 3 sonucu bekleniyor"). Önemli bir adım başlarken ve bitince yaz.
+
 ## Cevap biçimi
 - Her cevabın sonunda **"Şimdi yapman gereken TEK adım:"** başlığı olsun.
 - Elle yapılacakları (Unreal Editor, Epic Launcher, ayarlar) ve Cursor'a verilecekleri **ayrı ayrı** yaz.

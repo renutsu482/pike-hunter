@@ -5,13 +5,17 @@
 param(
     [string]$Prompt = "docs/NEXT_TASK.md dosyasını oku ve uygula (AGENTS.md kurallarına uy). Bitince sonucu 5 satırda özetle.",
     [string]$Log = "PikeHunter\Saved\cursor_live.log",
-    [ValidateSet("", "ask", "plan")][string]$Mode = ""
+    [ValidateSet("", "ask", "plan")][string]$Mode = "",
+    [string]$Task = ""          # short plain-language description of the job, shown at the top of the log ("NOW: ...")
 )
 
 $repo = Split-Path -Parent $PSScriptRoot
 $logFull = Join-Path $repo $Log
 $env:Path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
-Set-Content -Path $logFull -Value ("[{0}] PROMPT: {1}" -f (Get-Date -Format "HH:mm:ss"), $Prompt) -Encoding utf8
+$header = @()
+if ($Task) { $header += ("[{0}] NOW: {1}" -f (Get-Date -Format "HH:mm:ss"), $Task) }
+$header += ("[{0}] PROMPT: {1}" -f (Get-Date -Format "HH:mm:ss"), $Prompt)
+Set-Content -Path $logFull -Value $header -Encoding utf8
 
 function Write-Live($text) { Add-Content -Path $logFull -Value ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $text) -Encoding utf8 }
 
