@@ -7,7 +7,7 @@ LAKE_DIR = "/Game/Lake"
 
 # ---- Terrain parameters (cm). Everything tunable lives here, nothing is hidden in the code below. ----
 HALF_SIZE = 20000.0          # terrain is 400 m x 400 m
-CELLS = 160                  # 160 x 160 cells -> 250 cm per cell, ~26k vertices
+CELLS = 400                  # 400 x 400 cells -> 100 cm per cell, ~161k vertices (smooth shoreline where it meets the water)
 LAKE_CENTER = (0.0, 9000.0)
 LAKE_RADII = (7000.0, 5500.0)  # ellipse radii (x, y)
 LAKE_DEPTH = 450.0           # deepest point below the shore line
@@ -242,11 +242,26 @@ def build_terrain_material():
         col_b = sample(ground_tex["BaseColor"], uv_b, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -800, 1050)
         mixed = lerp(col_a, col_b, const(0.5, -650, 1100), -500, 950)
         # forest floor is darker on the hills
-        dark = lerp(const(1.0, -650, 1250), const(0.55, -650, 1300), t_forest, -500, 1250)
+        dark = lerp(const(0.80, -650, 1250), const(0.45, -650, 1300), t_forest, -500, 1250)
+        # the Megascans floor is pale tan, tint it toward a meadow green so distant banks do not look white
+        tint = color((0.82, 1.0, 0.62), -500, 1330)
+        tinted = node(unreal.MaterialExpressionMultiply, -350, 1300)
+        link(mixed, tinted, "A")
+        link(tint, tinted, "B")
         mul = node(unreal.MaterialExpressionMultiply, -300, 1000)
-        link(mixed, mul, "A")
+        link(tinted, mul, "A")
         link(dark, mul, "B")
         base = mul
+        # sand keeps the ground texture's light/dark detail (luminance), so the beach is not a flat colour
+        lum = node(unreal.MaterialExpressionDotProduct, -500, 1100)
+        link(mixed, lum, "A")
+        link(color((0.30, 0.59, 0.11), -650, 1150), lum, "B")
+        lum_gain = node(unreal.MaterialExpressionMultiply, -350, 1100)
+        link(lum, lum_gain, "A")
+        link(const(5.0, -500, 1180), lum_gain, "B")
+        sand_gain = node(unreal.MaterialExpressionAdd, -200, 1100)
+        link(lum_gain, sand_gain, "A")
+        link(const(0.45, -350, 1180), sand_gain, "B")
         nrm = sample(ground_tex["Normal"], uv_a, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, -800, 1400)
         lib.connect_material_property(nrm, "RGB", unreal.MaterialProperty.MP_NORMAL)
         rgh = sample(ground_tex["Roughness"], uv_a, unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, -800, 1550)
@@ -254,11 +269,23 @@ def build_terrain_material():
     else:
         base = lerp(grass, forest, t_forest, -500, -100)
         ground_rough = None
-    # sand strip: 1 below the water line, fading out 70 cm above it
-    t_up = ramp(zmask, WATER_Z, WATER_Z + 70.0, -1000, 500)
+        sand_gain = None
+    # beach: wet dark sand at the water line, dry sand above it, fading into the forest floor 35 cm above the water
+    wet = color(terrain_colors()["wet_sand"], -900, -450)
+    t_wet_up = ramp(zmask, WATER_Z, WATER_Z + 14.0, -1000, 800)
+    t_wet = node(unreal.MaterialExpressionOneMinus, -650, 800)
+    link(t_wet_up, t_wet, "")
+    sand_mix = lerp(sand, wet, t_wet, -600, -300)
+    if sand_gain is not None:
+        sand_col = node(unreal.MaterialExpressionMultiply, -450, -300)
+        link(sand_mix, sand_col, "A")
+        link(sand_gain, sand_col, "B")
+    else:
+        sand_col = sand_mix
+    t_up = ramp(zmask, WATER_Z, WATER_Z + 35.0, -1000, 500)
     t_sand = node(unreal.MaterialExpressionOneMinus, -650, 500)
     link(t_up, t_sand, "")
-    with_sand = lerp(base, sand, t_sand, -300, -100)
+    with_sand = lerp(base, sand_col, t_sand, -300, -100)
     # lake bed: gets darker the deeper it is below the water line
     t_down = ramp(zmask, WATER_Z, WATER_Z - 300.0, -1000, 650)
     final = lerp(with_sand, bed, t_down, -100, -100)
@@ -288,7 +315,8 @@ def load_ground_textures():
 
 
 def terrain_colors():
-    return {"bed": (0.10, 0.085, 0.06), "sand": (0.42, 0.36, 0.25), "grass": (0.09, 0.15, 0.05), "forest": (0.06, 0.09, 0.04)}
+    return {"bed": (0.10, 0.085, 0.06), "sand": (0.27, 0.23, 0.16), "wet_sand": (0.11, 0.085, 0.055),
+            "grass": (0.09, 0.15, 0.05), "forest": (0.06, 0.09, 0.04)}
 
 
 def build_water_material():

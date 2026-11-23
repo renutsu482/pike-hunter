@@ -209,7 +209,7 @@ def main():
     log("water placed, surface z = %.1f" % terrain.WATER_Z)
 
     # --- sun, sky, fog (values taken from the template level, evening angle) ---
-    sun = spawn(unreal.DirectionalLight, (0.0, 0.0, 800.0), rot=(-22.0, 250.0, 0.0))
+    sun = spawn(unreal.DirectionalLight, (0.0, 0.0, 800.0), rot=(-30.0, 320.0, 0.0))   # sun ahead-left of the player (looking +Y): side light, no backlight glare
     sun.set_actor_label("Sun")
     lc = sun.get_editor_property("light_component")
     lc.set_editor_property("intensity", 6.0)
@@ -226,7 +226,7 @@ def main():
     fog = spawn(unreal.ExponentialHeightFog, (0.0, 0.0, 0.0))
     fog.set_actor_label("HeightFog")
     fc = fog.get_editor_property("component")
-    fc.set_editor_property("fog_density", 0.012)
+    fc.set_editor_property("fog_density", 0.005)
     fc.set_editor_property("fog_height_falloff", 0.2)
     log("sun, sky atmosphere, sky light, fog placed")
 
