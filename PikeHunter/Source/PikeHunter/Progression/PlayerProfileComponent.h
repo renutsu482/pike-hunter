@@ -66,6 +66,23 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+	UFUNCTION(BlueprintPure, Category="Progression")
+	int32 GetMoney() const { return Money; }
+
+	UFUNCTION(BlueprintPure, Category="Progression")
+	int32 GetLevel() const { return Level; }
+
+	/**
+	 * Server: spend coins if the balance covers Amount.
+	 * On success deducts without saving (caller must SaveProfile). Never goes negative.
+	 */
+	bool TrySpend(int32 Amount);
+
+#if !UE_BUILD_SHIPPING
+	/** Test helper: add coins without saving. */
+	void AddMoneyForTest(int32 Amount);
+#endif
+
 	/** Server: sell fish for coins + XP. Autosaves on success. */
 	void ApplySale(const FCaughtFish& Fish, const UFishData& FishData);
 

@@ -231,6 +231,15 @@ protected:
 	/** Auto-test mode 12: load inventory left by mode 11 (separate process). */
 	void AutoTest_RunInventoryPersist();
 
+	/** Auto-test mode 13: economy pacing simulation (no fight). */
+	void AutoTest_RunPacing();
+
+	/** Auto-test mode 14: shop purchase validation (leaves AutoTest_Profile). */
+	void AutoTest_RunShop();
+
+	/** Auto-test mode 15: shop persistence from mode 14 (separate process). */
+	void AutoTest_RunShopPersist();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -284,6 +293,8 @@ protected:
 	bool bAutoTestEconomyQueued = false;
 	bool bAutoTestSaveLoadQueued = false;
 	bool bAutoTestInventoryQueued = false;
+	bool bAutoTestPacingQueued = false;
+	bool bAutoTestShopQueued = false;
 	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;
 	FTimerHandle AutoTestHookTimerHandle;

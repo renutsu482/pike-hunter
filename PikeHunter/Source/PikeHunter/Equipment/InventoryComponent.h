@@ -1,4 +1,4 @@
-// Pike Hunter - replicated owned/equipped gear and local Tab inventory menu.
+// Pike Hunter - replicated owned/equipped gear and local Tab inventory/shop menu.
 
 #pragma once
 
@@ -44,11 +44,21 @@ public:
 
 	const UEquipmentCatalog* ResolveCatalog() const;
 
-	/** Server: grant an item if it exists in the catalog and is not already owned. Autosaves. */
-	bool GrantItem(FName ItemId);
+	/**
+	 * Server: grant an item if it exists in the catalog and is not already owned.
+	 * When bAutosave is true, writes the profile after granting.
+	 */
+	bool GrantItem(FName ItemId, bool bAutosave = true);
 
 	/** Server: equip an owned item into its category slot. Autosaves. */
 	bool EquipItem(FName ItemId);
+
+	/** Local: request a server-validated purchase (no-op if already owned client-side). */
+	void BuyItem(FName ItemId);
+
+	/** Server: validate and purchase (also used by headless tests). */
+	UFUNCTION(Server, Reliable)
+	void Server_BuyItem(FName ItemId);
 
 	UFUNCTION(BlueprintPure, Category="Equipment")
 	bool OwnsItem(FName ItemId) const;
@@ -67,13 +77,19 @@ public:
 	/** Copy current arrays for SaveProfile. */
 	void CopyToSave(TArray<FName>& OutOwned, TArray<FName>& OutEquipped) const;
 
-	// ----- Local inventory menu (not replicated) -----
+	// ----- Local inventory / shop menu (not replicated) -----
 
 	UFUNCTION(BlueprintPure, Category="InventoryMenu")
 	bool IsMenuOpen() const { return bMenuOpen; }
 
+	UFUNCTION(BlueprintPure, Category="InventoryMenu")
+	EMenuPage GetMenuPage() const { return MenuPage; }
+
 	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
 	void ToggleMenu();
+
+	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
+	void ToggleMenuPage();
 
 	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
 	void MenuMove(int32 DeltaCategory, int32 DeltaItem);
@@ -90,13 +106,22 @@ public:
 	UFUNCTION(BlueprintPure, Category="InventoryMenu")
 	int32 GetSelectedItemIndex() const { return SelectedItemIndex; }
 
+	/** Items shown for the current page + category (owned-only on Inventory). */
+	TArray<const FEquipmentDef*> GetMenuItems() const;
+
+	/** Short-lived local status line (empty when expired). */
+	FText GetLastMenuMessage() const;
+
 	UFUNCTION(BlueprintPure, Category="InventoryMenu")
-	FString GetMenuStatusMessage() const { return MenuStatusMessage; }
+	FString GetMenuStatusMessage() const;
 
 protected:
 
 	UFUNCTION(Server, Reliable)
 	void Server_EquipItem(FName ItemId);
+
+	UFUNCTION(Client, Reliable)
+	void Client_ShopResult(EShopResult Result, FName ItemId);
 
 	UPlayerProfileComponent* ResolveProfile() const;
 	UFishingComponent* ResolveFishing() const;
@@ -104,12 +129,16 @@ protected:
 	void RequestSave() const;
 	void ClampSelection();
 	int32 CategoryIndex(EEquipmentCategory Category) const;
+	void SetMenuMessage(const FText& Message);
 
 	/** Local only. */
 	bool bMenuOpen = false;
+	EMenuPage MenuPage = EMenuPage::Inventory;
 	int32 SelectedCategoryIndex = 0;
 	int32 SelectedItemIndex = 0;
 	FString MenuStatusMessage;
+	FText LastMenuMessage;
+	double LastMenuMessageTime = 0.0;
 
 	UPROPERTY()
 	TObjectPtr<UInventoryWidget> InventoryHUD;

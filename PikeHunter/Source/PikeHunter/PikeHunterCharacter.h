@@ -104,6 +104,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	TObjectPtr<UInputAction> MenuBackAction;
 
+	/** Switch inventory/shop page backward (Q / LB). Empty skips binding. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> MenuPagePrevAction;
+
+	/** Switch inventory/shop page forward (E / RB). Empty skips binding. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> MenuPageNextAction;
+
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* JumpAction;
@@ -157,6 +165,8 @@ protected:
 	void OnMenuRight();
 	void OnMenuConfirm();
 	void OnMenuBack();
+	void OnMenuPagePrev();
+	void OnMenuPageNext();
 
 	void OnCastStarted();
 	void OnCastCompleted();

@@ -122,7 +122,7 @@ public:
 
 	/** Coin price per kilogram before rarity multiplier. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Economy", meta=(ClampMin="0.0"))
-	float PricePerKg = 8.f;
+	float PricePerKg = 5.f;
 
 	/**
 	 * Sale price multiplier by EFishRarity order:
@@ -133,11 +133,11 @@ public:
 
 	/** Base XP awarded for landing this species. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Economy", meta=(ClampMin="0.0"))
-	float BaseXp = 15.f;
+	float BaseXp = 25.f;
 
 	/** Extra XP per centimeter of length. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Economy", meta=(ClampMin="0.0"))
-	float XpPerCm = 0.4f;
+	float XpPerCm = 0.6f;
 
 	/**
 	 * XP multiplier by EFishRarity order:

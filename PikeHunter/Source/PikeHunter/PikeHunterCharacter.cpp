@@ -138,6 +138,14 @@ void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		{
 			EnhancedInputComponent->BindAction(MenuBackAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnMenuBack);
 		}
+		if (MenuPagePrevAction)
+		{
+			EnhancedInputComponent->BindAction(MenuPagePrevAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnMenuPagePrev);
+		}
+		if (MenuPageNextAction)
+		{
+			EnhancedInputComponent->BindAction(MenuPageNextAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnMenuPageNext);
+		}
 	}
 	else
 	{
@@ -265,6 +273,22 @@ void APikeHunterCharacter::OnMenuBack()
 	if (InventoryComponent)
 	{
 		InventoryComponent->MenuClose();
+	}
+}
+
+void APikeHunterCharacter::OnMenuPagePrev()
+{
+	if (InventoryComponent && InventoryComponent->IsMenuOpen())
+	{
+		InventoryComponent->ToggleMenuPage();
+	}
+}
+
+void APikeHunterCharacter::OnMenuPageNext()
+{
+	if (InventoryComponent && InventoryComponent->IsMenuOpen())
+	{
+		InventoryComponent->ToggleMenuPage();
 	}
 }
 

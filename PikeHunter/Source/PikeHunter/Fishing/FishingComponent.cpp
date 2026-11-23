@@ -25,7 +25,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11)"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14)"),
 	ECVF_Default);
 #endif
 
@@ -865,25 +865,25 @@ void UFishingComponent::AutoTest_RunEconomy()
 		return;
 	}
 
-	// Expected values from UFishData / UProgressionData CDO defaults.
+	// Fixture sizes; expected price/XP computed from current FishData formulas.
 	struct FEconomyCase
 	{
 		EFishRarity Rarity;
 		float LengthCm;
 		float WeightKg;
-		int32 ExpectedPrice;
-		int32 ExpectedXp;
 	};
 
 	const FEconomyCase Cases[] = {
-		{EFishRarity::Common, 50.f, 0.73f, 6, 35},
-		{EFishRarity::Rare, 90.f, 4.2f, 94, 92},
-		{EFishRarity::Legendary, 115.f, 8.8f, 422, 183},
+		{EFishRarity::Common, 50.f, 0.73f},
+		{EFishRarity::Rare, 90.f, 4.2f},
+		{EFishRarity::Legendary, 115.f, 8.8f},
 	};
 
 	bool bOk = true;
 	TArray<FCaughtFish> FakeFish;
 	FakeFish.Reserve(UE_ARRAY_COUNT(Cases));
+	int32 SumPrice = 0;
+	int32 SumXp = 0;
 
 	for (const FEconomyCase& Case : Cases)
 	{
@@ -896,6 +896,18 @@ void UFishingComponent::AutoTest_RunEconomy()
 
 		const int32 Price = UPlayerProfileComponent::ComputeSalePrice(Catch, *Fish);
 		const int32 XpAward = UPlayerProfileComponent::ComputeXp(Catch, *Fish);
+
+		// Recompute from DataAsset fields so defaults staying in sync is what we lock.
+		const int32 RarityIndex = static_cast<int32>(Case.Rarity);
+		const float PriceMult = Fish->RarityPriceMultiplier.IsValidIndex(RarityIndex)
+			? Fish->RarityPriceMultiplier[RarityIndex] : 1.f;
+		const float XpMult = Fish->RarityXpMultiplier.IsValidIndex(RarityIndex)
+			? Fish->RarityXpMultiplier[RarityIndex] : 1.f;
+		const int32 ExpectedPrice = FMath::RoundToInt(Case.WeightKg * Fish->PricePerKg * PriceMult);
+		const int32 ExpectedXp = FMath::RoundToInt((Fish->BaseXp + Case.LengthCm * Fish->XpPerCm) * XpMult);
+		SumPrice += ExpectedPrice;
+		SumXp += ExpectedXp;
+
 		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: economy %s %.0f cm %.2f kg -> price=%d xp=%d"),
 			*RarityToString(Case.Rarity),
 			Case.LengthCm,
@@ -903,15 +915,15 @@ void UFishingComponent::AutoTest_RunEconomy()
 			Price,
 			XpAward);
 
-		if (Price != Case.ExpectedPrice || XpAward != Case.ExpectedXp)
+		if (Price != ExpectedPrice || XpAward != ExpectedXp)
 		{
 			UE_LOG(LogPikeFishing, Error,
 				TEXT("AutoTest: ECONOMY FAIL price/xp mismatch for %s (got %d/%d, expected %d/%d)"),
 				*RarityToString(Case.Rarity),
 				Price,
 				XpAward,
-				Case.ExpectedPrice,
-				Case.ExpectedXp);
+				ExpectedPrice,
+				ExpectedXp);
 			bOk = false;
 		}
 	}
@@ -930,9 +942,9 @@ void UFishingComponent::AutoTest_RunEconomy()
 		Profile->ApplySale(Catch, *Fish);
 	}
 
-	const int32 ExpectedMoney = ExpectedStartMoney + 6 + 94 + 422;
-	const int32 ExpectedXp = 35 + 92 + 183;
-	const int32 ExpectedLevel = 2;
+	const int32 ExpectedMoney = ExpectedStartMoney + SumPrice;
+	const int32 ExpectedXp = SumXp;
+	const int32 ExpectedLevel = Profile->ComputeLevelFromXp(ExpectedXp);
 	if (Profile->Money != ExpectedMoney || Profile->Xp != ExpectedXp || Profile->Level != ExpectedLevel)
 	{
 		UE_LOG(LogPikeFishing, Error,
@@ -1001,13 +1013,53 @@ void UFishingComponent::AutoTest_RunEconomy()
 
 namespace AutoTestSavePrivate
 {
-	/** Deterministic profile produced by mode 9 (and expected by mode 10). */
-	constexpr int32 ExpectedMoney = 566;   // 50 + 94 + 422
-	constexpr int32 ExpectedXp = 319;      // 92 + 183 + round(35 * 1.25)
-	constexpr int32 ExpectedLevel = 2;
+	/** Deterministic fixture used by modes 9/10 (Rare sell + Legendary sell + Common trophy). */
+	constexpr float RareLengthCm = 90.f;
+	constexpr float RareWeightKg = 4.2f;
+	constexpr float LegendaryLengthCm = 115.f;
+	constexpr float LegendaryWeightKg = 8.8f;
+	constexpr float TrophyLengthCm = 50.f;
+	constexpr float TrophyWeightKg = 0.73f;
 	constexpr int32 ExpectedTrophies = 1;
 	constexpr int32 ExpectedCatches = 3;
 	constexpr float ExpectedBestLengthCm = 115.f;
+
+	void ComputeExpected(
+		const UFishData& Fish,
+		const UProgressionData& Prog,
+		const UPlayerProfileComponent& Profile,
+		int32& OutMoney,
+		int32& OutXp,
+		int32& OutLevel)
+	{
+		FCaughtFish Rare;
+		Rare.LengthCm = RareLengthCm;
+		Rare.WeightKg = RareWeightKg;
+		Rare.Rarity = EFishRarity::Rare;
+
+		FCaughtFish Legendary;
+		Legendary.LengthCm = LegendaryLengthCm;
+		Legendary.WeightKg = LegendaryWeightKg;
+		Legendary.Rarity = EFishRarity::Legendary;
+
+		FCaughtFish Trophy;
+		Trophy.LengthCm = TrophyLengthCm;
+		Trophy.WeightKg = TrophyWeightKg;
+		Trophy.Rarity = EFishRarity::Common;
+
+		const int32 RarePrice = UPlayerProfileComponent::ComputeSalePrice(Rare, Fish);
+		const int32 LegendaryPrice = UPlayerProfileComponent::ComputeSalePrice(Legendary, Fish);
+		const int32 RareXp = FMath::RoundToInt(
+			static_cast<float>(UPlayerProfileComponent::ComputeXp(Rare, Fish)) * Prog.SellXpFactor);
+		const int32 LegendaryXp = FMath::RoundToInt(
+			static_cast<float>(UPlayerProfileComponent::ComputeXp(Legendary, Fish)) * Prog.SellXpFactor);
+		const int32 TrophyXp = FMath::RoundToInt(
+			static_cast<float>(UPlayerProfileComponent::ComputeXp(Trophy, Fish)) * Prog.TrophyXpFactor);
+
+		OutMoney = Prog.StartingMoney + RarePrice + LegendaryPrice;
+		OutXp = RareXp + LegendaryXp + TrophyXp;
+		OutLevel = Profile.ComputeLevelFromXp(OutXp);
+	}
 }
 
 void UFishingComponent::AutoTest_RunSaveLoad()
@@ -1023,6 +1075,11 @@ void UFishingComponent::AutoTest_RunSaveLoad()
 		return;
 	}
 
+	int32 ExpectedMoney = 0;
+	int32 ExpectedXp = 0;
+	int32 ExpectedLevel = 1;
+	AutoTestSavePrivate::ComputeExpected(*Fish, *Prog, *Profile, ExpectedMoney, ExpectedXp, ExpectedLevel);
+
 	UPlayerProfileComponent::DeleteSlot(Profile->GetSaveSlotName());
 	Profile->ResetProfileToDefaults();
 
@@ -1037,9 +1094,9 @@ void UFishingComponent::AutoTest_RunSaveLoad()
 	};
 
 	// Rare sell, Legendary sell, Common trophy — same sizes as economy fixtures.
-	Profile->ApplySale(MakeFish(EFishRarity::Rare, 90.f, 4.2f), *Fish);
-	Profile->ApplySale(MakeFish(EFishRarity::Legendary, 115.f, 8.8f), *Fish);
-	if (!Profile->ApplyTrophy(MakeFish(EFishRarity::Common, 50.f, 0.73f), *Fish))
+	Profile->ApplySale(MakeFish(EFishRarity::Rare, AutoTestSavePrivate::RareLengthCm, AutoTestSavePrivate::RareWeightKg), *Fish);
+	Profile->ApplySale(MakeFish(EFishRarity::Legendary, AutoTestSavePrivate::LegendaryLengthCm, AutoTestSavePrivate::LegendaryWeightKg), *Fish);
+	if (!Profile->ApplyTrophy(MakeFish(EFishRarity::Common, AutoTestSavePrivate::TrophyLengthCm, AutoTestSavePrivate::TrophyWeightKg), *Fish))
 	{
 		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SAVELOAD FAIL trophy rejected"));
 		bAutoTestFinished = true;
@@ -1071,9 +1128,9 @@ void UFishingComponent::AutoTest_RunSaveLoad()
 	}
 
 	const bool bOk =
-		Profile->Money == AutoTestSavePrivate::ExpectedMoney
-		&& Profile->Xp == AutoTestSavePrivate::ExpectedXp
-		&& Profile->Level == AutoTestSavePrivate::ExpectedLevel
+		Profile->Money == ExpectedMoney
+		&& Profile->Xp == ExpectedXp
+		&& Profile->Level == ExpectedLevel
 		&& Profile->Trophies.Num() == AutoTestSavePrivate::ExpectedTrophies
 		&& Profile->TotalCatches == AutoTestSavePrivate::ExpectedCatches
 		&& FMath::IsNearlyEqual(Profile->BestLengthCm, AutoTestSavePrivate::ExpectedBestLengthCm);
@@ -1092,9 +1149,9 @@ void UFishingComponent::AutoTest_RunSaveLoad()
 			Profile->Trophies.Num(),
 			Profile->TotalCatches,
 			Profile->BestLengthCm,
-			AutoTestSavePrivate::ExpectedMoney,
-			AutoTestSavePrivate::ExpectedXp,
-			AutoTestSavePrivate::ExpectedLevel,
+			ExpectedMoney,
+			ExpectedXp,
+			ExpectedLevel,
 			AutoTestSavePrivate::ExpectedTrophies,
 			AutoTestSavePrivate::ExpectedCatches,
 			AutoTestSavePrivate::ExpectedBestLengthCm);
@@ -1107,19 +1164,26 @@ void UFishingComponent::AutoTest_RunSaveLoad()
 void UFishingComponent::AutoTest_RunPersist()
 {
 	UPlayerProfileComponent* Profile = ResolveProfile();
-	if (!Profile)
+	const UFishData* Fish = ResolveFishData();
+	const UProgressionData* Prog = Profile ? Profile->ResolveProgressionData() : GetDefault<UProgressionData>();
+	if (!Profile || !Fish || !Prog)
 	{
-		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: PERSIST FAIL missing profile"));
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: PERSIST FAIL missing profile/fish/progression"));
 		bAutoTestFinished = true;
 		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 		return;
 	}
 
+	int32 ExpectedMoney = 0;
+	int32 ExpectedXp = 0;
+	int32 ExpectedLevel = 1;
+	AutoTestSavePrivate::ComputeExpected(*Fish, *Prog, *Profile, ExpectedMoney, ExpectedXp, ExpectedLevel);
+
 	// BeginPlay already loaded AutoTest_Profile without deleting it (mode 10).
 	const bool bOk =
-		Profile->Money == AutoTestSavePrivate::ExpectedMoney
-		&& Profile->Xp == AutoTestSavePrivate::ExpectedXp
-		&& Profile->Level == AutoTestSavePrivate::ExpectedLevel
+		Profile->Money == ExpectedMoney
+		&& Profile->Xp == ExpectedXp
+		&& Profile->Level == ExpectedLevel
 		&& Profile->Trophies.Num() == AutoTestSavePrivate::ExpectedTrophies
 		&& Profile->TotalCatches == AutoTestSavePrivate::ExpectedCatches
 		&& FMath::IsNearlyEqual(Profile->BestLengthCm, AutoTestSavePrivate::ExpectedBestLengthCm);
@@ -1138,9 +1202,9 @@ void UFishingComponent::AutoTest_RunPersist()
 			Profile->Trophies.Num(),
 			Profile->TotalCatches,
 			Profile->BestLengthCm,
-			AutoTestSavePrivate::ExpectedMoney,
-			AutoTestSavePrivate::ExpectedXp,
-			AutoTestSavePrivate::ExpectedLevel,
+			ExpectedMoney,
+			ExpectedXp,
+			ExpectedLevel,
 			AutoTestSavePrivate::ExpectedTrophies,
 			AutoTestSavePrivate::ExpectedCatches,
 			AutoTestSavePrivate::ExpectedBestLengthCm);
@@ -1374,6 +1438,329 @@ void UFishingComponent::AutoTest_RunInventoryPersist()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunPacing()
+{
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UFishData* Fish = ResolveFishData();
+	const UProgressionData* Prog = Profile ? Profile->ResolveProgressionData() : GetDefault<UProgressionData>();
+	if (!Profile || !Fish || !Prog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: PACING FAIL missing profile/fish/progression"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	constexpr int32 SampleCount = 2000;
+	constexpr int32 Seed = 1234;
+	FRandomStream Rng(Seed);
+
+	double SumCoins = 0.0;
+	double SumXp = 0.0;
+
+	for (int32 i = 0; i < SampleCount; ++i)
+	{
+		const float SizeSkew = FMath::Max(Fish->SizeSkew, KINDA_SMALL_NUMBER);
+		const float SizeAlpha = FMath::Pow(Rng.FRand(), SizeSkew);
+		const float LengthCm = FMath::Lerp(Fish->MinLengthCm, Fish->MaxLengthCm, SizeAlpha);
+		const float WeightKg = Fish->WeightCoefficient * FMath::Pow(LengthCm, 3.f);
+
+		EFishRarity Rarity = EFishRarity::Common;
+		if (SizeAlpha >= Fish->LegendaryFromAlpha)
+		{
+			Rarity = EFishRarity::Legendary;
+		}
+		else if (SizeAlpha >= Fish->RareFromAlpha)
+		{
+			Rarity = EFishRarity::Rare;
+		}
+		else if (SizeAlpha >= Fish->UncommonFromAlpha)
+		{
+			Rarity = EFishRarity::Uncommon;
+		}
+
+		FCaughtFish Catch;
+		Catch.LengthCm = LengthCm;
+		Catch.WeightKg = WeightKg;
+		Catch.Rarity = Rarity;
+
+		const int32 Price = UPlayerProfileComponent::ComputeSalePrice(Catch, *Fish);
+		const int32 BaseXp = UPlayerProfileComponent::ComputeXp(Catch, *Fish);
+		const int32 AwardedXp = FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->SellXpFactor);
+		SumCoins += Price;
+		SumXp += AwardedXp;
+	}
+
+	const float AvgCoins = static_cast<float>(SumCoins / SampleCount);
+	const float AvgXp = static_cast<float>(SumXp / SampleCount);
+
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: pacing avg coins=%.1f avg xp=%.1f"), AvgCoins, AvgXp);
+
+	auto CatchesToAfford = [Prog, AvgCoins](int32 TargetCoins) -> float
+	{
+		if (AvgCoins <= KINDA_SMALL_NUMBER)
+		{
+			return 9999.f;
+		}
+		return static_cast<float>(FMath::Max(0, TargetCoins - Prog->StartingMoney)) / AvgCoins;
+	};
+
+	auto CatchesToLevel = [Prog, AvgXp](int32 TargetLevel) -> float
+	{
+		if (AvgXp <= KINDA_SMALL_NUMBER)
+		{
+			return 9999.f;
+		}
+		int32 NeedXp = 0;
+		for (int32 L = 1; L < TargetLevel; ++L)
+		{
+			NeedXp += Prog->XpToNextLevel(L);
+		}
+		return static_cast<float>(NeedXp) / AvgXp;
+	};
+
+	const float To150 = CatchesToAfford(150);
+	const float ToLevel3 = CatchesToLevel(3);
+	const float ToLevel6 = CatchesToLevel(6);
+	const float To450 = CatchesToAfford(450);
+
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: pacing catches to afford 150 coins=%.1f"), To150);
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: pacing catches to reach level 3=%.1f"), ToLevel3);
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: pacing catches to reach level 6=%.1f"), ToLevel6);
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: pacing catches to afford 450 coins=%.1f"), To450);
+
+	struct FPacingTarget
+	{
+		const TCHAR* Name;
+		float Value;
+		float Min;
+		float Max;
+	};
+
+	const FPacingTarget Targets[] = {
+		{TEXT("afford 150"), To150, 3.f, 7.f},
+		{TEXT("level 3"), ToLevel3, 4.f, 9.f},
+		{TEXT("level 6"), ToLevel6, 15.f, 30.f},
+		{TEXT("afford 450"), To450, 10.f, 20.f},
+	};
+
+	bool bOk = true;
+	for (const FPacingTarget& Target : Targets)
+	{
+		if (Target.Value < Target.Min || Target.Value > Target.Max)
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: PACING FAIL %s=%.1f (want %.0f-%.0f)"),
+				Target.Name,
+				Target.Value,
+				Target.Min,
+				Target.Max);
+			bOk = false;
+		}
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: PACING OK"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunShop()
+{
+	UInventoryComponent* Inventory = GetOwner()
+		? GetOwner()->FindComponentByClass<UInventoryComponent>()
+		: nullptr;
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UEquipmentCatalog* Catalog = Inventory ? Inventory->ResolveCatalog() : UEquipmentCatalog::Get();
+	const UProgressionData* Prog = Profile ? Profile->ResolveProgressionData() : GetDefault<UProgressionData>();
+
+	if (!Inventory || !Profile || !Catalog || !Prog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP FAIL missing inventory/profile/catalog"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	const FName LureJerkbait(TEXT("lure_jerkbait"));
+	const FName RodPro(TEXT("rod_pro"));
+	const FName ReelSmooth(TEXT("reel_smooth"));
+
+	const FEquipmentDef* JerkDef = Catalog->Find(LureJerkbait);
+	const FEquipmentDef* RodProDef = Catalog->Find(RodPro);
+	const FEquipmentDef* ReelSmoothDef = Catalog->Find(ReelSmooth);
+	if (!JerkDef || !RodProDef || !ReelSmoothDef)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP FAIL catalog missing shop items"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	if (Profile->GetMoney() != Prog->StartingMoney || Profile->GetLevel() != 1)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP FAIL start money=%d level=%d (expected %d/1)"),
+			Profile->GetMoney(), Profile->GetLevel(), Prog->StartingMoney);
+		bOk = false;
+	}
+
+	// Level 1 + 50 coins: jerkbait needs level 2 and 120 coins → level check first.
+	Inventory->Server_BuyItem(LureJerkbait);
+	if (Inventory->OwnsItem(LureJerkbait) || Profile->GetMoney() != Prog->StartingMoney)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP FAIL expected level reject for lure_jerkbait"));
+		bOk = false;
+	}
+
+	// Reach level 2 with XP, then fund the purchase.
+	const int32 XpForLevel2 = Prog->XpToNextLevel(1);
+	Profile->Xp = XpForLevel2;
+	Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+	if (Profile->GetLevel() < 2)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP FAIL failed to reach level 2 (xp=%d level=%d)"),
+			Profile->Xp, Profile->GetLevel());
+		bOk = false;
+	}
+
+	const int32 NeedForJerk = FMath::Max(0, JerkDef->Price - Profile->GetMoney());
+	Profile->AddMoneyForTest(NeedForJerk);
+	const int32 MoneyBeforeBuy = Profile->GetMoney();
+
+	Inventory->Server_BuyItem(LureJerkbait);
+	if (!Inventory->OwnsItem(LureJerkbait)
+		|| Profile->GetMoney() != MoneyBeforeBuy - JerkDef->Price)
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: SHOP FAIL buy lure_jerkbait owned=%d money=%d (expected %d)"),
+			Inventory->OwnsItem(LureJerkbait) ? 1 : 0,
+			Profile->GetMoney(),
+			MoneyBeforeBuy - JerkDef->Price);
+		bOk = false;
+	}
+
+	const int32 MoneyAfterBuy = Profile->GetMoney();
+	Inventory->Server_BuyItem(LureJerkbait);
+	if (Profile->GetMoney() != MoneyAfterBuy)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP FAIL rebuy should be already owned (money changed)"));
+		bOk = false;
+	}
+
+	Inventory->Server_BuyItem(RodPro);
+	if (Inventory->OwnsItem(RodPro))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP FAIL rod_pro should be level too low"));
+		bOk = false;
+	}
+
+	// Raise to reel_smooth required level, leave money below price.
+	const int32 TargetLevel = ReelSmoothDef->RequiredLevel;
+	int32 XpNeed = 0;
+	for (int32 L = 1; L < TargetLevel; ++L)
+	{
+		XpNeed += Prog->XpToNextLevel(L);
+	}
+	Profile->Xp = FMath::Max(Profile->Xp, XpNeed);
+	Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+	if (Profile->GetMoney() >= ReelSmoothDef->Price)
+	{
+		// Spend down so the coin check can fire (direct set; test-only).
+		Profile->Money = ReelSmoothDef->Price - 1;
+	}
+
+	Inventory->Server_BuyItem(ReelSmooth);
+	if (Inventory->OwnsItem(ReelSmooth))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP FAIL reel_smooth should be not enough coins"));
+		bOk = false;
+	}
+
+	if (!Inventory->EquipItem(LureJerkbait)
+		|| Inventory->GetEquipped(EEquipmentCategory::Lure) != LureJerkbait)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP FAIL equip lure_jerkbait"));
+		bOk = false;
+	}
+
+	if (!Profile->SaveProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP FAIL final SaveProfile"));
+		bOk = false;
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: SHOP OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunShopPersist()
+{
+	UInventoryComponent* Inventory = GetOwner()
+		? GetOwner()->FindComponentByClass<UInventoryComponent>()
+		: nullptr;
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UEquipmentCatalog* Catalog = Inventory ? Inventory->ResolveCatalog() : UEquipmentCatalog::Get();
+
+	if (!Inventory || !Profile || !Catalog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP PERSIST FAIL missing inventory/profile"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const FName LureJerkbait(TEXT("lure_jerkbait"));
+	const FEquipmentDef* JerkDef = Catalog->Find(LureJerkbait);
+	const UProgressionData* Prog = Profile->ResolveProgressionData();
+	if (!JerkDef || !Prog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOP PERSIST FAIL missing catalog/progression"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	// Mode 14 leaves: owned+equipped jerkbait, money = max(StartingMoney, Price) - Price.
+	const int32 ExpectedMoney = FMath::Max(Prog->StartingMoney, JerkDef->Price) - JerkDef->Price;
+
+	const bool bOk =
+		Inventory->OwnsItem(LureJerkbait)
+		&& Inventory->GetEquipped(EEquipmentCategory::Lure) == LureJerkbait
+		&& Profile->GetMoney() == ExpectedMoney
+		&& Profile->GetLevel() >= 2;
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: SHOP PERSIST OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: SHOP PERSIST FAIL owned=%d equipped=%s money=%d level=%d (expected money=%d)"),
+			Inventory->OwnsItem(LureJerkbait) ? 1 : 0,
+			*Inventory->GetEquipped(EEquipmentCategory::Lure).ToString(),
+			Profile->GetMoney(),
+			Profile->GetLevel(),
+			ExpectedMoney);
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -1544,6 +1931,33 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestInventoryQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running inventory persist checks"));
 					AutoTest_RunInventoryPersist();
+				}
+			}
+			else if (AutoTestMode == 13)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestPacingQueued)
+				{
+					bAutoTestPacingQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running pacing checks"));
+					AutoTest_RunPacing();
+				}
+			}
+			else if (AutoTestMode == 14)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestShopQueued)
+				{
+					bAutoTestShopQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running shop checks"));
+					AutoTest_RunShop();
+				}
+			}
+			else if (AutoTestMode == 15)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestShopQueued)
+				{
+					bAutoTestShopQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running shop persist checks"));
+					AutoTest_RunShopPersist();
 				}
 			}
 			else

@@ -1,4 +1,4 @@
-// Pike Hunter - replicated owned/equipped gear and local Tab inventory menu.
+// Pike Hunter - replicated owned/equipped gear and local Tab inventory/shop menu.
 
 #include "Equipment/InventoryComponent.h"
 #include "Equipment/EquipmentCatalog.h"
@@ -11,6 +11,23 @@
 #include "Net/UnrealNetwork.h"
 
 DEFINE_LOG_CATEGORY(LogPikeInventory);
+
+namespace InventoryPrivate
+{
+	const TCHAR* ShopResultReason(EShopResult Result)
+	{
+		switch (Result)
+		{
+		case EShopResult::Bought: return TEXT("bought");
+		case EShopResult::UnknownItem: return TEXT("unknown item");
+		case EShopResult::AlreadyOwned: return TEXT("already owned");
+		case EShopResult::LevelTooLow: return TEXT("level too low");
+		case EShopResult::NotEnoughCoins: return TEXT("not enough coins");
+		case EShopResult::Busy: return TEXT("busy");
+		default: return TEXT("unknown");
+		}
+	}
+}
 
 UInventoryComponent::UInventoryComponent()
 {
@@ -112,6 +129,20 @@ int32 UInventoryComponent::CategoryIndex(EEquipmentCategory Category) const
 	return static_cast<int32>(Category);
 }
 
+void UInventoryComponent::SetMenuMessage(const FText& Message)
+{
+	LastMenuMessage = Message;
+	MenuStatusMessage = Message.ToString();
+	if (const UWorld* World = GetWorld())
+	{
+		LastMenuMessageTime = World->GetTimeSeconds();
+	}
+	else
+	{
+		LastMenuMessageTime = 0.0;
+	}
+}
+
 void UInventoryComponent::EnsureStarters()
 {
 	AActor* OwnerActor = GetOwner();
@@ -211,7 +242,7 @@ const FEquipmentDef* UInventoryComponent::GetEquippedDef(EEquipmentCategory Cate
 	return Cat->Find(GetEquipped(Category));
 }
 
-bool UInventoryComponent::GrantItem(FName ItemId)
+bool UInventoryComponent::GrantItem(FName ItemId, bool bAutosave)
 {
 	AActor* OwnerActor = GetOwner();
 	if (!OwnerActor || !OwnerActor->HasAuthority())
@@ -234,7 +265,10 @@ bool UInventoryComponent::GrantItem(FName ItemId)
 
 	OwnedItems.Add(ItemId);
 	UE_LOG(LogPikeInventory, Log, TEXT("Inventory: granted %s"), *ItemId.ToString());
-	RequestSave();
+	if (bAutosave)
+	{
+		RequestSave();
+	}
 	return true;
 }
 
@@ -276,6 +310,22 @@ bool UInventoryComponent::EquipItem(FName ItemId)
 	return true;
 }
 
+void UInventoryComponent::BuyItem(FName ItemId)
+{
+	if (ItemId.IsNone())
+	{
+		return;
+	}
+
+	if (OwnsItem(ItemId))
+	{
+		SetMenuMessage(FText::FromString(TEXT("Already owned")));
+		return;
+	}
+
+	Server_BuyItem(ItemId);
+}
+
 void UInventoryComponent::Server_EquipItem_Implementation(FName ItemId)
 {
 	const UFishingComponent* Fishing = ResolveFishing();
@@ -289,6 +339,113 @@ void UInventoryComponent::Server_EquipItem_Implementation(FName ItemId)
 	EquipItem(ItemId);
 }
 
+void UInventoryComponent::Server_BuyItem_Implementation(FName ItemId)
+{
+	auto Reject = [this, ItemId](EShopResult Result, const FString& Reason)
+	{
+		UE_LOG(LogPikeInventory, Log, TEXT("Shop: buy rejected %s (reason: %s)"),
+			*ItemId.ToString(),
+			*Reason);
+		Client_ShopResult(Result, ItemId);
+	};
+
+	const UFishingComponent* Fishing = ResolveFishing();
+	if (Fishing && Fishing->GetState() != EFishingState::Idle)
+	{
+		Reject(EShopResult::Busy, TEXT("busy"));
+		return;
+	}
+
+	const UEquipmentCatalog* Cat = ResolveCatalog();
+	const FEquipmentDef* Def = Cat ? Cat->Find(ItemId) : nullptr;
+	if (!Def)
+	{
+		Reject(EShopResult::UnknownItem, TEXT("unknown item"));
+		return;
+	}
+
+	if (OwnsItem(ItemId))
+	{
+		Reject(EShopResult::AlreadyOwned, TEXT("already owned"));
+		return;
+	}
+
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	if (!Profile)
+	{
+		Reject(EShopResult::Busy, TEXT("busy"));
+		return;
+	}
+
+	if (Profile->GetLevel() < Def->RequiredLevel)
+	{
+		Reject(EShopResult::LevelTooLow,
+			FString::Printf(TEXT("level too low (need %d)"), Def->RequiredLevel));
+		return;
+	}
+
+	const int32 Have = Profile->GetMoney();
+	if (!Profile->TrySpend(Def->Price))
+	{
+		Reject(EShopResult::NotEnoughCoins,
+			FString::Printf(TEXT("not enough coins (need %d, have %d)"), Def->Price, Have));
+		return;
+	}
+
+	// Grant without autosave so this purchase writes the profile once.
+	if (!GrantItem(ItemId, false))
+	{
+		// Unreachable after the ownership check; refund coins defensively.
+		Profile->Money += Def->Price;
+		Reject(EShopResult::AlreadyOwned, TEXT("already owned"));
+		return;
+	}
+
+	RequestSave();
+
+	UE_LOG(LogPikeInventory, Log, TEXT("Shop: bought %s for %d coins -> money=%d"),
+		*ItemId.ToString(),
+		Def->Price,
+		Profile->GetMoney());
+
+	Client_ShopResult(EShopResult::Bought, ItemId);
+}
+
+void UInventoryComponent::Client_ShopResult_Implementation(EShopResult Result, FName ItemId)
+{
+	const UEquipmentCatalog* Cat = ResolveCatalog();
+	const FEquipmentDef* Def = Cat ? Cat->Find(ItemId) : nullptr;
+	const FString DisplayName = Def ? Def->DisplayName.ToString() : ItemId.ToString();
+
+	FString Message;
+	switch (Result)
+	{
+	case EShopResult::Bought:
+		Message = FString::Printf(TEXT("Bought %s!"), *DisplayName);
+		break;
+	case EShopResult::UnknownItem:
+		Message = TEXT("Unknown item");
+		break;
+	case EShopResult::AlreadyOwned:
+		Message = TEXT("Already owned");
+		break;
+	case EShopResult::LevelTooLow:
+		Message = TEXT("Level too low");
+		break;
+	case EShopResult::NotEnoughCoins:
+		Message = TEXT("Not enough coins");
+		break;
+	case EShopResult::Busy:
+		Message = TEXT("Busy");
+		break;
+	default:
+		Message = InventoryPrivate::ShopResultReason(Result);
+		break;
+	}
+
+	SetMenuMessage(FText::FromString(Message));
+}
+
 void UInventoryComponent::ToggleMenu()
 {
 	if (bMenuOpen)
@@ -300,12 +457,27 @@ void UInventoryComponent::ToggleMenu()
 	const UFishingComponent* Fishing = ResolveFishing();
 	if (Fishing && Fishing->GetState() != EFishingState::Idle)
 	{
-		MenuStatusMessage = TEXT("Inventory locked while fishing");
+		SetMenuMessage(FText::FromString(TEXT("Inventory locked while fishing")));
 		return;
 	}
 
 	bMenuOpen = true;
+	MenuPage = EMenuPage::Inventory;
 	SelectedCategoryIndex = 0;
+	SelectedItemIndex = 0;
+	MenuStatusMessage.Reset();
+	LastMenuMessage = FText::GetEmpty();
+	ClampSelection();
+}
+
+void UInventoryComponent::ToggleMenuPage()
+{
+	if (!bMenuOpen)
+	{
+		return;
+	}
+
+	MenuPage = (MenuPage == EMenuPage::Inventory) ? EMenuPage::Shop : EMenuPage::Inventory;
 	SelectedItemIndex = 0;
 	MenuStatusMessage.Reset();
 	ClampSelection();
@@ -315,17 +487,62 @@ void UInventoryComponent::MenuClose()
 {
 	bMenuOpen = false;
 	MenuStatusMessage.Reset();
+	LastMenuMessage = FText::GetEmpty();
+}
+
+TArray<const FEquipmentDef*> UInventoryComponent::GetMenuItems() const
+{
+	const UEquipmentCatalog* Cat = ResolveCatalog();
+	if (!Cat)
+	{
+		return TArray<const FEquipmentDef*>();
+	}
+
+	const EEquipmentCategory Category = static_cast<EEquipmentCategory>(SelectedCategoryIndex);
+	TArray<const FEquipmentDef*> Items = Cat->GetByCategory(Category);
+
+	if (MenuPage == EMenuPage::Inventory)
+	{
+		Items.RemoveAll([this](const FEquipmentDef* Def)
+		{
+			return !Def || !OwnsItem(Def->Id);
+		});
+	}
+
+	return Items;
+}
+
+FText UInventoryComponent::GetLastMenuMessage() const
+{
+	if (LastMenuMessage.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+
+	const UWorld* World = GetWorld();
+	if (!World || (World->GetTimeSeconds() - LastMenuMessageTime) > 3.0)
+	{
+		return FText::GetEmpty();
+	}
+
+	return LastMenuMessage;
+}
+
+FString UInventoryComponent::GetMenuStatusMessage() const
+{
+	const FText Timed = GetLastMenuMessage();
+	if (!Timed.IsEmpty())
+	{
+		return Timed.ToString();
+	}
+	return MenuStatusMessage;
 }
 
 void UInventoryComponent::ClampSelection()
 {
 	SelectedCategoryIndex = FMath::Clamp(SelectedCategoryIndex, 0, EquipmentCategoryCount - 1);
 
-	const UEquipmentCatalog* Cat = ResolveCatalog();
-	const TArray<const FEquipmentDef*> Items = Cat
-		? Cat->GetByCategory(static_cast<EEquipmentCategory>(SelectedCategoryIndex))
-		: TArray<const FEquipmentDef*>();
-
+	const TArray<const FEquipmentDef*> Items = GetMenuItems();
 	const int32 MaxIndex = FMath::Max(Items.Num() - 1, 0);
 	SelectedItemIndex = FMath::Clamp(SelectedItemIndex, 0, MaxIndex);
 }
@@ -345,10 +562,7 @@ void UInventoryComponent::MenuMove(int32 DeltaCategory, int32 DeltaItem)
 
 	if (DeltaItem != 0)
 	{
-		const UEquipmentCatalog* Cat = ResolveCatalog();
-		const TArray<const FEquipmentDef*> Items = Cat
-			? Cat->GetByCategory(static_cast<EEquipmentCategory>(SelectedCategoryIndex))
-			: TArray<const FEquipmentDef*>();
+		const TArray<const FEquipmentDef*> Items = GetMenuItems();
 		const int32 Count = FMath::Max(Items.Num(), 1);
 		SelectedItemIndex = (SelectedItemIndex + DeltaItem + Count) % Count;
 	}
@@ -364,29 +578,27 @@ void UInventoryComponent::MenuConfirm()
 		return;
 	}
 
-	const UEquipmentCatalog* Cat = ResolveCatalog();
-	if (!Cat)
-	{
-		return;
-	}
-
-	const TArray<const FEquipmentDef*> Items =
-		Cat->GetByCategory(static_cast<EEquipmentCategory>(SelectedCategoryIndex));
+	const TArray<const FEquipmentDef*> Items = GetMenuItems();
 	if (!Items.IsValidIndex(SelectedItemIndex) || !Items[SelectedItemIndex])
 	{
 		return;
 	}
 
 	const FEquipmentDef& Def = *Items[SelectedItemIndex];
-	if (OwnsItem(Def.Id))
+
+	if (MenuPage == EMenuPage::Inventory)
 	{
 		MenuStatusMessage.Reset();
 		Server_EquipItem(Def.Id);
 		return;
 	}
 
-	MenuStatusMessage = FString::Printf(
-		TEXT("Locked: needs level %d and %d coins"),
-		Def.RequiredLevel,
-		Def.Price);
+	// Shop page
+	if (OwnsItem(Def.Id))
+	{
+		SetMenuMessage(FText::FromString(TEXT("Already owned")));
+		return;
+	}
+
+	BuyItem(Def.Id);
 }

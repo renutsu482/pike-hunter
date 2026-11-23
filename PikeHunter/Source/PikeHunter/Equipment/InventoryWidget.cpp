@@ -1,4 +1,4 @@
-// Pike Hunter - C++-only Tab inventory screen.
+// Pike Hunter - C++-only Tab inventory / shop screen.
 
 #include "Equipment/InventoryWidget.h"
 #include "Equipment/EquipmentCatalog.h"
@@ -87,6 +87,23 @@ void UInventoryWidget::NativeConstruct()
 
 TSharedRef<SWidget> UInventoryWidget::RebuildWidget()
 {
+	PageTitleText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("INVENTORY")))
+		.ColorAndOpacity(FSlateColor(FLinearColor::White))
+		.Justification(ETextJustify::Center);
+	PageTitleText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 22));
+
+	PageHintText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("Q/E or LB/RB: switch page")))
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.75f, 0.75f, 0.75f)))
+		.Justification(ETextJustify::Center);
+
+	ProfileText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("Coins: 0   Level 1")))
+		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.9f, 0.35f)))
+		.Justification(ETextJustify::Center);
+	ProfileText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 18));
+
 	TabText = SNew(STextBlock)
 		.Text(FText::FromString(TEXT("Rod | Reel | Line | Lure")))
 		.ColorAndOpacity(FSlateColor(FLinearColor::White))
@@ -129,20 +146,9 @@ TSharedRef<SWidget> UInventoryWidget::RebuildWidget()
 		.Justification(ETextJustify::Center);
 
 	HintText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Tab: close   Arrows/D-pad: navigate   Enter/A: equip")))
+		.Text(FText::FromString(TEXT("Enter/A: equip")))
 		.ColorAndOpacity(FSlateColor(FLinearColor(0.75f, 0.75f, 0.75f)))
 		.Justification(ETextJustify::Center);
-
-	ProfileText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Coins: 0   Level: 1")))
-		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.9f, 0.35f)))
-		.Justification(ETextJustify::Center);
-
-	TSharedPtr<STextBlock> TitleText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("INVENTORY")))
-		.ColorAndOpacity(FSlateColor(FLinearColor::White))
-		.Justification(ETextJustify::Center);
-	TitleText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 22));
 
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
@@ -150,7 +156,7 @@ TSharedRef<SWidget> UInventoryWidget::RebuildWidget()
 		.HAlign(HAlign_Center)
 		[
 			SAssignNew(PanelBox, SBox)
-			.WidthOverride(640.f)
+			.WidthOverride(680.f)
 			.Visibility(EVisibility::Collapsed)
 			[
 				SNew(SBorder)
@@ -158,9 +164,17 @@ TSharedRef<SWidget> UInventoryWidget::RebuildWidget()
 				.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.72f))
 				[
 					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
 					[
-						TitleText.ToSharedRef()
+						PageTitleText.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
+					[
+						PageHintText.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f)
+					[
+						ProfileText.ToSharedRef()
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f)
 					[
@@ -208,10 +222,6 @@ TSharedRef<SWidget> UInventoryWidget::RebuildWidget()
 					[
 						HintText.ToSharedRef()
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
-					[
-						ProfileText.ToSharedRef()
-					]
 				]
 			]
 		];
@@ -231,7 +241,31 @@ void UInventoryWidget::RefreshTexts()
 		return;
 	}
 
-	const UEquipmentCatalog* Cat = Inv->ResolveCatalog();
+	const bool bShop = Inv->GetMenuPage() == EMenuPage::Shop;
+	int32 Coins = 0;
+	int32 Level = 1;
+	if (const AActor* Owner = Inv->GetOwner())
+	{
+		if (const UPlayerProfileComponent* Profile = Owner->FindComponentByClass<UPlayerProfileComponent>())
+		{
+			Coins = Profile->GetMoney();
+			Level = Profile->GetLevel();
+		}
+	}
+
+	if (PageTitleText.IsValid())
+	{
+		const FString Title = bShop
+			? TEXT("[SHOP]   inventory")
+			: TEXT("[INVENTORY]   shop");
+		PageTitleText->SetText(FText::FromString(Title));
+	}
+
+	if (ProfileText.IsValid())
+	{
+		ProfileText->SetText(FText::FromString(FString::Printf(TEXT("Coins: %d   Level %d"), Coins, Level)));
+	}
+
 	const int32 CatIndex = Inv->GetSelectedCategoryIndex();
 	const int32 ItemIndex = Inv->GetSelectedItemIndex();
 
@@ -258,67 +292,116 @@ void UInventoryWidget::RefreshTexts()
 		TabText->SetText(FText::FromString(Tabs));
 	}
 
-	const TArray<const FEquipmentDef*> Items = Cat
-		? Cat->GetByCategory(static_cast<EEquipmentCategory>(CatIndex))
-		: TArray<const FEquipmentDef*>();
+	const TArray<const FEquipmentDef*> Items = Inv->GetMenuItems();
 
-	for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+	if (!bShop && Items.Num() == 0)
 	{
-		if (!ItemRowTexts[i].IsValid())
+		for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
 		{
-			continue;
+			if (!ItemRowTexts[i].IsValid())
+			{
+				continue;
+			}
+			if (i == 0)
+			{
+				ItemRowTexts[i]->SetText(FText::FromString(TEXT("Nothing here yet. Visit the Shop.")));
+				ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(FLinearColor(0.7f, 0.7f, 0.7f)));
+			}
+			else
+			{
+				ItemRowTexts[i]->SetText(FText::GetEmpty());
+			}
 		}
 
-		if (!Items.IsValidIndex(i) || !Items[i])
+		if (DetailTitleText.IsValid())
 		{
-			ItemRowTexts[i]->SetText(FText::GetEmpty());
-			continue;
+			DetailTitleText->SetText(FText::GetEmpty());
 		}
-
-		const FEquipmentDef& Def = *Items[i];
-		const bool bOwned = Inv->OwnsItem(Def.Id);
-		const bool bEquipped = Inv->GetEquipped(Def.Category) == Def.Id;
-		const bool bSelected = (i == ItemIndex);
-
-		FString Line = Def.DisplayName.ToString();
-		if (bEquipped)
+		if (DetailDescText.IsValid())
 		{
-			Line += TEXT("  [EQUIPPED]");
+			DetailDescText->SetText(FText::GetEmpty());
 		}
-		else if (!bOwned)
+		if (DetailStatsText.IsValid())
 		{
-			Line += FString::Printf(TEXT("  [LOCKED  %d coins / Lv %d]"), Def.Price, Def.RequiredLevel);
+			DetailStatsText->SetText(FText::GetEmpty());
 		}
-		else
-		{
-			Line += TEXT("  [Owned]");
-		}
-
-		if (bSelected)
-		{
-			Line = FString::Printf(TEXT("> %s"), *Line);
-		}
-
-		ItemRowTexts[i]->SetText(FText::FromString(Line));
-		ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(
-			bSelected ? FLinearColor(1.f, 0.95f, 0.55f)
-			: (bOwned ? FLinearColor(0.9f, 0.9f, 0.9f) : FLinearColor(0.55f, 0.55f, 0.55f))));
 	}
+	else
+	{
+		for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+		{
+			if (!ItemRowTexts[i].IsValid())
+			{
+				continue;
+			}
 
-	const FEquipmentDef* Selected = Items.IsValidIndex(ItemIndex) ? Items[ItemIndex] : nullptr;
-	if (DetailTitleText.IsValid())
-	{
-		DetailTitleText->SetText(Selected ? Selected->DisplayName : FText::GetEmpty());
-	}
-	if (DetailDescText.IsValid())
-	{
-		DetailDescText->SetText(Selected ? Selected->Description : FText::GetEmpty());
-	}
-	if (DetailStatsText.IsValid())
-	{
-		DetailStatsText->SetText(Selected
-			? FText::FromString(InventoryWidgetPrivate::FormatNonNeutralStats(Selected->Stats))
-			: FText::GetEmpty());
+			if (!Items.IsValidIndex(i) || !Items[i])
+			{
+				ItemRowTexts[i]->SetText(FText::GetEmpty());
+				continue;
+			}
+
+			const FEquipmentDef& Def = *Items[i];
+			const bool bOwned = Inv->OwnsItem(Def.Id);
+			const bool bEquipped = Inv->GetEquipped(Def.Category) == Def.Id;
+			const bool bSelected = (i == ItemIndex);
+
+			FString Line = Def.DisplayName.ToString();
+			FLinearColor Color = FLinearColor(0.9f, 0.9f, 0.9f);
+
+			if (bShop)
+			{
+				if (bOwned)
+				{
+					Line += TEXT("  [OWNED]");
+					Color = FLinearColor(0.65f, 0.85f, 0.65f);
+				}
+				else if (Level < Def.RequiredLevel)
+				{
+					Line += FString::Printf(TEXT("  [Lvl %d needed]"), Def.RequiredLevel);
+					Color = FLinearColor(0.95f, 0.35f, 0.35f);
+				}
+				else
+				{
+					Line += FString::Printf(TEXT("  [Price %d coins]"), Def.Price);
+					Color = (Coins >= Def.Price)
+						? FLinearColor(0.45f, 0.9f, 0.45f)
+						: FLinearColor(0.55f, 0.55f, 0.55f);
+				}
+			}
+			else
+			{
+				if (bEquipped)
+				{
+					Line += TEXT("  [EQUIPPED]");
+				}
+			}
+
+			if (bSelected)
+			{
+				Line = FString::Printf(TEXT("> %s"), *Line);
+				Color = FLinearColor(1.f, 0.95f, 0.55f);
+			}
+
+			ItemRowTexts[i]->SetText(FText::FromString(Line));
+			ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(Color));
+		}
+
+		const FEquipmentDef* Selected = Items.IsValidIndex(ItemIndex) ? Items[ItemIndex] : nullptr;
+		if (DetailTitleText.IsValid())
+		{
+			DetailTitleText->SetText(Selected ? Selected->DisplayName : FText::GetEmpty());
+		}
+		if (DetailDescText.IsValid())
+		{
+			DetailDescText->SetText(Selected ? Selected->Description : FText::GetEmpty());
+		}
+		if (DetailStatsText.IsValid())
+		{
+			DetailStatsText->SetText(Selected
+				? FText::FromString(InventoryWidgetPrivate::FormatNonNeutralStats(Selected->Stats))
+				: FText::GetEmpty());
+		}
 	}
 
 	if (StatusText.IsValid())
@@ -328,19 +411,9 @@ void UInventoryWidget::RefreshTexts()
 		StatusText->SetVisibility(Msg.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible);
 	}
 
-	if (ProfileText.IsValid())
+	if (HintText.IsValid())
 	{
-		int32 Coins = 0;
-		int32 Level = 1;
-		if (const AActor* Owner = Inv->GetOwner())
-		{
-			if (const UPlayerProfileComponent* Profile = Owner->FindComponentByClass<UPlayerProfileComponent>())
-			{
-				Coins = Profile->Money;
-				Level = Profile->Level;
-			}
-		}
-		ProfileText->SetText(FText::FromString(FString::Printf(TEXT("Coins: %d   Level: %d"), Coins, Level)));
+		HintText->SetText(FText::FromString(bShop ? TEXT("Enter/A: buy") : TEXT("Enter/A: equip")));
 	}
 }
 

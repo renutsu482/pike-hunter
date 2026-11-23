@@ -14,6 +14,26 @@ enum class EEquipmentCategory : uint8
 	Lure UMETA(DisplayName = "Lure")
 };
 
+/** Local Tab menu page (inventory vs shop). Not replicated. */
+UENUM(BlueprintType)
+enum class EMenuPage : uint8
+{
+	Inventory UMETA(DisplayName = "Inventory"),
+	Shop UMETA(DisplayName = "Shop")
+};
+
+/** Server → client result of a shop purchase attempt. */
+UENUM(BlueprintType)
+enum class EShopResult : uint8
+{
+	Bought UMETA(DisplayName = "Bought"),
+	UnknownItem UMETA(DisplayName = "Unknown Item"),
+	AlreadyOwned UMETA(DisplayName = "Already Owned"),
+	LevelTooLow UMETA(DisplayName = "Level Too Low"),
+	NotEnoughCoins UMETA(DisplayName = "Not Enough Coins"),
+	Busy UMETA(DisplayName = "Busy")
+};
+
 /** Number of equipment categories (matches EEquipmentCategory order). */
 static constexpr int32 EquipmentCategoryCount = 4;
 

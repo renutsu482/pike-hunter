@@ -139,9 +139,9 @@ void UPlayerProfileComponent::BeginPlay()
 	if (bServerPlayer)
 	{
 #if !UE_BUILD_SHIPPING
-		// Autotest modes (except 10/12 persistence) start from a clean AutoTest_Profile slot.
+		// Autotest modes (except 10/12/15 persistence) start from a clean AutoTest_Profile slot.
 		const int32 AutoTestMode = PlayerProfilePrivate::GetAutoTestMode();
-		if (AutoTestMode > 0 && AutoTestMode != 10 && AutoTestMode != 12)
+		if (AutoTestMode > 0 && AutoTestMode != 10 && AutoTestMode != 12 && AutoTestMode != 15)
 		{
 			DeleteSlot(GetSaveSlotName());
 		}
@@ -226,6 +226,44 @@ void UPlayerProfileComponent::ResetProfileToDefaults()
 	Trophies.Reset();
 	PreviousReplicatedLevel = 1;
 }
+
+bool UPlayerProfileComponent::TrySpend(int32 Amount)
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return false;
+	}
+
+	if (Amount <= 0)
+	{
+		return true;
+	}
+
+	if (Money < Amount)
+	{
+		return false;
+	}
+
+	Money -= Amount;
+	return true;
+}
+
+#if !UE_BUILD_SHIPPING
+void UPlayerProfileComponent::AddMoneyForTest(int32 Amount)
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return;
+	}
+
+	if (Amount > 0)
+	{
+		Money += Amount;
+	}
+}
+#endif
 
 bool UPlayerProfileComponent::SaveProfile()
 {

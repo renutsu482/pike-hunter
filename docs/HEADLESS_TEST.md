@@ -21,10 +21,13 @@ Modlar:
 - `pike.fishing.autotest 10` = savaş yok; **ayrı süreçte**, mod 9'un bıraktığı `AutoTest_Profile` ile kalıcılık → `PERSIST OK`
 - `pike.fishing.autotest 11` = savaş yok; katalog / grant / equip / v1 migration → `INVENTORY OK` + `MIGRATION OK` (slotu **silmeden** bırakır; `rod_trail` + `reel_smooth` kuşanılmış)
 - `pike.fishing.autotest 12` = savaş yok; **ayrı süreçte**, mod 11'in bıraktığı envanter kalıcılığı → `INVENTORY PERSIST OK`
-- Süre: mod 1–2, 8–12 için ~90 sn, mücadele modları (3–7) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 13` = savaş yok; 2000 sahte yakalama ile tempo (pacing) simülasyonu → `PACING OK`
+- `pike.fishing.autotest 14` = savaş yok; mağaza satın alma doğrulama → `SHOP OK` (slotu **silmeden** bırakır; `lure_jerkbait` sahip+kuşanılmış)
+- `pike.fishing.autotest 15` = savaş yok; **ayrı süreçte**, mod 14'ün bıraktığı mağaza kalıcılığı → `SHOP PERSIST OK`
+- Süre: mod 1–2, 8–15 için ~90 sn, mücadele modları (3–7) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234** (tekrarlanabilir)
-- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10 ve 12 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
+- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12 ve 15 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
 
 ## Kayıt kalıcılığı (mod 9 → sonra ayrı süreçte mod 10)
 
@@ -40,7 +43,7 @@ Sırayla **iki ayrı süreç** çalıştır (editör kapalı):
 # DONE görünce Stop-Process; logda PERSIST OK olmalı
 ```
 
-Beklenen sabitler (StartingMoney 50 + Rare sat 94/92 + Legendary sat 422/183 + Common trofe XP 44): money=566, xp=319, level=2, trophies=1.
+Beklenen sabitler (formülden; `PricePerKg=5`, `BaseXp=25`, `XpPerCm=0.6`, `XpBase=100`): StartingMoney 50 + Rare sat 59/142 + Legendary sat 264/282 + Common trofe XP 69 → money=373, xp=493, level=3, trophies=1.
 
 ## Envanter kalıcılığı (mod 11 → sonra ayrı süreçte mod 12)
 
@@ -57,6 +60,16 @@ Sırayla **iki ayrı süreç** çalıştır (editör kapalı):
 ```
 
 Beklenen kuşanma: rod_trail, reel_smooth, line_mono (starter), lure_spoon (starter).
+
+## Mağaza kalıcılığı (mod 14 → sonra ayrı süreçte mod 15)
+
+```powershell
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 14"
+# DONE → SHOP OK
+
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 15"
+# DONE → SHOP PERSIST OK
+```
 
 ## Beklenen günlük satırları (`autotest 2`)
 
@@ -139,11 +152,11 @@ AutoTest: DONE
 
 ```
 AutoTest: running economy checks
-AutoTest: economy Common 50 cm 0.73 kg -> price=6 xp=35
-AutoTest: economy Rare 90 cm 4.2 kg -> price=94 xp=92
-AutoTest: economy Legendary 115 cm 8.8 kg -> price=422 xp=183
+AutoTest: economy Common 50 cm 0.73 kg -> price=4 xp=55
+AutoTest: economy Rare 90 cm 4.2 kg -> price=59 xp=142
+AutoTest: economy Legendary 115 cm 8.8 kg -> price=264 xp=282
 Profile: sold ... (üç satış; en az bir LEVEL UP satırı)
-Profile: LEVEL UP -> 2
+Profile: LEVEL UP -> ...
 Profile: trophy ... (kapasite dolana kadar)
 Decision: Trophy room full (smaller than all trophies)
 AutoTest: ECONOMY OK
@@ -155,8 +168,8 @@ AutoTest: DONE
 ```
 AutoTest: running save/load checks
 Save: slot 'AutoTest_Profile' ... -> ok   (sat / trofe sonrası)
-AutoTest: saved money=566 xp=319 level=2 trophies=1
-Save: loaded slot 'AutoTest_Profile' money=566 xp=319 level=2 trophies=1
+AutoTest: saved money=373 xp=493 level=3 trophies=1
+Save: loaded slot 'AutoTest_Profile' money=373 xp=493 level=3 trophies=1
 AutoTest: SAVELOAD OK
 AutoTest: DONE
 ```
@@ -164,7 +177,7 @@ AutoTest: DONE
 ## Beklenen günlük satırları (`autotest 10`)
 
 ```
-Save: loaded slot 'AutoTest_Profile' money=566 xp=319 level=2 trophies=1
+Save: loaded slot 'AutoTest_Profile' money=373 xp=493 level=3 trophies=1
 AutoTest: running persist checks
 AutoTest: PERSIST OK
 AutoTest: DONE
@@ -189,6 +202,44 @@ AutoTest: DONE
 Save: loaded slot 'AutoTest_Profile' ...
 AutoTest: running inventory persist checks
 AutoTest: INVENTORY PERSIST OK
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 13`)
+
+```
+AutoTest: running pacing checks
+AutoTest: pacing avg coins=28.6 avg xp=83.3
+AutoTest: pacing catches to afford 150 coins=3.5
+AutoTest: pacing catches to reach level 3=4.4
+AutoTest: pacing catches to reach level 6=29.8
+AutoTest: pacing catches to afford 450 coins=14.0
+AutoTest: PACING OK
+AutoTest: DONE
+```
+
+(Son denge: `PricePerKg=5`, `BaseXp=25`, `XpPerCm=0.6`, `XpBase=100`. Ortalamalar tohum 1234 ile sabit.)
+
+## Beklenen günlük satırları (`autotest 14`)
+
+```
+AutoTest: running shop checks
+Shop: buy rejected lure_jerkbait (reason: level too low ...)
+Shop: bought lure_jerkbait for 120 coins -> money=0
+Shop: buy rejected lure_jerkbait (reason: already owned)
+Shop: buy rejected rod_pro (reason: level too low ...)
+Shop: buy rejected reel_smooth (reason: not enough coins ...)
+Inventory: equipped lure_jerkbait (Lure)
+AutoTest: SHOP OK
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 15`)
+
+```
+Save: loaded slot 'AutoTest_Profile' ...
+AutoTest: running shop persist checks
+AutoTest: SHOP PERSIST OK
 AutoTest: DONE
 ```
 
