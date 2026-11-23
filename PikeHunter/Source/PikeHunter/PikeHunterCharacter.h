@@ -54,6 +54,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	TObjectPtr<UInputAction> DragDownAction;
 
+	/** Keep the landed fish on the catch screen (assigned in editor later). */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> KeepFishAction;
+
+	/** Release the landed fish on the catch screen (assigned in editor later). */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> ReleaseFishAction;
+
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* JumpAction;

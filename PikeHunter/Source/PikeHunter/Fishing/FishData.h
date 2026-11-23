@@ -76,4 +76,47 @@ public:
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float PullStaminaFloor = 0.8f;
+
+	/** Display name for the catch screen. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch")
+	FText SpeciesName = NSLOCTEXT("FishData", "NorthernPike", "Northern Pike");
+
+	/** Minimum fish length (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch", meta=(ClampMin="1.0"))
+	float MinLengthCm = 45.f;
+
+	/** Maximum fish length (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch", meta=(ClampMin="1.0"))
+	float MaxLengthCm = 120.f;
+
+	/**
+	 * Size roll skew: SizeAlpha = pow(Rand, SizeSkew).
+	 * Values above 1 make large fish rarer.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch", meta=(ClampMin="0.1"))
+	float SizeSkew = 2.2f;
+
+	/** WeightKg = WeightCoefficient * LengthCm^3 (100 cm ≈ 5.8 kg). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch", meta=(ClampMin="0.0"))
+	float WeightCoefficient = 0.0000058f;
+
+	/** SizeAlpha at or above this is at least Uncommon. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float UncommonFromAlpha = 0.45f;
+
+	/** SizeAlpha at or above this is at least Rare. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float RareFromAlpha = 0.75f;
+
+	/** SizeAlpha at or above this is Legendary. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float LegendaryFromAlpha = 0.92f;
+
+	/** Fight pull scale at SizeAlpha 0. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch", meta=(ClampMin="0.0"))
+	float PullScaleAtMinSize = 0.8f;
+
+	/** Fight pull scale at SizeAlpha 1. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch", meta=(ClampMin="0.0"))
+	float PullScaleAtMaxSize = 1.3f;
 };

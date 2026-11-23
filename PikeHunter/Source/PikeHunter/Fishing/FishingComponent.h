@@ -1,4 +1,4 @@
-// Pike Hunter - server-authoritative fishing component (cast, bite, fight).
+// Pike Hunter - server-authoritative fishing component (cast, bite, fight, catch).
 
 #pragma once
 
@@ -10,6 +10,7 @@
 #include "FishingComponent.generated.h"
 
 class ALure;
+class UCatchScreenWidget;
 class UFishData;
 class UFishingHUDWidget;
 class UFishingRodData;
@@ -59,6 +60,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Fishing")
 	void DragDown();
 
+	/** Local API: keep the landed fish (CatchScreen only). */
+	UFUNCTION(BlueprintCallable, Category="Fishing")
+	void KeepFish();
+
+	/** Local API: release the landed fish (CatchScreen only). */
+	UFUNCTION(BlueprintCallable, Category="Fishing")
+	void ReleaseFish();
+
 	UFUNCTION(BlueprintPure, Category="Fishing")
 	EFishingState GetState() const { return State; }
 
@@ -90,6 +99,18 @@ public:
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
 	bool bReelHeld = false;
 
+	/** Last landed fish (shown on catch screen). */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Catch")
+	FCaughtFish LastCatch;
+
+	/** Session keep counter (not saved). */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Catch")
+	int32 KeptCount = 0;
+
+	/** Session best length in cm among kept fish (not saved). */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Catch")
+	float BestLengthCm = 0.f;
+
 protected:
 
 	UFUNCTION(Server, Reliable)
@@ -109,6 +130,12 @@ protected:
 
 	UFUNCTION(Server, Reliable)
 	void Server_DragDown();
+
+	UFUNCTION(Server, Reliable)
+	void Server_KeepFish();
+
+	UFUNCTION(Server, Reliable)
+	void Server_ReleaseFish();
 
 	UFUNCTION()
 	void OnRep_State();
@@ -136,10 +163,13 @@ protected:
 	/** Server only. Starts the fight sim after a successful hook set. */
 	void StartFight();
 
-	/** Server only. Applies a finished fight result and schedules return to Idle. */
+	/** Server only. Applies a finished fight result (CatchScreen, LineBroken, or FishLost). */
 	void FinishFight(EFishingState EndState, bool bLostToSlack);
 
-	/** Server only. Clears Landed/LineBroken/FishLost back to Idle. */
+	/** Server only. Builds LastCatch from SizeAlpha and fight duration. */
+	void BuildLastCatch(float FightSeconds);
+
+	/** Server only. Clears LineBroken/FishLost back to Idle. */
 	void HandleEndStateExpired();
 
 	/** Server only. Cancels the flight time limit timer. */
@@ -163,6 +193,9 @@ protected:
 	/** Server only. Destroys the active lure, if any. */
 	void DestroyActiveLure();
 
+	/** Display name for a rarity enum value (for logs / UI). */
+	static FString RarityToString(EFishRarity Rarity);
+
 #if !UE_BUILD_SHIPPING
 	/** Auto-test: release the cast after a full charge. */
 	void AutoTest_ReleaseCast();
@@ -170,8 +203,14 @@ protected:
 	/** Auto-test: reel during the bite window to set the hook. */
 	void AutoTest_Hook();
 
-	/** Auto-test bot decisions while Fighting (modes 3/4/5). */
+	/** Auto-test: Keep or Release after CatchScreen (modes 3 / 6). */
+	void AutoTest_DecideCatch();
+
+	/** Auto-test bot decisions while Fighting (modes 3/4/5/6). */
 	void AutoTest_UpdateFightBot(float DeltaTime);
+
+	/** True when running any autotest mode (fixed RNG seed). */
+	bool IsAutoTestActive() const;
 #endif
 
 	UPROPERTY(ReplicatedUsing=OnRep_State, VisibleAnywhere, BlueprintReadOnly, Category="Fishing")
@@ -187,8 +226,15 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UFishingHUDWidget> FightHUD;
 
+	/** Local catch screen (created only for locally controlled pawns when rendering). */
+	UPROPERTY()
+	TObjectPtr<UCatchScreenWidget> CatchHUD;
+
 	/** Server only. Active fight simulation. */
 	FFishingFightSim FightSim;
+
+	/** Server only. Size roll for the current hooked fish (0..1). */
+	float PendingSizeAlpha = 0.f;
 
 	/** Server only. World time when the current fight started. */
 	double FightStartServerTime = 0.0;
@@ -212,8 +258,10 @@ protected:
 	bool bAutoTestFinished = false;
 	bool bAutoTestCastQueued = false;
 	bool bAutoTestHookQueued = false;
+	bool bAutoTestCatchQueued = false;
 	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;
 	FTimerHandle AutoTestHookTimerHandle;
+	FTimerHandle AutoTestCatchTimerHandle;
 #endif
 };

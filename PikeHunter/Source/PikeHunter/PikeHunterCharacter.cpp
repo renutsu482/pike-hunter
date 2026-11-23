@@ -83,6 +83,14 @@ void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		{
 			EnhancedInputComponent->BindAction(DragDownAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::DragDown);
 		}
+		if (KeepFishAction)
+		{
+			EnhancedInputComponent->BindAction(KeepFishAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::KeepFish);
+		}
+		if (ReleaseFishAction)
+		{
+			EnhancedInputComponent->BindAction(ReleaseFishAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::ReleaseFish);
+		}
 	}
 	else
 	{

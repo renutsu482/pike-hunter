@@ -4,7 +4,7 @@
 #include "Fishing/FishData.h"
 #include "Fishing/FishingRodData.h"
 
-void FFishingFightSim::Init(float InDistanceCm, int32 Seed, const UFishData& Fish, const UFishingRodData& Rod)
+void FFishingFightSim::Init(float InDistanceCm, int32 Seed, const UFishData& Fish, const UFishingRodData& Rod, float InPullScale)
 {
 	Rng.Initialize(Seed);
 	DistanceCm = FMath::Clamp(InDistanceCm, 0.f, Rod.MaxLineLengthCm);
@@ -13,6 +13,7 @@ void FFishingFightSim::Init(float InDistanceCm, int32 Seed, const UFishData& Fis
 	BreakTimer = 0.f;
 	SlackTimer = 0.f;
 	FightTimeSeconds = 0.f;
+	PullScale = InPullScale;
 	bFinished = false;
 	ResultState = EFishingState::Fighting;
 	bLostToSlack = false;
@@ -123,7 +124,7 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 
 	const float PhasePull = GetPhasePullKg(Fish);
 	const float StaminaMul = Fish.PullStaminaFloor + (1.f - Fish.PullStaminaFloor) * Stamina;
-	const float FishPull = PhasePull * StaminaMul;
+	const float FishPull = PhasePull * StaminaMul * PullScale;
 
 	const float Drag01 = FMath::Clamp(Input.Drag01, 0.f, 1.f);
 	const float DragForce = Drag01 * Rod.MaxDragKg;

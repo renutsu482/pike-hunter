@@ -135,10 +135,10 @@ void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	const EFishingState State = Comp->GetState();
 	const bool bFighting = State == EFishingState::Fighting;
 	const bool bResult =
-		State == EFishingState::Landed
-		|| State == EFishingState::LineBroken
+		State == EFishingState::LineBroken
 		|| State == EFishingState::FishLost;
 
+	// CatchScreen has its own widget; hide fight bars there.
 	if (!bFighting && !bResult)
 	{
 		PanelBox->SetVisibility(EVisibility::Collapsed);
@@ -175,9 +175,6 @@ void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 			FString Banner;
 			switch (State)
 			{
-			case EFishingState::Landed:
-				Banner = TEXT("FISH LANDED!");
-				break;
 			case EFishingState::LineBroken:
 				Banner = TEXT("LINE BROKE!");
 				break;

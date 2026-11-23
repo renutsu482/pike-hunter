@@ -28,12 +28,14 @@ enum class EFishingState : uint8
 	Hooked,
 	/** Active fight: tension, drag, stamina. */
 	Fighting,
-	/** Fish brought close enough and exhausted. */
+	/** Fish brought close enough and exhausted (legacy; CatchScreen is used instead). */
 	Landed,
 	/** Line snapped under sustained high tension. */
 	LineBroken,
 	/** Fish threw the hook (slack) or ran out the line. */
-	FishLost
+	FishLost,
+	/** Fish landed; player chooses Keep or Release. */
+	CatchScreen
 };
 
 /** Fish behavior phases during a fight. */
@@ -43,4 +45,40 @@ enum class EFishPhase : uint8
 	Resting,
 	Running,
 	HeadShake
+};
+
+/** Size-based rarity for a caught fish. */
+UENUM(BlueprintType)
+enum class EFishRarity : uint8
+{
+	Common,
+	Uncommon,
+	Rare,
+	Legendary
+};
+
+/** Snapshot of a landed fish shown on the catch screen. */
+USTRUCT(BlueprintType)
+struct FCaughtFish
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	FText SpeciesName;
+
+	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	float LengthCm = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	float WeightKg = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	EFishRarity Rarity = EFishRarity::Common;
+
+	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	float FightSeconds = 0.f;
+
+	/** Normalized size roll used for length / rarity / pull scale (0..1). */
+	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	float SizeAlpha = 0.f;
 };
