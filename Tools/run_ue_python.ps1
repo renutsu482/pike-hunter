@@ -18,9 +18,9 @@ if (Get-Process UnrealEditor -ErrorAction SilentlyContinue) {
     exit 2
 }
 
-# Git LFS makes committed .uasset/.umap files read-only (lockable). Scripts rewrite our generated Lake content, so unlock it.
-$lake = Join-Path $repo "PikeHunter\Content\Lake"
-if (Test-Path $lake) { attrib -R "$lake\*" /S | Out-Null }
+# Git LFS makes committed .uasset/.umap files read-only (lockable). Scripts rewrite project content, so unlock it.
+$content = Join-Path $repo "PikeHunter\Content"
+if (Test-Path $content) { attrib -R "$content\*" /S | Out-Null }
 
 & $editorCmd $project -run=PythonScript -Script="$scriptFull" -unattended -nop4 -nosplash -stdout -FullStdOutLogOutput *> $logFull
 $code = $LASTEXITCODE
