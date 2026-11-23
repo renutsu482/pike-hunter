@@ -218,6 +218,12 @@ protected:
 	/** Auto-test mode 8: price/XP math, level-ups, trophy capacity. */
 	void AutoTest_RunEconomy();
 
+	/** Auto-test mode 9: save then load in-process (writes AutoTest_Profile). */
+	void AutoTest_RunSaveLoad();
+
+	/** Auto-test mode 10: load AutoTest_Profile left by mode 9 (separate process). */
+	void AutoTest_RunPersist();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -269,6 +275,7 @@ protected:
 	bool bAutoTestHookQueued = false;
 	bool bAutoTestCatchQueued = false;
 	bool bAutoTestEconomyQueued = false;
+	bool bAutoTestSaveLoadQueued = false;
 	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;
 	FTimerHandle AutoTestHookTimerHandle;

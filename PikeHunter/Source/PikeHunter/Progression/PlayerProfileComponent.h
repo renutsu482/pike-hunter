@@ -12,12 +12,15 @@ class UProfileHUDWidget;
 class UProgressionData;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogPikeProfile, Log, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogPikeSave, Log, All);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLevelUp, int32, NewLevel);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnProfileSaved);
 
 /**
  * Replicated player profile. Decisions (sell / trophy / release) are applied on the server only.
  * ProgressionData may be left empty to use UProgressionData CDO defaults.
+ * Save / load uses UPikeSaveGame and runs on the server only.
  */
 UCLASS(ClassGroup=(Progression), meta=(BlueprintSpawnableComponent))
 class UPlayerProfileComponent : public UActorComponent
@@ -55,20 +58,25 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Progression")
 	FOnLevelUp OnLevelUp;
 
+	/** Fired locally after a successful SaveProfile (for a brief "Saved" HUD hint). */
+	UPROPERTY(BlueprintAssignable, Category="Progression")
+	FOnProfileSaved OnProfileSaved;
+
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	/** Server: sell fish for coins + XP. */
+	/** Server: sell fish for coins + XP. Autosaves on success. */
 	void ApplySale(const FCaughtFish& Fish, const UFishData& FishData);
 
 	/**
 	 * Server: add fish to the trophy room + XP.
 	 * Returns false if the room is full and the new fish is not larger than the smallest trophy.
+	 * Autosaves when true.
 	 */
 	bool ApplyTrophy(const FCaughtFish& Fish, const UFishData& FishData);
 
-	/** Server: release fish for reduced XP. */
+	/** Server: release fish for reduced XP. Autosaves. */
 	void ApplyRelease(const FCaughtFish& Fish, const UFishData& FishData);
 
 	/** Sale price in coins (C++ helper; not exposed to Blueprints — UHT disallows USTRUCT refs). */
@@ -91,6 +99,27 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Progression")
 	const UProgressionData* ResolveProgressionData() const;
+
+	/**
+	 * Server: write the current profile to the active save slot.
+	 * Returns true if SaveGameToSlot succeeded.
+	 */
+	bool SaveProfile();
+
+	/**
+	 * Server: load from the active slot, or apply starting defaults if missing.
+	 * Returns true if a slot was loaded (false when starting fresh).
+	 */
+	bool LoadProfile();
+
+	/** Active slot: AutoTest_Profile when pike.fishing.autotest > 0, else Profile. */
+	FString GetSaveSlotName() const;
+
+	/** Delete a save slot (helper around UGameplayStatics::DeleteGameInSlot). */
+	static void DeleteSlot(const FString& Slot);
+
+	/** Server: reset money/XP/catches/trophies to StartingMoney defaults (no disk I/O). */
+	void ResetProfileToDefaults();
 
 protected:
 

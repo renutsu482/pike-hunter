@@ -2,14 +2,22 @@
 
 #include "Progression/PlayerProfileComponent.h"
 #include "Fishing/FishData.h"
+#include "Progression/PikeSaveGame.h"
 #include "Progression/ProfileHUDWidget.h"
 #include "Progression/ProgressionData.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
 
 DEFINE_LOG_CATEGORY(LogPikeProfile);
+DEFINE_LOG_CATEGORY(LogPikeSave);
 
 namespace PlayerProfilePrivate
 {
@@ -22,6 +30,82 @@ namespace PlayerProfilePrivate
 		}
 		return Fallback;
 	}
+
+	int32 GetAutoTestMode()
+	{
+		if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("pike.fishing.autotest")))
+		{
+			const int32 FromCVar = CVar->GetInt();
+			if (FromCVar > 0)
+			{
+				return FromCVar;
+			}
+		}
+
+		// -ExecCmds often applies after BeginPlay; parse the raw command line so
+		// LoadProfile picks AutoTest_Profile before any disk I/O.
+		const FString Cmd = FCommandLine::Get();
+		const FString Key = TEXT("pike.fishing.autotest");
+		const int32 Idx = Cmd.Find(Key, ESearchCase::IgnoreCase);
+		if (Idx != INDEX_NONE)
+		{
+			const FString After = Cmd.Mid(Idx + Key.Len()).TrimStart();
+			// Forms: "9", "=9", " 9" inside ExecCmds="..."
+			FString Number = After;
+			if (Number.StartsWith(TEXT("=")))
+			{
+				Number.RightChopInline(1);
+			}
+			return FCString::Atoi(*Number);
+		}
+		return 0;
+	}
+
+#if !UE_BUILD_SHIPPING
+	void ResetSaveCommand(const TArray<FString>& /*Args*/)
+	{
+		UWorld* World = nullptr;
+		if (GEngine)
+		{
+			for (const FWorldContext& Context : GEngine->GetWorldContexts())
+			{
+				if (Context.World() && Context.WorldType != EWorldType::Editor
+					&& Context.WorldType != EWorldType::EditorPreview)
+				{
+					World = Context.World();
+					break;
+				}
+			}
+		}
+
+		if (!World || World->GetNetMode() == NM_Client)
+		{
+			UE_LOG(LogPikeSave, Warning, TEXT("pike.save.reset: server only"));
+			return;
+		}
+
+		UPlayerProfileComponent::DeleteSlot(UPikeSaveGame::DefaultSlotName);
+
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			APlayerController* PC = It->Get();
+			APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+			UPlayerProfileComponent* Profile = Pawn
+				? Pawn->FindComponentByClass<UPlayerProfileComponent>()
+				: nullptr;
+			if (Profile && Pawn->HasAuthority())
+			{
+				Profile->ResetProfileToDefaults();
+				UE_LOG(LogPikeSave, Log, TEXT("pike.save.reset: profile reset money=%d"), Profile->Money);
+			}
+		}
+	}
+
+	static FAutoConsoleCommand CCmdSaveReset(
+		TEXT("pike.save.reset"),
+		TEXT("Delete the real Profile save slot and reset in-memory profile to starting defaults (server only)."),
+		FConsoleCommandWithArgsDelegate::CreateStatic(&ResetSaveCommand));
+#endif
 }
 
 UPlayerProfileComponent::UPlayerProfileComponent()
@@ -46,15 +130,22 @@ void UPlayerProfileComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (GetOwner() && GetOwner()->HasAuthority())
+	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const bool bServerPlayer = OwnerPawn
+		&& OwnerPawn->HasAuthority()
+		&& OwnerPawn->IsPlayerControlled();
+
+	if (bServerPlayer)
 	{
-		const UProgressionData* Data = ResolveProgressionData();
-		if (Data && Money == 0 && Xp == 0 && Level <= 1 && TotalCatches == 0)
+#if !UE_BUILD_SHIPPING
+		// Autotest modes (except 10 persistence) start from a clean AutoTest_Profile slot.
+		const int32 AutoTestMode = PlayerProfilePrivate::GetAutoTestMode();
+		if (AutoTestMode > 0 && AutoTestMode != 10)
 		{
-			Money = Data->StartingMoney;
-			Level = 1;
-			PreviousReplicatedLevel = Level;
+			DeleteSlot(GetSaveSlotName());
 		}
+#endif
+		LoadProfile();
 	}
 
 	PreviousReplicatedLevel = Level;
@@ -64,7 +155,6 @@ void UPlayerProfileComponent::BeginPlay()
 		return;
 	}
 
-	APawn* OwnerPawn = Cast<APawn>(GetOwner());
 	if (!OwnerPawn || !OwnerPawn->IsLocallyControlled())
 	{
 		return;
@@ -86,6 +176,12 @@ void UPlayerProfileComponent::BeginPlay()
 
 void UPlayerProfileComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (OwnerPawn && OwnerPawn->HasAuthority() && OwnerPawn->IsPlayerControlled())
+	{
+		SaveProfile();
+	}
+
 	if (ProfileHUD)
 	{
 		ProfileHUD->RemoveFromParent();
@@ -98,6 +194,130 @@ void UPlayerProfileComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 const UProgressionData* UPlayerProfileComponent::ResolveProgressionData() const
 {
 	return ProgressionData ? ProgressionData.Get() : GetDefault<UProgressionData>();
+}
+
+FString UPlayerProfileComponent::GetSaveSlotName() const
+{
+	if (PlayerProfilePrivate::GetAutoTestMode() > 0)
+	{
+		return UPikeSaveGame::AutoTestSlotName;
+	}
+	return UPikeSaveGame::DefaultSlotName;
+}
+
+void UPlayerProfileComponent::DeleteSlot(const FString& Slot)
+{
+	if (Slot.IsEmpty())
+	{
+		return;
+	}
+	UGameplayStatics::DeleteGameInSlot(Slot, UPikeSaveGame::UserIndex);
+}
+
+void UPlayerProfileComponent::ResetProfileToDefaults()
+{
+	const UProgressionData* Data = ResolveProgressionData();
+	Money = Data ? Data->StartingMoney : 50;
+	Xp = 0;
+	Level = 1;
+	TotalCatches = 0;
+	BestLengthCm = 0.f;
+	Trophies.Reset();
+	PreviousReplicatedLevel = 1;
+}
+
+bool UPlayerProfileComponent::SaveProfile()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return false;
+	}
+
+	UPikeSaveGame* SaveObject = Cast<UPikeSaveGame>(
+		UGameplayStatics::CreateSaveGameObject(UPikeSaveGame::StaticClass()));
+	if (!SaveObject)
+	{
+		UE_LOG(LogPikeSave, Error, TEXT("Save: failed to create UPikeSaveGame"));
+		return false;
+	}
+
+	SaveObject->SaveVersion = UPikeSaveGame::CurrentSaveVersion;
+	SaveObject->Money = Money;
+	SaveObject->Xp = Xp;
+	SaveObject->TotalCatches = TotalCatches;
+	SaveObject->BestLengthCm = BestLengthCm;
+	SaveObject->Trophies = Trophies;
+
+	const FString Slot = GetSaveSlotName();
+	const bool bOk = UGameplayStatics::SaveGameToSlot(SaveObject, Slot, UPikeSaveGame::UserIndex);
+
+	UE_LOG(LogPikeSave, Log, TEXT("Save: slot '%s' money=%d xp=%d trophies=%d -> %s"),
+		*Slot,
+		Money,
+		Xp,
+		Trophies.Num(),
+		bOk ? TEXT("ok") : TEXT("FAILED"));
+
+	if (bOk)
+	{
+		OnProfileSaved.Broadcast();
+	}
+
+	return bOk;
+}
+
+bool UPlayerProfileComponent::LoadProfile()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return false;
+	}
+
+	const FString Slot = GetSaveSlotName();
+
+	if (!UGameplayStatics::DoesSaveGameExist(Slot, UPikeSaveGame::UserIndex))
+	{
+		ResetProfileToDefaults();
+		UE_LOG(LogPikeSave, Log, TEXT("Save: no slot '%s', starting fresh"), *Slot);
+		return false;
+	}
+
+	UPikeSaveGame* Loaded = Cast<UPikeSaveGame>(
+		UGameplayStatics::LoadGameFromSlot(Slot, UPikeSaveGame::UserIndex));
+	if (!Loaded)
+	{
+		ResetProfileToDefaults();
+		UE_LOG(LogPikeSave, Warning, TEXT("Save: failed to load slot '%s', starting fresh"), *Slot);
+		return false;
+	}
+
+	if (Loaded->SaveVersion < 1 || Loaded->SaveVersion > UPikeSaveGame::CurrentSaveVersion)
+	{
+		UE_LOG(LogPikeSave, Warning,
+			TEXT("Save: slot '%s' has unknown SaveVersion %d (current %d); loading known fields"),
+			*Slot,
+			Loaded->SaveVersion,
+			UPikeSaveGame::CurrentSaveVersion);
+	}
+
+	Money = Loaded->Money;
+	Xp = Loaded->Xp;
+	TotalCatches = Loaded->TotalCatches;
+	BestLengthCm = Loaded->BestLengthCm;
+	Trophies = Loaded->Trophies;
+	Level = ComputeLevelFromXp(Xp);
+	PreviousReplicatedLevel = Level;
+
+	UE_LOG(LogPikeSave, Log, TEXT("Save: loaded slot '%s' money=%d xp=%d level=%d trophies=%d"),
+		*Slot,
+		Money,
+		Xp,
+		Level,
+		Trophies.Num());
+
+	return true;
 }
 
 int32 UPlayerProfileComponent::ComputeSalePrice(const FCaughtFish& Fish, const UFishData& FishData)
@@ -209,6 +429,8 @@ void UPlayerProfileComponent::ApplySale(const FCaughtFish& Fish, const UFishData
 		Money,
 		Xp,
 		Level);
+
+	SaveProfile();
 }
 
 bool UPlayerProfileComponent::ApplyTrophy(const FCaughtFish& Fish, const UFishData& FishData)
@@ -256,6 +478,7 @@ bool UPlayerProfileComponent::ApplyTrophy(const FCaughtFish& Fish, const UFishDa
 		Xp,
 		Level);
 
+	SaveProfile();
 	return true;
 }
 
@@ -278,6 +501,8 @@ void UPlayerProfileComponent::ApplyRelease(const FCaughtFish& Fish, const UFishD
 		AwardedXp,
 		Xp,
 		Level);
+
+	SaveProfile();
 }
 
 void UPlayerProfileComponent::OnRep_Level()

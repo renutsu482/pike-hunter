@@ -57,28 +57,28 @@ enum class EFishRarity : uint8
 	Legendary
 };
 
-/** Snapshot of a landed fish shown on the catch screen. */
+	/** Snapshot of a landed fish shown on the catch screen (also persisted in trophies). */
 USTRUCT(BlueprintType)
 struct FCaughtFish
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Catch")
 	FText SpeciesName;
 
-	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Catch")
 	float LengthCm = 0.f;
 
-	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Catch")
 	float WeightKg = 0.f;
 
-	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Catch")
 	EFishRarity Rarity = EFishRarity::Common;
 
-	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Catch")
 	float FightSeconds = 0.f;
 
 	/** Normalized size roll used for length / rarity / pull scale (0..1). */
-	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Catch")
 	float SizeAlpha = 0.f;
 };

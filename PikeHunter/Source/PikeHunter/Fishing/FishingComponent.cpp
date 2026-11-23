@@ -21,7 +21,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9)"),
 	ECVF_Default);
 #endif
 
@@ -995,6 +995,157 @@ void UFishingComponent::AutoTest_RunEconomy()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+namespace AutoTestSavePrivate
+{
+	/** Deterministic profile produced by mode 9 (and expected by mode 10). */
+	constexpr int32 ExpectedMoney = 566;   // 50 + 94 + 422
+	constexpr int32 ExpectedXp = 319;      // 92 + 183 + round(35 * 1.25)
+	constexpr int32 ExpectedLevel = 2;
+	constexpr int32 ExpectedTrophies = 1;
+	constexpr int32 ExpectedCatches = 3;
+	constexpr float ExpectedBestLengthCm = 115.f;
+}
+
+void UFishingComponent::AutoTest_RunSaveLoad()
+{
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UFishData* Fish = ResolveFishData();
+	const UProgressionData* Prog = Profile ? Profile->ResolveProgressionData() : GetDefault<UProgressionData>();
+	if (!Profile || !Fish || !Prog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SAVELOAD FAIL missing profile/fish/progression"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	UPlayerProfileComponent::DeleteSlot(Profile->GetSaveSlotName());
+	Profile->ResetProfileToDefaults();
+
+	auto MakeFish = [Fish](EFishRarity Rarity, float LengthCm, float WeightKg) -> FCaughtFish
+	{
+		FCaughtFish Catch;
+		Catch.SpeciesName = Fish->SpeciesName;
+		Catch.LengthCm = LengthCm;
+		Catch.WeightKg = WeightKg;
+		Catch.Rarity = Rarity;
+		return Catch;
+	};
+
+	// Rare sell, Legendary sell, Common trophy — same sizes as economy fixtures.
+	Profile->ApplySale(MakeFish(EFishRarity::Rare, 90.f, 4.2f), *Fish);
+	Profile->ApplySale(MakeFish(EFishRarity::Legendary, 115.f, 8.8f), *Fish);
+	if (!Profile->ApplyTrophy(MakeFish(EFishRarity::Common, 50.f, 0.73f), *Fish))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SAVELOAD FAIL trophy rejected"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	Profile->SaveProfile();
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: saved money=%d xp=%d level=%d trophies=%d"),
+		Profile->Money,
+		Profile->Xp,
+		Profile->Level,
+		Profile->Trophies.Num());
+
+	// Wipe in-memory state, then reload from disk (slot intentionally left for mode 10).
+	Profile->Money = -1;
+	Profile->Xp = -1;
+	Profile->Level = -1;
+	Profile->TotalCatches = -1;
+	Profile->BestLengthCm = -1.f;
+	Profile->Trophies.Reset();
+
+	if (!Profile->LoadProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SAVELOAD FAIL LoadProfile returned false"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const bool bOk =
+		Profile->Money == AutoTestSavePrivate::ExpectedMoney
+		&& Profile->Xp == AutoTestSavePrivate::ExpectedXp
+		&& Profile->Level == AutoTestSavePrivate::ExpectedLevel
+		&& Profile->Trophies.Num() == AutoTestSavePrivate::ExpectedTrophies
+		&& Profile->TotalCatches == AutoTestSavePrivate::ExpectedCatches
+		&& FMath::IsNearlyEqual(Profile->BestLengthCm, AutoTestSavePrivate::ExpectedBestLengthCm);
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: SAVELOAD OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: SAVELOAD FAIL money=%d xp=%d level=%d trophies=%d catches=%d best=%.0f (expected %d/%d/%d/%d/%d/%.0f)"),
+			Profile->Money,
+			Profile->Xp,
+			Profile->Level,
+			Profile->Trophies.Num(),
+			Profile->TotalCatches,
+			Profile->BestLengthCm,
+			AutoTestSavePrivate::ExpectedMoney,
+			AutoTestSavePrivate::ExpectedXp,
+			AutoTestSavePrivate::ExpectedLevel,
+			AutoTestSavePrivate::ExpectedTrophies,
+			AutoTestSavePrivate::ExpectedCatches,
+			AutoTestSavePrivate::ExpectedBestLengthCm);
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunPersist()
+{
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	if (!Profile)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: PERSIST FAIL missing profile"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	// BeginPlay already loaded AutoTest_Profile without deleting it (mode 10).
+	const bool bOk =
+		Profile->Money == AutoTestSavePrivate::ExpectedMoney
+		&& Profile->Xp == AutoTestSavePrivate::ExpectedXp
+		&& Profile->Level == AutoTestSavePrivate::ExpectedLevel
+		&& Profile->Trophies.Num() == AutoTestSavePrivate::ExpectedTrophies
+		&& Profile->TotalCatches == AutoTestSavePrivate::ExpectedCatches
+		&& FMath::IsNearlyEqual(Profile->BestLengthCm, AutoTestSavePrivate::ExpectedBestLengthCm);
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: PERSIST OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: PERSIST FAIL money=%d xp=%d level=%d trophies=%d catches=%d best=%.0f (expected %d/%d/%d/%d/%d/%.0f)"),
+			Profile->Money,
+			Profile->Xp,
+			Profile->Level,
+			Profile->Trophies.Num(),
+			Profile->TotalCatches,
+			Profile->BestLengthCm,
+			AutoTestSavePrivate::ExpectedMoney,
+			AutoTestSavePrivate::ExpectedXp,
+			AutoTestSavePrivate::ExpectedLevel,
+			AutoTestSavePrivate::ExpectedTrophies,
+			AutoTestSavePrivate::ExpectedCatches,
+			AutoTestSavePrivate::ExpectedBestLengthCm);
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -1131,6 +1282,24 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					AutoTest_RunEconomy();
 				}
 			}
+			else if (AutoTestMode == 9)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestSaveLoadQueued)
+				{
+					bAutoTestSaveLoadQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running save/load checks"));
+					AutoTest_RunSaveLoad();
+				}
+			}
+			else if (AutoTestMode == 10)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestSaveLoadQueued)
+				{
+					bAutoTestSaveLoadQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running persist checks"));
+					AutoTest_RunPersist();
+				}
+			}
 			else
 			{
 				if (State == EFishingState::Idle && WorldTime >= 2.0 && !bAutoTestCastQueued)
@@ -1146,7 +1315,8 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					}
 				}
 
-				const bool bAutoHook = (AutoTestMode == 2 || AutoTestMode >= 3);
+				const bool bAutoHook = (AutoTestMode == 2 || AutoTestMode == 3 || AutoTestMode == 4
+					|| AutoTestMode == 5 || AutoTestMode == 6 || AutoTestMode == 7);
 				if (bAutoHook && State == EFishingState::FishBiting && !bAutoTestHookQueued)
 				{
 					bAutoTestHookQueued = true;

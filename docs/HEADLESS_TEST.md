@@ -11,15 +11,34 @@ Unreal Editor kapalıyken çalıştır. Harita: `Lvl_Lake01` (oyuncu güney kıy
 Modlar:
 - `pike.fishing.autotest 1` = otomatik atış, ısırınca tepki yok → balık kaçar, `DONE`
 - `pike.fishing.autotest 2` = otomatik atış + iğne takma → `Fight started`, `DONE` (mücadeleye girince biter)
-- `pike.fishing.autotest 3` = iyi oyuncu botu (makara + drag ~0.7) → `Landed` → yakalama ekranı → otomatik **Sell**, sonra `DONE`
+- `pike.fishing.autotest 3` = iyi oyuncu botu (makara + drag ~0.7) → `Landed` → yakalama ekranı → otomatik **Sell**, sonra `DONE` (karar sonrası `AutoTest_Profile` kaydı)
 - `pike.fishing.autotest 4` = pasif (makara yok, drag 0.4) → beklenen `Fight result: FishLost`, sonra `DONE`
 - `pike.fishing.autotest 5` = sert (makara sürekli, drag 1.0) → beklenen `Fight result: LineBroken`, sonra `DONE`
 - `pike.fishing.autotest 6` = iyi oyuncu botu (mod 3 ile aynı) → `Landed` → yakalama ekranı → otomatik **Release**, sonra `DONE`
 - `pike.fishing.autotest 7` = iyi oyuncu botu (mod 3 ile aynı) → `Landed` → yakalama ekranı → otomatik **Trophy**, sonra `DONE`
 - `pike.fishing.autotest 8` = savaş yok; sabit sahte balıklarla fiyat/XP, satışla seviye, trofe kapasitesi → `ECONOMY OK`, sonra `DONE`
-- Süre: mod 1–2 ve 8 için ~90 sn, mücadele modları (3–7) için ~120 sn, sonra süreci kapat (`Stop-Process`)
-- Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile"`
+- `pike.fishing.autotest 9` = savaş yok; deterministik sat/trofe → kaydet → belleği sıfırla → yükle → `SAVELOAD OK` (slotu **silmeden** bırakır)
+- `pike.fishing.autotest 10` = savaş yok; **ayrı süreçte**, mod 9'un bıraktığı `AutoTest_Profile` ile kalıcılık → `PERSIST OK`
+- Süre: mod 1–2, 8–10 için ~90 sn, mücadele modları (3–7) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234** (tekrarlanabilir)
+- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod 10 hariç her autotest başlangıçta `AutoTest_Profile` slotunu siler.
+
+## Kayıt kalıcılığı (mod 9 → sonra ayrı süreçte mod 10)
+
+Sırayla **iki ayrı süreç** çalıştır (editör kapalı):
+
+```powershell
+# 1) Kaydet + aynı süreçte geri yükle
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 9"
+# DONE görünce Stop-Process; logda SAVELOAD OK olmalı
+
+# 2) Yeni süreç: diskteki AutoTest_Profile ile kalıcılık
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 10"
+# DONE görünce Stop-Process; logda PERSIST OK olmalı
+```
+
+Beklenen sabitler (StartingMoney 50 + Rare sat 94/92 + Legendary sat 422/183 + Common trofe XP 44): money=566, xp=319, level=2, trophies=1.
 
 ## Beklenen günlük satırları (`autotest 2`)
 
@@ -62,6 +81,7 @@ AutoTest: catch screen, deciding in 0.5 s
 AutoTest: selling fish
 Decision: Sold (+X coins, +Y xp)
 Profile: sold ... +X coins +Y xp -> money=... xp=... level=...
+Save: slot 'AutoTest_Profile' money=... xp=... trophies=... -> ok
 AutoTest: DONE
 ```
 
@@ -78,6 +98,7 @@ AutoTest: catch screen, deciding in 0.5 s
 AutoTest: releasing fish
 Decision: Released (+Y xp)
 Profile: released ... +Y xp -> xp=... level=...
+Save: slot 'AutoTest_Profile' ... -> ok
 AutoTest: DONE
 ```
 
@@ -92,6 +113,7 @@ AutoTest: catch screen, deciding in 0.5 s
 AutoTest: trophying fish
 Decision: Trophy (+Y xp, 1/10)
 Profile: trophy ... +Y xp (1/10) -> xp=... level=...
+Save: slot 'AutoTest_Profile' ... -> ok
 AutoTest: DONE
 ```
 
@@ -107,6 +129,26 @@ Profile: LEVEL UP -> 2
 Profile: trophy ... (kapasite dolana kadar)
 Decision: Trophy room full (smaller than all trophies)
 AutoTest: ECONOMY OK
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 9`)
+
+```
+AutoTest: running save/load checks
+Save: slot 'AutoTest_Profile' ... -> ok   (sat / trofe sonrası)
+AutoTest: saved money=566 xp=319 level=2 trophies=1
+Save: loaded slot 'AutoTest_Profile' money=566 xp=319 level=2 trophies=1
+AutoTest: SAVELOAD OK
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 10`)
+
+```
+Save: loaded slot 'AutoTest_Profile' money=566 xp=319 level=2 trophies=1
+AutoTest: running persist checks
+AutoTest: PERSIST OK
 AutoTest: DONE
 ```
 
@@ -127,3 +169,4 @@ AutoTest: DONE
 ```
 
 Not: `-ExecCmds="pike.fishing.autotest N"` bu projede dünya yüklenmeden önce CVar'ı set ediyor; ekstra `-ini` gerekmedi.
+Hata ayıklama: `pike.save.reset` gerçek `Profile` slotunu siler ve oyun sürerken profili başlangıç değerlerine döndürür (shipping dışı).

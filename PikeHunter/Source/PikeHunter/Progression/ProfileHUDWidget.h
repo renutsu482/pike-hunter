@@ -12,7 +12,7 @@ class SProgressBar;
 class STextBlock;
 
 /**
- * Top-left profile readout: level, XP bar, coins, brief LEVEL UP banner.
+ * Top-left profile readout: level, XP bar, coins, brief LEVEL UP / Saved banners.
  * The UUserWidget stays HitTestInvisible so NativeTick keeps running; only PanelBox collapses.
  */
 UCLASS()
@@ -36,6 +36,12 @@ private:
 	UFUNCTION()
 	void HandleLevelUp(int32 NewLevel);
 
+	UFUNCTION()
+	void HandleProfileSaved();
+
+	void BindDelegates();
+	void UnbindDelegates();
+
 	UPROPERTY()
 	TWeakObjectPtr<UPlayerProfileComponent> ProfileComponent;
 
@@ -45,7 +51,9 @@ private:
 	TSharedPtr<STextBlock> XpText;
 	TSharedPtr<STextBlock> CoinsText;
 	TSharedPtr<STextBlock> LevelUpText;
+	TSharedPtr<STextBlock> SavedText;
 
 	float LevelUpSecondsRemaining = 0.f;
-	bool bBoundLevelUp = false;
+	float SavedSecondsRemaining = 0.f;
+	bool bBoundDelegates = false;
 };

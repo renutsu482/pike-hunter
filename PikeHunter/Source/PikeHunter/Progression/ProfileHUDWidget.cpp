@@ -10,43 +10,48 @@
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/Text/STextBlock.h"
 
+void UProfileHUDWidget::BindDelegates()
+{
+	if (bBoundDelegates || !ProfileComponent.IsValid())
+	{
+		return;
+	}
+
+	ProfileComponent->OnLevelUp.AddDynamic(this, &UProfileHUDWidget::HandleLevelUp);
+	ProfileComponent->OnProfileSaved.AddDynamic(this, &UProfileHUDWidget::HandleProfileSaved);
+	bBoundDelegates = true;
+}
+
+void UProfileHUDWidget::UnbindDelegates()
+{
+	if (!bBoundDelegates || !ProfileComponent.IsValid())
+	{
+		bBoundDelegates = false;
+		return;
+	}
+
+	ProfileComponent->OnLevelUp.RemoveDynamic(this, &UProfileHUDWidget::HandleLevelUp);
+	ProfileComponent->OnProfileSaved.RemoveDynamic(this, &UProfileHUDWidget::HandleProfileSaved);
+	bBoundDelegates = false;
+}
+
 void UProfileHUDWidget::SetProfileComponent(UPlayerProfileComponent* InComponent)
 {
-	if (bBoundLevelUp && ProfileComponent.IsValid())
-	{
-		ProfileComponent->OnLevelUp.RemoveDynamic(this, &UProfileHUDWidget::HandleLevelUp);
-		bBoundLevelUp = false;
-	}
-
+	UnbindDelegates();
 	ProfileComponent = InComponent;
-
-	if (ProfileComponent.IsValid())
-	{
-		ProfileComponent->OnLevelUp.AddDynamic(this, &UProfileHUDWidget::HandleLevelUp);
-		bBoundLevelUp = true;
-	}
+	BindDelegates();
 }
 
 void UProfileHUDWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	SetVisibility(ESlateVisibility::HitTestInvisible);
-
-	if (!bBoundLevelUp && ProfileComponent.IsValid())
-	{
-		ProfileComponent->OnLevelUp.AddDynamic(this, &UProfileHUDWidget::HandleLevelUp);
-		bBoundLevelUp = true;
-	}
+	BindDelegates();
 }
 
 void UProfileHUDWidget::NativeDestruct()
 {
-	if (bBoundLevelUp && ProfileComponent.IsValid())
-	{
-		ProfileComponent->OnLevelUp.RemoveDynamic(this, &UProfileHUDWidget::HandleLevelUp);
-		bBoundLevelUp = false;
-	}
-
+	UnbindDelegates();
 	Super::NativeDestruct();
 }
 
@@ -57,6 +62,15 @@ void UProfileHUDWidget::HandleLevelUp(int32 NewLevel)
 	{
 		LevelUpText->SetText(FText::FromString(FString::Printf(TEXT("LEVEL UP! %d"), NewLevel)));
 		LevelUpText->SetVisibility(EVisibility::Visible);
+	}
+}
+
+void UProfileHUDWidget::HandleProfileSaved()
+{
+	SavedSecondsRemaining = 1.5f;
+	if (SavedText.IsValid())
+	{
+		SavedText->SetVisibility(EVisibility::Visible);
 	}
 }
 
@@ -84,6 +98,12 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.85f, 0.2f)))
 		.Visibility(EVisibility::Collapsed);
 	LevelUpText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 18));
+
+	SavedText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("Saved")))
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.6f, 1.f, 0.6f)))
+		.Visibility(EVisibility::Collapsed);
+	SavedText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
 
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
@@ -124,6 +144,10 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 					[
 						LevelUpText.ToSharedRef()
 					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
+					[
+						SavedText.ToSharedRef()
+					]
 				]
 			]
 		];
@@ -139,6 +163,15 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		if (LevelUpSecondsRemaining <= 0.f && LevelUpText.IsValid())
 		{
 			LevelUpText->SetVisibility(EVisibility::Collapsed);
+		}
+	}
+
+	if (SavedSecondsRemaining > 0.f)
+	{
+		SavedSecondsRemaining -= InDeltaTime;
+		if (SavedSecondsRemaining <= 0.f && SavedText.IsValid())
+		{
+			SavedText->SetVisibility(EVisibility::Collapsed);
 		}
 	}
 
