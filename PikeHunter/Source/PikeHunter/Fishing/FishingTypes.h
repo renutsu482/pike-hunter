@@ -24,6 +24,23 @@ enum class EFishingState : uint8
 	LureInWater,
 	/** A fish is biting; the player has a short reaction window to set the hook. */
 	FishBiting,
-	/** Hook is set; the fight begins in a later step. */
-	Hooked
+	/** Hook is set; kept for compatibility. Fight uses Fighting. */
+	Hooked,
+	/** Active fight: tension, drag, stamina. */
+	Fighting,
+	/** Fish brought close enough and exhausted. */
+	Landed,
+	/** Line snapped under sustained high tension. */
+	LineBroken,
+	/** Fish threw the hook (slack) or ran out the line. */
+	FishLost
+};
+
+/** Fish behavior phases during a fight. */
+UENUM(BlueprintType)
+enum class EFishPhase : uint8
+{
+	Resting,
+	Running,
+	HeadShake
 };

@@ -1,20 +1,24 @@
-// Pike Hunter - server-authoritative fishing component (charge, cast, reel in).
+// Pike Hunter - server-authoritative fishing component (cast, bite, fight).
 
 #include "Fishing/FishingComponent.h"
+#include "Fishing/FishData.h"
+#include "Fishing/FishingHUDWidget.h"
 #include "Fishing/FishingRodData.h"
 #include "Fishing/Lure.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
 #include "Net/UnrealNetwork.h"
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=auto cast then stop after first escape, 2=auto cast and auto hook on bite"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot (Landed), 4=passive (FishLost), 5=hard drag (LineBroken)"),
 	ECVF_Default);
 #endif
 
@@ -31,12 +35,55 @@ void UFishingComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(UFishingComponent, State);
 	DOREPLIFETIME(UFishingComponent, ChargeStartServerTime);
 	DOREPLIFETIME(UFishingComponent, ActiveLure);
+	DOREPLIFETIME(UFishingComponent, FightTension);
+	DOREPLIFETIME(UFishingComponent, FightStamina);
+	DOREPLIFETIME(UFishingComponent, FightDistanceAlpha);
+	DOREPLIFETIME(UFishingComponent, DragSetting);
+	DOREPLIFETIME(UFishingComponent, FightPhase);
+	DOREPLIFETIME(UFishingComponent, bReelHeld);
+}
+
+void UFishingComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (!FApp::CanEverRender())
+	{
+		return;
+	}
+
+	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (!OwnerPawn || !OwnerPawn->IsLocallyControlled())
+	{
+		return;
+	}
+
+	APlayerController* PC = Cast<APlayerController>(OwnerPawn->GetController());
+	if (!PC)
+	{
+		return;
+	}
+
+	FightHUD = CreateWidget<UFishingHUDWidget>(PC);
+	if (FightHUD)
+	{
+		FightHUD->SetFishingComponent(this);
+		FightHUD->AddToViewport();
+	}
 }
 
 void UFishingComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ClearFlightTimer();
 	ClearBiteTimers();
+	ClearEndStateTimer();
+
+	if (FightHUD)
+	{
+		FightHUD->RemoveFromParent();
+		FightHUD = nullptr;
+	}
+
 #if !UE_BUILD_SHIPPING
 	if (const UWorld* World = GetWorld())
 	{
@@ -48,7 +95,7 @@ void UFishingComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 }
 
 // ---------------------------------------------------------------------------
-// Local API (called from input). Only forwards to the server, no power data is sent.
+// Local API (called from input). Only forwards to the server.
 // ---------------------------------------------------------------------------
 
 void UFishingComponent::StartCharge()
@@ -61,9 +108,24 @@ void UFishingComponent::ReleaseCast()
 	Server_ReleaseCast();
 }
 
-void UFishingComponent::ReelIn()
+void UFishingComponent::ReelPressed()
 {
-	Server_ReelIn();
+	Server_ReelHold();
+}
+
+void UFishingComponent::ReelReleased()
+{
+	Server_ReelRelease();
+}
+
+void UFishingComponent::DragUp()
+{
+	Server_DragUp();
+}
+
+void UFishingComponent::DragDown()
+{
+	Server_DragDown();
 }
 
 // ---------------------------------------------------------------------------
@@ -151,8 +213,14 @@ void UFishingComponent::Server_ReleaseCast_Implementation()
 	}
 }
 
-void UFishingComponent::Server_ReelIn_Implementation()
+void UFishingComponent::Server_ReelHold_Implementation()
 {
+	if (State == EFishingState::Fighting)
+	{
+		bReelHeld = true;
+		return;
+	}
+
 	if (State == EFishingState::FishBiting)
 	{
 		if (const UWorld* World = GetWorld())
@@ -166,18 +234,8 @@ void UFishingComponent::Server_ReelIn_Implementation()
 		}
 
 		const double ReactionSeconds = GetServerNow() - BiteStartServerTime;
-		State = EFishingState::Hooked;
 		UE_LOG(LogPikeFishing, Log, TEXT("Hook set: reaction time %.2f s"), ReactionSeconds);
-		return;
-	}
-
-	if (State == EFishingState::Hooked)
-	{
-		UE_LOG(LogPikeFishing, Log, TEXT("Fish released (fight is not implemented yet)"));
-		ClearFlightTimer();
-		ClearBiteTimers();
-		DestroyActiveLure();
-		State = EFishingState::Idle;
+		StartFight();
 		return;
 	}
 
@@ -185,6 +243,124 @@ void UFishingComponent::Server_ReelIn_Implementation()
 	ClearBiteTimers();
 	DestroyActiveLure();
 	State = EFishingState::Idle;
+}
+
+void UFishingComponent::Server_ReelRelease_Implementation()
+{
+	bReelHeld = false;
+}
+
+void UFishingComponent::Server_DragUp_Implementation()
+{
+	if (!RodData)
+	{
+		return;
+	}
+
+	DragSetting = FMath::Clamp(DragSetting + RodData->DragStep, 0.f, 1.f);
+}
+
+void UFishingComponent::Server_DragDown_Implementation()
+{
+	if (!RodData)
+	{
+		return;
+	}
+
+	DragSetting = FMath::Clamp(DragSetting - RodData->DragStep, 0.f, 1.f);
+}
+
+void UFishingComponent::StartFight()
+{
+	const UFishData* Fish = ResolveFishData();
+	if (!RodData || !Fish)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("StartFight: RodData or FishData missing."));
+		DestroyActiveLure();
+		State = EFishingState::Idle;
+		return;
+	}
+
+	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	float DistanceCm = RodData->LandDistanceCm + 500.f;
+	if (OwnerPawn && ActiveLure)
+	{
+		DistanceCm = FVector::Dist(OwnerPawn->GetActorLocation(), ActiveLure->GetActorLocation());
+	}
+
+	const int32 Seed = FMath::Rand();
+	FightSim.Init(DistanceCm, Seed, *Fish, *RodData);
+
+	DragSetting = RodData->InitialDrag;
+	bReelHeld = false;
+	FightTension = 0.f;
+	FightStamina = FightSim.Stamina;
+	FightDistanceAlpha = RodData->MaxLineLengthCm > KINDA_SMALL_NUMBER
+		? FightSim.DistanceCm / RodData->MaxLineLengthCm
+		: 0.f;
+	FightPhase = FightSim.Phase;
+	FightStartServerTime = GetServerNow();
+
+	State = EFishingState::Fighting;
+	UE_LOG(LogPikeFishing, Log, TEXT("Fight started: distance %.0f cm"), FightSim.DistanceCm);
+}
+
+void UFishingComponent::FinishFight(EFishingState EndState, bool bLostToSlack)
+{
+	const float FightSeconds = static_cast<float>(GetServerNow() - FightStartServerTime);
+
+	switch (EndState)
+	{
+	case EFishingState::Landed:
+		UE_LOG(LogPikeFishing, Log, TEXT("Fight result: Landed (stamina %.2f, time %.1f s)"), FightSim.Stamina, FightSeconds);
+		break;
+	case EFishingState::LineBroken:
+		UE_LOG(LogPikeFishing, Log, TEXT("Fight result: LineBroken (tension %.2f, time %.1f s)"), FightSim.Tension, FightSeconds);
+		break;
+	case EFishingState::FishLost:
+		UE_LOG(LogPikeFishing, Log, TEXT("Fight result: FishLost (%s)"), bLostToSlack ? TEXT("slack") : TEXT("line out"));
+		break;
+	default:
+		UE_LOG(LogPikeFishing, Warning, TEXT("FinishFight: unexpected end state"));
+		break;
+	}
+
+	ClearBiteTimers();
+	DestroyActiveLure();
+	bReelHeld = false;
+	State = EndState;
+
+	const float DisplaySeconds = RodData ? RodData->EndStateDisplaySeconds : 2.5f;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(EndStateTimerHandle, this, &UFishingComponent::HandleEndStateExpired, DisplaySeconds, false);
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (!bAutoTestFinished)
+	{
+		const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
+		if (AutoTestMode >= 3)
+		{
+			bAutoTestFinished = true;
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		}
+	}
+#endif
+}
+
+void UFishingComponent::HandleEndStateExpired()
+{
+	if (State == EFishingState::Landed
+		|| State == EFishingState::LineBroken
+		|| State == EFishingState::FishLost)
+	{
+		FightTension = 0.f;
+		FightStamina = 1.f;
+		FightDistanceAlpha = 0.f;
+		bReelHeld = false;
+		State = EFishingState::Idle;
+	}
 }
 
 void UFishingComponent::HandleLureLanded()
@@ -313,6 +489,14 @@ void UFishingComponent::ClearBiteTimers()
 	}
 }
 
+void UFishingComponent::ClearEndStateTimer()
+{
+	if (const UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(EndStateTimerHandle);
+	}
+}
+
 void UFishingComponent::DestroyActiveLure()
 {
 	ClearBiteTimers();
@@ -335,6 +519,11 @@ double UFishingComponent::GetServerNow() const
 	const UWorld* World = GetWorld();
 	const AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
 	return GameState ? GameState->GetServerWorldTimeSeconds() : 0.0;
+}
+
+const UFishData* UFishingComponent::ResolveFishData() const
+{
+	return FishData ? FishData.Get() : GetDefault<UFishData>();
 }
 
 float UFishingComponent::ComputeChargeAlpha() const
@@ -368,7 +557,73 @@ void UFishingComponent::AutoTest_Hook()
 	}
 
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: setting hook"));
-	Server_ReelIn_Implementation();
+	Server_ReelHold_Implementation();
+}
+
+void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
+{
+	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
+	if (Mode < 3 || Mode > 5 || State != EFishingState::Fighting || !RodData)
+	{
+		return;
+	}
+
+	if (Mode == 3)
+	{
+		// Good player: reel when tension is safe, release when high; raise drag toward 0.7.
+		while (DragSetting + KINDA_SMALL_NUMBER < 0.7f)
+		{
+			Server_DragUp_Implementation();
+		}
+
+		if (FightTension > 0.8f)
+		{
+			if (bReelHeld)
+			{
+				Server_ReelRelease_Implementation();
+			}
+		}
+		else if (FightTension < 0.6f)
+		{
+			if (!bReelHeld)
+			{
+				Server_ReelHold_Implementation();
+			}
+		}
+	}
+	else if (Mode == 4)
+	{
+		// Passive: never reel, leave drag at initial.
+		if (bReelHeld)
+		{
+			Server_ReelRelease_Implementation();
+		}
+	}
+	else if (Mode == 5)
+	{
+		// Hard: always reel, max drag.
+		while (DragSetting + KINDA_SMALL_NUMBER < 1.f)
+		{
+			Server_DragUp_Implementation();
+		}
+		if (!bReelHeld)
+		{
+			Server_ReelHold_Implementation();
+		}
+	}
+
+	AutoTestLogAccumulator += DeltaTime;
+	if (AutoTestLogAccumulator >= 1.f)
+	{
+		AutoTestLogAccumulator = 0.f;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: tension %.2f stamina %.2f distAlpha %.2f drag %.2f reel %d phase %s"),
+			FightTension,
+			FightStamina,
+			FightDistanceAlpha,
+			DragSetting,
+			bReelHeld ? 1 : 0,
+			*UEnum::GetValueAsString(FightPhase));
+	}
 }
 #endif
 
@@ -376,9 +631,37 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-#if !UE_BUILD_SHIPPING
 	APawn* OwnerPawn = Cast<APawn>(GetOwner());
 
+	if (OwnerPawn && OwnerPawn->HasAuthority() && State == EFishingState::Fighting && RodData)
+	{
+		const UFishData* Fish = ResolveFishData();
+		if (Fish)
+		{
+#if !UE_BUILD_SHIPPING
+			AutoTest_UpdateFightBot(DeltaTime);
+#endif
+			FFishingFightInput Input;
+			Input.bReeling = bReelHeld;
+			Input.Drag01 = DragSetting;
+
+			const FFishingFightResult StepResult = FightSim.Step(DeltaTime, Input, *RodData, *Fish);
+
+			FightTension = FightSim.Tension;
+			FightStamina = FightSim.Stamina;
+			FightPhase = FightSim.Phase;
+			FightDistanceAlpha = RodData->MaxLineLengthCm > KINDA_SMALL_NUMBER
+				? FightSim.DistanceCm / RodData->MaxLineLengthCm
+				: 0.f;
+
+			if (StepResult.bFinished)
+			{
+				FinishFight(StepResult.EndState, StepResult.bLostToSlack);
+			}
+		}
+	}
+
+#if !UE_BUILD_SHIPPING
 	if (OwnerPawn && OwnerPawn->HasAuthority() && OwnerPawn->IsPlayerControlled() && !bAutoTestFinished)
 	{
 		const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -400,7 +683,8 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 				}
 			}
 
-			if (AutoTestMode == 2 && State == EFishingState::FishBiting && !bAutoTestHookQueued)
+			const bool bAutoHook = (AutoTestMode == 2 || AutoTestMode >= 3);
+			if (bAutoHook && State == EFishingState::FishBiting && !bAutoTestHookQueued)
 			{
 				bAutoTestHookQueued = true;
 				UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: bite seen, hooking in 0.3 s"));
@@ -410,7 +694,7 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 				}
 			}
 
-			if (State == EFishingState::Hooked)
+			if (AutoTestMode == 2 && State == EFishingState::Fighting)
 			{
 				bAutoTestFinished = true;
 				UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
@@ -418,7 +702,7 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		}
 	}
 
-	// Temporary on-screen readout, to be replaced by real UI.
+	// Temporary on-screen readout for cast/bite (fight uses UFishingHUDWidget).
 	if (OwnerPawn && OwnerPawn->IsLocallyControlled() && GEngine)
 	{
 		if (State == EFishingState::Charging)
@@ -430,11 +714,6 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		if (State == EFishingState::FishBiting)
 		{
 			GEngine->AddOnScreenDebugMessage(1002, 0.f, FColor::Red, TEXT("BITE! Press R / Face Button Left"));
-		}
-
-		if (State == EFishingState::Hooked)
-		{
-			GEngine->AddOnScreenDebugMessage(1003, 0.f, FColor::Green, TEXT("Hooked! (fight comes in step 1.5)"));
 		}
 	}
 #endif

@@ -72,7 +72,16 @@ void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		}
 		if (ReelAction)
 		{
-			EnhancedInputComponent->BindAction(ReelAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::ReelIn);
+			EnhancedInputComponent->BindAction(ReelAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::ReelPressed);
+			EnhancedInputComponent->BindAction(ReelAction, ETriggerEvent::Completed, FishingComponent.Get(), &UFishingComponent::ReelReleased);
+		}
+		if (DragUpAction)
+		{
+			EnhancedInputComponent->BindAction(DragUpAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::DragUp);
+		}
+		if (DragDownAction)
+		{
+			EnhancedInputComponent->BindAction(DragDownAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::DragDown);
 		}
 	}
 	else

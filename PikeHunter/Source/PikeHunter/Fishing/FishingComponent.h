@@ -1,19 +1,22 @@
-// Pike Hunter - server-authoritative fishing component (charge, cast, reel in).
+// Pike Hunter - server-authoritative fishing component (cast, bite, fight).
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Fishing/FishingFight.h"
 #include "Fishing/FishingTypes.h"
 #include "TimerManager.h"
 #include "FishingComponent.generated.h"
 
 class ALure;
+class UFishData;
+class UFishingHUDWidget;
 class UFishingRodData;
 
 /**
- * Handles the fishing loop. Input calls the local API (StartCharge/ReleaseCast/ReelIn),
- * which sends parameterless RPCs. All power and trajectory math happens on the server.
+ * Handles the fishing loop. Input calls the local API, which sends parameterless RPCs.
+ * Charge power, bite timing and fight physics are computed on the server only.
  */
 UCLASS(ClassGroup=(Fishing), meta=(BlueprintSpawnableComponent))
 class UFishingComponent : public UActorComponent
@@ -28,6 +31,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fishing")
 	TObjectPtr<UFishingRodData> RodData;
 
+	/** Fish fight settings. Empty uses UFishData CDO defaults (no asset required). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fishing")
+	TObjectPtr<UFishData> FishData;
+
 	/** Local API: begin charging a cast (call on input pressed). */
 	UFUNCTION(BlueprintCallable, Category="Fishing")
 	void StartCharge();
@@ -36,9 +43,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Fishing")
 	void ReleaseCast();
 
-	/** Local API: reel the lure back in. */
+	/** Local API: reel pressed (hold while fighting, or collect / set hook otherwise). */
 	UFUNCTION(BlueprintCallable, Category="Fishing")
-	void ReelIn();
+	void ReelPressed();
+
+	/** Local API: reel released (stops reeling during a fight). */
+	UFUNCTION(BlueprintCallable, Category="Fishing")
+	void ReelReleased();
+
+	/** Local API: raise drag one step. */
+	UFUNCTION(BlueprintCallable, Category="Fishing")
+	void DragUp();
+
+	/** Local API: lower drag one step. */
+	UFUNCTION(BlueprintCallable, Category="Fishing")
+	void DragDown();
 
 	UFUNCTION(BlueprintPure, Category="Fishing")
 	EFishingState GetState() const { return State; }
@@ -46,9 +65,30 @@ public:
 	UFUNCTION(BlueprintPure, Category="Fishing")
 	ALure* GetActiveLure() const { return ActiveLure; }
 
+	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	/** Replicated fight readouts for HUD / clients (no OnRep). */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	float FightTension = 0.f;
+
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	float FightStamina = 1.f;
+
+	/** Distance / MaxLineLengthCm (0 = at feet, 1 = max line). */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	float FightDistanceAlpha = 0.f;
+
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	float DragSetting = 0.4f;
+
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	EFishPhase FightPhase = EFishPhase::Resting;
+
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	bool bReelHeld = false;
 
 protected:
 
@@ -59,7 +99,16 @@ protected:
 	void Server_ReleaseCast();
 
 	UFUNCTION(Server, Reliable)
-	void Server_ReelIn();
+	void Server_ReelHold();
+
+	UFUNCTION(Server, Reliable)
+	void Server_ReelRelease();
+
+	UFUNCTION(Server, Reliable)
+	void Server_DragUp();
+
+	UFUNCTION(Server, Reliable)
+	void Server_DragDown();
 
 	UFUNCTION()
 	void OnRep_State();
@@ -84,14 +133,29 @@ protected:
 	/** Server only. Player missed the bite window; fish escapes. */
 	void HandleBiteWindowExpired();
 
+	/** Server only. Starts the fight sim after a successful hook set. */
+	void StartFight();
+
+	/** Server only. Applies a finished fight result and schedules return to Idle. */
+	void FinishFight(EFishingState EndState, bool bLostToSlack);
+
+	/** Server only. Clears Landed/LineBroken/FishLost back to Idle. */
+	void HandleEndStateExpired();
+
 	/** Server only. Cancels the flight time limit timer. */
 	void ClearFlightTimer();
 
 	/** Server only. Cancels bite wait and bite window timers. */
 	void ClearBiteTimers();
 
+	/** Server only. Cancels the post-fight display timer. */
+	void ClearEndStateTimer();
+
 	/** Current server world time in seconds (0 if there is no game state yet). */
 	double GetServerNow() const;
+
+	/** Resolves FishData, falling back to the UFishData CDO. */
+	const UFishData* ResolveFishData() const;
 
 	/** Charge power in [0,1] based on server time. Needs valid RodData. */
 	float ComputeChargeAlpha() const;
@@ -105,6 +169,9 @@ protected:
 
 	/** Auto-test: reel during the bite window to set the hook. */
 	void AutoTest_Hook();
+
+	/** Auto-test bot decisions while Fighting (modes 3/4/5). */
+	void AutoTest_UpdateFightBot(float DeltaTime);
 #endif
 
 	UPROPERTY(ReplicatedUsing=OnRep_State, VisibleAnywhere, BlueprintReadOnly, Category="Fishing")
@@ -116,6 +183,16 @@ protected:
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fishing")
 	TObjectPtr<ALure> ActiveLure;
 
+	/** Local fight HUD (created only for locally controlled pawns when rendering). */
+	UPROPERTY()
+	TObjectPtr<UFishingHUDWidget> FightHUD;
+
+	/** Server only. Active fight simulation. */
+	FFishingFightSim FightSim;
+
+	/** Server only. World time when the current fight started. */
+	double FightStartServerTime = 0.0;
+
 	/** Server only. Fires when the lure has been in the air for too long. */
 	FTimerHandle FlightTimerHandle;
 
@@ -125,6 +202,9 @@ protected:
 	/** Server only. Fires when the player fails to set the hook in time. */
 	FTimerHandle BiteWindowTimerHandle;
 
+	/** Server only. Returns to Idle after showing a fight result. */
+	FTimerHandle EndStateTimerHandle;
+
 	/** Server only. World time when the current bite started (for reaction-time logging). */
 	double BiteStartServerTime = 0.0;
 
@@ -132,6 +212,7 @@ protected:
 	bool bAutoTestFinished = false;
 	bool bAutoTestCastQueued = false;
 	bool bAutoTestHookQueued = false;
+	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;
 	FTimerHandle AutoTestHookTimerHandle;
 #endif

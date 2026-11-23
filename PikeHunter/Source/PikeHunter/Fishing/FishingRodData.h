@@ -63,4 +63,61 @@ public:
 	/** How long the player has to reel and set the hook after a bite starts (seconds). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite", meta=(ClampMin="0.2"))
 	float BiteWindowSeconds = 1.5f;
+
+	// Fight. Intentionally MaxDragKg > LineBreakKg so overtight drag can snap the line.
+	/** Line breaks when tension stays above the break threshold for BreakTimeSeconds. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.1"))
+	float LineBreakKg = 10.f;
+
+	/** Maximum drag force at DragSetting=1 (kg). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.1"))
+	float MaxDragKg = 12.f;
+
+	/** Extra load applied while the reel button is held (kg). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0"))
+	float ReelPowerKg = 6.f;
+
+	/** How fast line is recovered while reeling under a controllable load (cm/s). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0"))
+	float ReelSpeedCmPerSec = 180.f;
+
+	/** Max line payout speed when load exceeds drag (cm/s). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0"))
+	float SlipSpeedMaxCmPerSec = 700.f;
+
+	/** Hard cap on line length; reaching it loses the fish (cm). Tuned so a passive fight can pay out before the fish exhausts. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="100.0"))
+	float MaxLineLengthCm = 3600.f;
+
+	/** Distance at which an exhausted fish can be landed (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="1.0"))
+	float LandDistanceCm = 350.f;
+
+	/** Drag setting change per DragUp / DragDown press (0..1). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.01", ClampMax="1.0"))
+	float DragStep = 0.1f;
+
+	/** Drag setting when a fight starts (0..1). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float InitialDrag = 0.4f;
+
+	/** Tension (Load / LineBreakKg) above which the break timer runs. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0"))
+	float BreakTensionThreshold = 0.9f;
+
+	/** Seconds of sustained high tension before the line snaps. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.05"))
+	float BreakTimeSeconds = 0.6f;
+
+	/** Tension below which the line is considered slack. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0"))
+	float SlackTensionThreshold = 0.05f;
+
+	/** Seconds of slack during a run/headshake before the fish throws the hook. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.05"))
+	float SlackTimeSeconds = 2.5f;
+
+	/** How long Landed / LineBroken / FishLost stay on screen before returning to Idle. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.1"))
+	float EndStateDisplaySeconds = 2.5f;
 };

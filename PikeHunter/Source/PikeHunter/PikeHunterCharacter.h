@@ -42,9 +42,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category ="Input")
 	TObjectPtr<UInputAction> CastAction;
 
-	/** Reel In Input Action */
+	/** Reel In Input Action (hold while fighting) */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	TObjectPtr<UInputAction> ReelAction;
+
+	/** Raise drag one step (assigned in editor later). */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> DragUpAction;
+
+	/** Lower drag one step (assigned in editor later). */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> DragDownAction;
 
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category ="Input")

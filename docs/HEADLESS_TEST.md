@@ -8,9 +8,13 @@ Unreal Editor kapalıyken çalıştır. Harita: `Lvl_Lake01` (oyuncu güney kıy
 & "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 2"
 ```
 
+Modlar:
 - `pike.fishing.autotest 1` = otomatik atış, ısırınca tepki yok → balık kaçar, `DONE`
-- `pike.fishing.autotest 2` = otomatik atış + ısırınca otomatik iğne takma → `Hooked`, `DONE`
-- Süre: en fazla ~90 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 2` = otomatik atış + iğne takma → `Fight started`, `DONE` (mücadeleye girince biter)
+- `pike.fishing.autotest 3` = iyi oyuncu botu (makara + drag ~0.7) → beklenen `Fight result: Landed`, sonra `DONE`
+- `pike.fishing.autotest 4` = pasif (makara yok, drag 0.4) → beklenen `Fight result: FishLost`, sonra `DONE`
+- `pike.fishing.autotest 5` = sert (makara sürekli, drag 1.0) → beklenen `Fight result: LineBroken`, sonra `DONE`
+- Süre: mod 1–2 için ~90 sn, mücadele modları (3–5) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String LogPikeFishing`
 
 ## Beklenen günlük satırları (`autotest 2`)
@@ -25,6 +29,7 @@ Bite: fish is biting, window 1.5 s
 AutoTest: bite seen, hooking in 0.3 s
 AutoTest: setting hook
 Hook set: reaction time 0.30 s
+Fight started: distance NNNN cm
 AutoTest: DONE
 ```
 
@@ -38,6 +43,34 @@ Lure ... entered water ...
 Bite scheduled in X.X s
 Bite: fish is biting, window 1.5 s
 Fish escaped: no reaction within 1.5 s
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 3`)
+
+```
+... Hook set ...
+Fight started: distance NNNN cm
+AutoTest: tension ... stamina ...   (seyrek, ~1 sn)
+Fight result: Landed (stamina X.XX, time NN.N s)
+AutoTest: DONE
+```
+
+Mücadele süresi tercihen **20–60 sn** aralığında olmalı.
+
+## Beklenen günlük satırları (`autotest 4`)
+
+```
+... Fight started ...
+Fight result: FishLost (slack|line out)
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 5`)
+
+```
+... Fight started ...
+Fight result: LineBroken (...)
 AutoTest: DONE
 ```
 
