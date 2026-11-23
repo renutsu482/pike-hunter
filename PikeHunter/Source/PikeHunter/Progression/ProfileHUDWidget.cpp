@@ -1,0 +1,181 @@
+// Pike Hunter - C++-only always-on profile bar.
+
+#include "Progression/ProfileHUDWidget.h"
+#include "Progression/PlayerProfileComponent.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Notifications/SProgressBar.h"
+#include "Widgets/Text/STextBlock.h"
+
+void UProfileHUDWidget::SetProfileComponent(UPlayerProfileComponent* InComponent)
+{
+	if (bBoundLevelUp && ProfileComponent.IsValid())
+	{
+		ProfileComponent->OnLevelUp.RemoveDynamic(this, &UProfileHUDWidget::HandleLevelUp);
+		bBoundLevelUp = false;
+	}
+
+	ProfileComponent = InComponent;
+
+	if (ProfileComponent.IsValid())
+	{
+		ProfileComponent->OnLevelUp.AddDynamic(this, &UProfileHUDWidget::HandleLevelUp);
+		bBoundLevelUp = true;
+	}
+}
+
+void UProfileHUDWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	SetVisibility(ESlateVisibility::HitTestInvisible);
+
+	if (!bBoundLevelUp && ProfileComponent.IsValid())
+	{
+		ProfileComponent->OnLevelUp.AddDynamic(this, &UProfileHUDWidget::HandleLevelUp);
+		bBoundLevelUp = true;
+	}
+}
+
+void UProfileHUDWidget::NativeDestruct()
+{
+	if (bBoundLevelUp && ProfileComponent.IsValid())
+	{
+		ProfileComponent->OnLevelUp.RemoveDynamic(this, &UProfileHUDWidget::HandleLevelUp);
+		bBoundLevelUp = false;
+	}
+
+	Super::NativeDestruct();
+}
+
+void UProfileHUDWidget::HandleLevelUp(int32 NewLevel)
+{
+	LevelUpSecondsRemaining = 3.f;
+	if (LevelUpText.IsValid())
+	{
+		LevelUpText->SetText(FText::FromString(FString::Printf(TEXT("LEVEL UP! %d"), NewLevel)));
+		LevelUpText->SetVisibility(EVisibility::Visible);
+	}
+}
+
+TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
+{
+	LevelText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("Level 1")))
+		.ColorAndOpacity(FSlateColor(FLinearColor::White));
+	LevelText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 16));
+
+	XpBar = SNew(SProgressBar)
+		.Percent(0.f)
+		.FillColorAndOpacity(FSlateColor(FLinearColor(0.35f, 0.75f, 1.f)));
+
+	XpText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("XP 0/100")))
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.85f, 0.85f)));
+
+	CoinsText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("Coins: 0")))
+		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.9f, 0.35f)));
+
+	LevelUpText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("LEVEL UP!")))
+		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.85f, 0.2f)))
+		.Visibility(EVisibility::Collapsed);
+	LevelUpText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 18));
+
+	return SNew(SOverlay)
+		+ SOverlay::Slot()
+		.VAlign(VAlign_Top)
+		.HAlign(HAlign_Left)
+		.Padding(FMargin(24.f, 24.f, 0.f, 0.f))
+		[
+			SAssignNew(PanelBox, SBox)
+			.WidthOverride(220.f)
+			.Visibility(EVisibility::HitTestInvisible)
+			[
+				SNew(SBorder)
+				.Padding(FMargin(12.f))
+				.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.55f))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
+					[
+						LevelText.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+					[
+						SNew(SBox)
+						.HeightOverride(10.f)
+						[
+							XpBar.ToSharedRef()
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
+					[
+						XpText.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+					[
+						CoinsText.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f)
+					[
+						LevelUpText.ToSharedRef()
+					]
+				]
+			]
+		];
+}
+
+void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	if (LevelUpSecondsRemaining > 0.f)
+	{
+		LevelUpSecondsRemaining -= InDeltaTime;
+		if (LevelUpSecondsRemaining <= 0.f && LevelUpText.IsValid())
+		{
+			LevelUpText->SetVisibility(EVisibility::Collapsed);
+		}
+	}
+
+	UPlayerProfileComponent* Profile = ProfileComponent.Get();
+	if (!Profile || !PanelBox.IsValid())
+	{
+		return;
+	}
+
+	if (LevelText.IsValid())
+	{
+		LevelText->SetText(FText::FromString(FString::Printf(TEXT("Level %d"), Profile->Level)));
+	}
+
+	const int32 Into = Profile->GetXpIntoCurrentLevel();
+	const int32 Need = Profile->GetXpToNextLevel();
+	const float Percent = (Need > 0) ? FMath::Clamp(static_cast<float>(Into) / static_cast<float>(Need), 0.f, 1.f) : 1.f;
+
+	if (XpBar.IsValid())
+	{
+		XpBar->SetPercent(Percent);
+	}
+
+	if (XpText.IsValid())
+	{
+		if (Need > 0)
+		{
+			XpText->SetText(FText::FromString(FString::Printf(TEXT("XP %d/%d"), Into, Need)));
+		}
+		else
+		{
+			XpText->SetText(FText::FromString(FString::Printf(TEXT("XP %d (MAX)"), Into)));
+		}
+	}
+
+	if (CoinsText.IsValid())
+	{
+		CoinsText->SetText(FText::FromString(FString::Printf(TEXT("Coins: %d"), Profile->Money)));
+	}
+}

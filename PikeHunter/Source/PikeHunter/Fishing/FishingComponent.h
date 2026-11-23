@@ -14,6 +14,7 @@ class UCatchScreenWidget;
 class UFishData;
 class UFishingHUDWidget;
 class UFishingRodData;
+class UPlayerProfileComponent;
 
 /**
  * Handles the fishing loop. Input calls the local API, which sends parameterless RPCs.
@@ -60,9 +61,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Fishing")
 	void DragDown();
 
-	/** Local API: keep the landed fish (CatchScreen only). */
+	/** Local API: sell the landed fish (CatchScreen only). */
 	UFUNCTION(BlueprintCallable, Category="Fishing")
-	void KeepFish();
+	void SellFish();
+
+	/** Local API: put the landed fish in the trophy room (CatchScreen only). */
+	UFUNCTION(BlueprintCallable, Category="Fishing")
+	void TrophyFish();
 
 	/** Local API: release the landed fish (CatchScreen only). */
 	UFUNCTION(BlueprintCallable, Category="Fishing")
@@ -103,14 +108,6 @@ public:
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Catch")
 	FCaughtFish LastCatch;
 
-	/** Session keep counter (not saved). */
-	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Catch")
-	int32 KeptCount = 0;
-
-	/** Session best length in cm among kept fish (not saved). */
-	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Catch")
-	float BestLengthCm = 0.f;
-
 protected:
 
 	UFUNCTION(Server, Reliable)
@@ -132,7 +129,10 @@ protected:
 	void Server_DragDown();
 
 	UFUNCTION(Server, Reliable)
-	void Server_KeepFish();
+	void Server_SellFish();
+
+	UFUNCTION(Server, Reliable)
+	void Server_TrophyFish();
 
 	UFUNCTION(Server, Reliable)
 	void Server_ReleaseFish();
@@ -187,6 +187,12 @@ protected:
 	/** Resolves FishData, falling back to the UFishData CDO. */
 	const UFishData* ResolveFishData() const;
 
+	/** Owner's profile component, if any. */
+	UPlayerProfileComponent* ResolveProfile() const;
+
+	/** After a catch decision: clear fight readouts and return to Idle. */
+	void ReturnToIdleAfterDecision();
+
 	/** Charge power in [0,1] based on server time. Needs valid RodData. */
 	float ComputeChargeAlpha() const;
 
@@ -203,11 +209,14 @@ protected:
 	/** Auto-test: reel during the bite window to set the hook. */
 	void AutoTest_Hook();
 
-	/** Auto-test: Keep or Release after CatchScreen (modes 3 / 6). */
+	/** Auto-test: Sell / Trophy / Release after CatchScreen (modes 3 / 7 / 6). */
 	void AutoTest_DecideCatch();
 
-	/** Auto-test bot decisions while Fighting (modes 3/4/5/6). */
+	/** Auto-test bot decisions while Fighting (modes 3/4/5/6/7). */
 	void AutoTest_UpdateFightBot(float DeltaTime);
+
+	/** Auto-test mode 8: price/XP math, level-ups, trophy capacity. */
+	void AutoTest_RunEconomy();
 
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
@@ -259,6 +268,7 @@ protected:
 	bool bAutoTestCastQueued = false;
 	bool bAutoTestHookQueued = false;
 	bool bAutoTestCatchQueued = false;
+	bool bAutoTestEconomyQueued = false;
 	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;
 	FTimerHandle AutoTestHookTimerHandle;

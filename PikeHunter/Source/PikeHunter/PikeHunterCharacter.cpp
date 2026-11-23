@@ -10,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "PikeHunter.h"
 #include "Fishing/FishingComponent.h"
+#include "Progression/PlayerProfileComponent.h"
 
 APikeHunterCharacter::APikeHunterCharacter()
 {
@@ -46,6 +47,9 @@ APikeHunterCharacter::APikeHunterCharacter()
 
 	// Fishing (charge, cast, reel in)
 	FishingComponent = CreateDefaultSubobject<UFishingComponent>(TEXT("FishingComponent"));
+
+	// Progression (money, XP, trophies)
+	PlayerProfile = CreateDefaultSubobject<UPlayerProfileComponent>(TEXT("PlayerProfile"));
 }
 
 void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -83,9 +87,13 @@ void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		{
 			EnhancedInputComponent->BindAction(DragDownAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::DragDown);
 		}
-		if (KeepFishAction)
+		if (SellFishAction)
 		{
-			EnhancedInputComponent->BindAction(KeepFishAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::KeepFish);
+			EnhancedInputComponent->BindAction(SellFishAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::SellFish);
+		}
+		if (TrophyFishAction)
+		{
+			EnhancedInputComponent->BindAction(TrophyFishAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::TrophyFish);
 		}
 		if (ReleaseFishAction)
 		{

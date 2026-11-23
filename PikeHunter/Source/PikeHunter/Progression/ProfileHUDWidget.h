@@ -1,0 +1,51 @@
+// Pike Hunter - C++-only always-on profile bar (no .uasset widget).
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "ProfileHUDWidget.generated.h"
+
+class UPlayerProfileComponent;
+class SBox;
+class SProgressBar;
+class STextBlock;
+
+/**
+ * Top-left profile readout: level, XP bar, coins, brief LEVEL UP banner.
+ * The UUserWidget stays HitTestInvisible so NativeTick keeps running; only PanelBox collapses.
+ */
+UCLASS()
+class UProfileHUDWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+
+	void SetProfileComponent(UPlayerProfileComponent* InComponent);
+
+protected:
+
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+
+private:
+
+	UFUNCTION()
+	void HandleLevelUp(int32 NewLevel);
+
+	UPROPERTY()
+	TWeakObjectPtr<UPlayerProfileComponent> ProfileComponent;
+
+	TSharedPtr<SBox> PanelBox;
+	TSharedPtr<STextBlock> LevelText;
+	TSharedPtr<SProgressBar> XpBar;
+	TSharedPtr<STextBlock> XpText;
+	TSharedPtr<STextBlock> CoinsText;
+	TSharedPtr<STextBlock> LevelUpText;
+
+	float LevelUpSecondsRemaining = 0.f;
+	bool bBoundLevelUp = false;
+};

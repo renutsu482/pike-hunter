@@ -34,7 +34,7 @@ enum class EFishingState : uint8
 	LineBroken,
 	/** Fish threw the hook (slack) or ran out the line. */
 	FishLost,
-	/** Fish landed; player chooses Keep or Release. */
+	/** Fish landed; player chooses Sell, Trophy, or Release. */
 	CatchScreen
 };
 

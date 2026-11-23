@@ -6,6 +6,8 @@
 #include "Fishing/FishingHUDWidget.h"
 #include "Fishing/FishingRodData.h"
 #include "Fishing/Lure.h"
+#include "Progression/PlayerProfileComponent.h"
+#include "Progression/ProgressionData.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
@@ -19,7 +21,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Keep, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test"),
 	ECVF_Default);
 #endif
 
@@ -43,8 +45,6 @@ void UFishingComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(UFishingComponent, FightPhase);
 	DOREPLIFETIME(UFishingComponent, bReelHeld);
 	DOREPLIFETIME(UFishingComponent, LastCatch);
-	DOREPLIFETIME(UFishingComponent, KeptCount);
-	DOREPLIFETIME(UFishingComponent, BestLengthCm);
 }
 
 void UFishingComponent::BeginPlay()
@@ -146,9 +146,14 @@ void UFishingComponent::DragDown()
 	Server_DragDown();
 }
 
-void UFishingComponent::KeepFish()
+void UFishingComponent::SellFish()
 {
-	Server_KeepFish();
+	Server_SellFish();
+}
+
+void UFishingComponent::TrophyFish()
+{
+	Server_TrophyFish();
 }
 
 void UFishingComponent::ReleaseFish()
@@ -267,6 +272,14 @@ void UFishingComponent::Server_ReelHold_Implementation()
 		return;
 	}
 
+	// Catch decisions and end banners must not be skipped by pressing Reel.
+	if (State == EFishingState::CatchScreen
+		|| State == EFishingState::LineBroken
+		|| State == EFishingState::FishLost)
+	{
+		return;
+	}
+
 	ClearFlightTimer();
 	ClearBiteTimers();
 	DestroyActiveLure();
@@ -298,28 +311,95 @@ void UFishingComponent::Server_DragDown_Implementation()
 	DragSetting = FMath::Clamp(DragSetting - RodData->DragStep, 0.f, 1.f);
 }
 
-void UFishingComponent::Server_KeepFish_Implementation()
+void UFishingComponent::ReturnToIdleAfterDecision()
+{
+	FightTension = 0.f;
+	FightStamina = 1.f;
+	FightDistanceAlpha = 0.f;
+	bReelHeld = false;
+	State = EFishingState::Idle;
+}
+
+void UFishingComponent::Server_SellFish_Implementation()
 {
 	if (State != EFishingState::CatchScreen)
 	{
 		return;
 	}
 
-	KeptCount += 1;
-	BestLengthCm = FMath::Max(BestLengthCm, LastCatch.LengthCm);
-	UE_LOG(LogPikeFishing, Log, TEXT("Decision: Kept (total %d, best %.0f cm)"), KeptCount, BestLengthCm);
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UFishData* Fish = ResolveFishData();
+	if (!Profile || !Fish)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("SellFish: profile or fish data missing."));
+		return;
+	}
 
-	FightTension = 0.f;
-	FightStamina = 1.f;
-	FightDistanceAlpha = 0.f;
-	bReelHeld = false;
-	State = EFishingState::Idle;
+	const int32 Coins = UPlayerProfileComponent::ComputeSalePrice(LastCatch, *Fish);
+	const UProgressionData* Prog = Profile->ResolveProgressionData();
+	const int32 BaseXp = UPlayerProfileComponent::ComputeXp(LastCatch, *Fish);
+	const int32 AwardedXp = Prog
+		? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->SellXpFactor)
+		: BaseXp;
+
+	Profile->ApplySale(LastCatch, *Fish);
+	UE_LOG(LogPikeFishing, Log, TEXT("Decision: Sold (+%d coins, +%d xp)"), Coins, AwardedXp);
+
+	ReturnToIdleAfterDecision();
 
 #if !UE_BUILD_SHIPPING
 	if (!bAutoTestFinished)
 	{
 		const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
-		if (AutoTestMode == 3 || AutoTestMode == 6)
+		if (AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7)
+		{
+			bAutoTestFinished = true;
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		}
+	}
+#endif
+}
+
+void UFishingComponent::Server_TrophyFish_Implementation()
+{
+	if (State != EFishingState::CatchScreen)
+	{
+		return;
+	}
+
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UFishData* Fish = ResolveFishData();
+	if (!Profile || !Fish)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("TrophyFish: profile or fish data missing."));
+		return;
+	}
+
+	const UProgressionData* Prog = Profile->ResolveProgressionData();
+	const int32 BaseXp = UPlayerProfileComponent::ComputeXp(LastCatch, *Fish);
+	const int32 AwardedXp = Prog
+		? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->TrophyXpFactor)
+		: BaseXp;
+
+	if (!Profile->ApplyTrophy(LastCatch, *Fish))
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("Decision: Trophy room full (smaller than all trophies)"));
+		return;
+	}
+
+	const int32 Capacity = Prog ? Prog->TrophyCapacity : 0;
+	UE_LOG(LogPikeFishing, Log, TEXT("Decision: Trophy (+%d xp, %d/%d)"),
+		AwardedXp,
+		Profile->Trophies.Num(),
+		Capacity);
+
+	ReturnToIdleAfterDecision();
+
+#if !UE_BUILD_SHIPPING
+	if (!bAutoTestFinished)
+	{
+		const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
+		if (AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7)
 		{
 			bAutoTestFinished = true;
 			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
@@ -335,19 +415,30 @@ void UFishingComponent::Server_ReleaseFish_Implementation()
 		return;
 	}
 
-	UE_LOG(LogPikeFishing, Log, TEXT("Decision: Released"));
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UFishData* Fish = ResolveFishData();
+	if (!Profile || !Fish)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("ReleaseFish: profile or fish data missing."));
+		return;
+	}
 
-	FightTension = 0.f;
-	FightStamina = 1.f;
-	FightDistanceAlpha = 0.f;
-	bReelHeld = false;
-	State = EFishingState::Idle;
+	const UProgressionData* Prog = Profile->ResolveProgressionData();
+	const int32 BaseXp = UPlayerProfileComponent::ComputeXp(LastCatch, *Fish);
+	const int32 AwardedXp = Prog
+		? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->ReleaseXpFactor)
+		: BaseXp;
+
+	Profile->ApplyRelease(LastCatch, *Fish);
+	UE_LOG(LogPikeFishing, Log, TEXT("Decision: Released (+%d xp)"), AwardedXp);
+
+	ReturnToIdleAfterDecision();
 
 #if !UE_BUILD_SHIPPING
 	if (!bAutoTestFinished)
 	{
 		const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
-		if (AutoTestMode == 3 || AutoTestMode == 6)
+		if (AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7)
 		{
 			bAutoTestFinished = true;
 			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
@@ -687,6 +778,12 @@ const UFishData* UFishingComponent::ResolveFishData() const
 	return FishData ? FishData.Get() : GetDefault<UFishData>();
 }
 
+UPlayerProfileComponent* UFishingComponent::ResolveProfile() const
+{
+	AActor* OwnerActor = GetOwner();
+	return OwnerActor ? OwnerActor->FindComponentByClass<UPlayerProfileComponent>() : nullptr;
+}
+
 float UFishingComponent::ComputeChargeAlpha() const
 {
 	if (!RodData || RodData->ChargeTimeSeconds <= KINDA_SMALL_NUMBER)
@@ -736,14 +833,166 @@ void UFishingComponent::AutoTest_DecideCatch()
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
 	if (Mode == 3)
 	{
-		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: keeping fish"));
-		Server_KeepFish_Implementation();
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: selling fish"));
+		Server_SellFish_Implementation();
 	}
 	else if (Mode == 6)
 	{
 		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: releasing fish"));
 		Server_ReleaseFish_Implementation();
 	}
+	else if (Mode == 7)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: trophying fish"));
+		Server_TrophyFish_Implementation();
+	}
+}
+
+void UFishingComponent::AutoTest_RunEconomy()
+{
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UFishData* Fish = ResolveFishData();
+	const UProgressionData* Prog = Profile ? Profile->ResolveProgressionData() : GetDefault<UProgressionData>();
+	if (!Profile || !Fish || !Prog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ECONOMY FAIL missing profile/fish/progression"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	// Expected values from UFishData / UProgressionData CDO defaults.
+	struct FEconomyCase
+	{
+		EFishRarity Rarity;
+		float LengthCm;
+		float WeightKg;
+		int32 ExpectedPrice;
+		int32 ExpectedXp;
+	};
+
+	const FEconomyCase Cases[] = {
+		{EFishRarity::Common, 50.f, 0.73f, 6, 35},
+		{EFishRarity::Rare, 90.f, 4.2f, 94, 92},
+		{EFishRarity::Legendary, 115.f, 8.8f, 422, 183},
+	};
+
+	bool bOk = true;
+	TArray<FCaughtFish> FakeFish;
+	FakeFish.Reserve(UE_ARRAY_COUNT(Cases));
+
+	for (const FEconomyCase& Case : Cases)
+	{
+		FCaughtFish Catch;
+		Catch.SpeciesName = Fish->SpeciesName;
+		Catch.LengthCm = Case.LengthCm;
+		Catch.WeightKg = Case.WeightKg;
+		Catch.Rarity = Case.Rarity;
+		FakeFish.Add(Catch);
+
+		const int32 Price = UPlayerProfileComponent::ComputeSalePrice(Catch, *Fish);
+		const int32 XpAward = UPlayerProfileComponent::ComputeXp(Catch, *Fish);
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: economy %s %.0f cm %.2f kg -> price=%d xp=%d"),
+			*RarityToString(Case.Rarity),
+			Case.LengthCm,
+			Case.WeightKg,
+			Price,
+			XpAward);
+
+		if (Price != Case.ExpectedPrice || XpAward != Case.ExpectedXp)
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: ECONOMY FAIL price/xp mismatch for %s (got %d/%d, expected %d/%d)"),
+				*RarityToString(Case.Rarity),
+				Price,
+				XpAward,
+				Case.ExpectedPrice,
+				Case.ExpectedXp);
+			bOk = false;
+		}
+	}
+
+	const int32 MoneyBefore = Profile->Money;
+	const int32 ExpectedStartMoney = Prog->StartingMoney;
+	if (MoneyBefore != ExpectedStartMoney)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ECONOMY FAIL starting money %d (expected %d)"),
+			MoneyBefore, ExpectedStartMoney);
+		bOk = false;
+	}
+
+	for (const FCaughtFish& Catch : FakeFish)
+	{
+		Profile->ApplySale(Catch, *Fish);
+	}
+
+	const int32 ExpectedMoney = ExpectedStartMoney + 6 + 94 + 422;
+	const int32 ExpectedXp = 35 + 92 + 183;
+	const int32 ExpectedLevel = 2;
+	if (Profile->Money != ExpectedMoney || Profile->Xp != ExpectedXp || Profile->Level != ExpectedLevel)
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: ECONOMY FAIL after sales money=%d xp=%d level=%d (expected %d/%d/%d)"),
+			Profile->Money,
+			Profile->Xp,
+			Profile->Level,
+			ExpectedMoney,
+			ExpectedXp,
+			ExpectedLevel);
+		bOk = false;
+	}
+
+	// Fill trophy room to capacity, then reject a smaller fish.
+	Profile->Trophies.Reset();
+	for (int32 i = 0; i < Prog->TrophyCapacity; ++i)
+	{
+		FCaughtFish Trophy;
+		Trophy.SpeciesName = Fish->SpeciesName;
+		Trophy.LengthCm = 40.f + static_cast<float>(i);
+		Trophy.WeightKg = 0.5f;
+		Trophy.Rarity = EFishRarity::Common;
+		if (!Profile->ApplyTrophy(Trophy, *Fish))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ECONOMY FAIL trophy fill rejected at %d/%d"),
+				i, Prog->TrophyCapacity);
+			bOk = false;
+			break;
+		}
+	}
+
+	if (Profile->Trophies.Num() != Prog->TrophyCapacity)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ECONOMY FAIL trophy count %d (expected %d)"),
+			Profile->Trophies.Num(), Prog->TrophyCapacity);
+		bOk = false;
+	}
+
+	FCaughtFish TooSmall;
+	TooSmall.SpeciesName = Fish->SpeciesName;
+	TooSmall.LengthCm = 10.f;
+	TooSmall.WeightKg = 0.1f;
+	TooSmall.Rarity = EFishRarity::Common;
+	if (Profile->ApplyTrophy(TooSmall, *Fish))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ECONOMY FAIL expected trophy reject for small fish"));
+		bOk = false;
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("Decision: Trophy room full (smaller than all trophies)"));
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: ECONOMY OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ECONOMY FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
@@ -754,7 +1003,7 @@ void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 		return;
 	}
 
-	const bool bGoodBot = (Mode == 3 || Mode == 6);
+	const bool bGoodBot = (Mode == 3 || Mode == 6 || Mode == 7);
 	if (!bGoodBot && Mode != 4 && Mode != 5)
 	{
 		return;
@@ -873,44 +1122,58 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 			UWorld* World = GetWorld();
 			const double WorldTime = World ? World->GetTimeSeconds() : 0.0;
 
-			if (State == EFishingState::Idle && WorldTime >= 2.0 && !bAutoTestCastQueued)
+			if (AutoTestMode == 8)
 			{
-				bAutoTestCastQueued = true;
-				UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: starting charge"));
-				Server_StartCharge_Implementation();
-
-				const float ReleaseDelay = (RodData ? RodData->ChargeTimeSeconds : 1.5f) + 0.1f;
-				if (World)
+				if (WorldTime >= 1.0 && !bAutoTestEconomyQueued)
 				{
-					World->GetTimerManager().SetTimer(AutoTestReleaseTimerHandle, this, &UFishingComponent::AutoTest_ReleaseCast, ReleaseDelay, false);
+					bAutoTestEconomyQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running economy checks"));
+					AutoTest_RunEconomy();
 				}
 			}
-
-			const bool bAutoHook = (AutoTestMode == 2 || AutoTestMode >= 3);
-			if (bAutoHook && State == EFishingState::FishBiting && !bAutoTestHookQueued)
+			else
 			{
-				bAutoTestHookQueued = true;
-				UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: bite seen, hooking in 0.3 s"));
-				if (World)
+				if (State == EFishingState::Idle && WorldTime >= 2.0 && !bAutoTestCastQueued)
 				{
-					World->GetTimerManager().SetTimer(AutoTestHookTimerHandle, this, &UFishingComponent::AutoTest_Hook, 0.3f, false);
-				}
-			}
+					bAutoTestCastQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: starting charge"));
+					Server_StartCharge_Implementation();
 
-			if ((AutoTestMode == 3 || AutoTestMode == 6) && State == EFishingState::CatchScreen && !bAutoTestCatchQueued)
-			{
-				bAutoTestCatchQueued = true;
-				UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: catch screen, deciding in 0.5 s"));
-				if (World)
+					const float ReleaseDelay = (RodData ? RodData->ChargeTimeSeconds : 1.5f) + 0.1f;
+					if (World)
+					{
+						World->GetTimerManager().SetTimer(AutoTestReleaseTimerHandle, this, &UFishingComponent::AutoTest_ReleaseCast, ReleaseDelay, false);
+					}
+				}
+
+				const bool bAutoHook = (AutoTestMode == 2 || AutoTestMode >= 3);
+				if (bAutoHook && State == EFishingState::FishBiting && !bAutoTestHookQueued)
 				{
-					World->GetTimerManager().SetTimer(AutoTestCatchTimerHandle, this, &UFishingComponent::AutoTest_DecideCatch, 0.5f, false);
+					bAutoTestHookQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: bite seen, hooking in 0.3 s"));
+					if (World)
+					{
+						World->GetTimerManager().SetTimer(AutoTestHookTimerHandle, this, &UFishingComponent::AutoTest_Hook, 0.3f, false);
+					}
 				}
-			}
 
-			if (AutoTestMode == 2 && State == EFishingState::Fighting)
-			{
-				bAutoTestFinished = true;
-				UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+				if ((AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7)
+					&& State == EFishingState::CatchScreen
+					&& !bAutoTestCatchQueued)
+				{
+					bAutoTestCatchQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: catch screen, deciding in 0.5 s"));
+					if (World)
+					{
+						World->GetTimerManager().SetTimer(AutoTestCatchTimerHandle, this, &UFishingComponent::AutoTest_DecideCatch, 0.5f, false);
+					}
+				}
+
+				if (AutoTestMode == 2 && State == EFishingState::Fighting)
+				{
+					bAutoTestFinished = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+				}
 			}
 		}
 	}

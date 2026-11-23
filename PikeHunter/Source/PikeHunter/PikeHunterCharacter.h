@@ -12,6 +12,7 @@ class USkeletalMeshComponent;
 class UCameraComponent;
 class UInputAction;
 class UFishingComponent;
+class UPlayerProfileComponent;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -36,6 +37,10 @@ class APikeHunterCharacter : public ACharacter
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Fishing", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UFishingComponent> FishingComponent;
 
+	/** Money, XP, level and trophies (server authoritative) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Progression", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UPlayerProfileComponent> PlayerProfile;
+
 protected:
 
 	/** Cast Input Action (hold to charge, release to cast) */
@@ -54,9 +59,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	TObjectPtr<UInputAction> DragDownAction;
 
-	/** Keep the landed fish on the catch screen (assigned in editor later). */
+	/** Sell the landed fish on the catch screen (assigned in editor later). */
 	UPROPERTY(EditAnywhere, Category="Input")
-	TObjectPtr<UInputAction> KeepFishAction;
+	TObjectPtr<UInputAction> SellFishAction;
+
+	/** Put the landed fish in the trophy room (assigned in editor later). */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> TrophyFishAction;
 
 	/** Release the landed fish on the catch screen (assigned in editor later). */
 	UPROPERTY(EditAnywhere, Category="Input")

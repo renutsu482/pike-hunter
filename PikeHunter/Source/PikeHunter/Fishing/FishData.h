@@ -119,4 +119,30 @@ public:
 	/** Fight pull scale at SizeAlpha 1. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch", meta=(ClampMin="0.0"))
 	float PullScaleAtMaxSize = 1.3f;
+
+	/** Coin price per kilogram before rarity multiplier. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Economy", meta=(ClampMin="0.0"))
+	float PricePerKg = 8.f;
+
+	/**
+	 * Sale price multiplier by EFishRarity order:
+	 * Common, Uncommon, Rare, Legendary.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Economy")
+	TArray<float> RarityPriceMultiplier = {1.0f, 1.6f, 2.8f, 6.0f};
+
+	/** Base XP awarded for landing this species. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Economy", meta=(ClampMin="0.0"))
+	float BaseXp = 15.f;
+
+	/** Extra XP per centimeter of length. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Economy", meta=(ClampMin="0.0"))
+	float XpPerCm = 0.4f;
+
+	/**
+	 * XP multiplier by EFishRarity order:
+	 * Common, Uncommon, Rare, Legendary.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Economy")
+	TArray<float> RarityXpMultiplier = {1.0f, 1.3f, 1.8f, 3.0f};
 };
