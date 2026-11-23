@@ -213,7 +213,47 @@ def build_terrain_material():
     bed = color(terrain_colors()["bed"], -900, 150)
 
     t_forest = ramp(zmask, 250.0, 700.0, -1000, 350)
-    base = lerp(grass, forest, t_forest, -500, -100)
+    ground_tex = load_ground_textures()
+    if ground_tex:
+        # Real forest floor (Megascans 2K), projected from above in world space, two scales mixed to hide the tiling.
+        wpxy = node(unreal.MaterialExpressionComponentMask, -1200, 900)
+        for ch, v in (("r", True), ("g", True), ("b", False), ("a", False)):
+            wpxy.set_editor_property(ch, v)
+        link(wp, wpxy, "")
+
+        def uv(scale_cm, y):
+            d = node(unreal.MaterialExpressionDivide, -1000, y)
+            link(wpxy, d, "A")
+            link(const(scale_cm, -1150, y + 60), d, "B")
+            return d
+
+        def sample(tex, coords, sampler_type, x, y):
+            s = node(unreal.MaterialExpressionTextureSample, x, y)
+            s.set_editor_property("texture", tex)
+            s.set_editor_property("sampler_type", sampler_type)
+            for pin in ("Coordinates", "UVs"):
+                if lib.connect_material_expressions(coords, "", s, pin):
+                    return s
+            log("LINK FAILED: coordinates -> texture sample")
+            return s
+
+        uv_a, uv_b = uv(GROUND_TILE_CM, 900), uv(GROUND_TILE_CM * 5.9, 1050)
+        col_a = sample(ground_tex["BaseColor"], uv_a, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -800, 900)
+        col_b = sample(ground_tex["BaseColor"], uv_b, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -800, 1050)
+        mixed = lerp(col_a, col_b, const(0.5, -650, 1100), -500, 950)
+        # forest floor is darker on the hills
+        dark = lerp(const(1.0, -650, 1250), const(0.55, -650, 1300), t_forest, -500, 1250)
+        mul = node(unreal.MaterialExpressionMultiply, -300, 1000)
+        link(mixed, mul, "A")
+        link(dark, mul, "B")
+        base = mul
+        nrm = sample(ground_tex["Normal"], uv_a, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, -800, 1400)
+        lib.connect_material_property(nrm, "RGB", unreal.MaterialProperty.MP_NORMAL)
+        rgh = sample(ground_tex["Roughness"], uv_a, unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, -800, 1550)
+        ground_rough = rgh
+    else:
+        base = lerp(grass, forest, t_forest, -500, -100)
+        ground_rough = None
     # sand strip: 1 below the water line, fading out 70 cm above it
     t_up = ramp(zmask, WATER_Z, WATER_Z + 70.0, -1000, 500)
     t_sand = node(unreal.MaterialExpressionOneMinus, -650, 500)
@@ -224,11 +264,27 @@ def build_terrain_material():
     final = lerp(with_sand, bed, t_down, -100, -100)
     lib.connect_material_property(final, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
-    rough = const(0.92, -100, 200)
-    lib.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    if ground_rough is not None:
+        lib.connect_material_property(ground_rough, "R", unreal.MaterialProperty.MP_ROUGHNESS)
+    else:
+        lib.connect_material_property(const(0.92, -100, 200), "", unreal.MaterialProperty.MP_ROUGHNESS)
     lib.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(path)
     log("saved %s" % path)
+
+
+GROUND_TILE_CM = 220.0   # one Forest Floor texture covers 2 m x 2 m
+
+
+def load_ground_textures():
+    """Returns {'BaseColor','Normal','Roughness'} textures if the Forest Floor import exists, else None."""
+    out = {}
+    for m in ("BaseColor", "Normal", "Roughness"):
+        t = unreal.EditorAssetLibrary.load_asset("/Game/Lake/Ground/T_Forest_Floor_%s" % m)
+        if t is None:
+            return None
+        out[m] = t
+    return out
 
 
 def terrain_colors():

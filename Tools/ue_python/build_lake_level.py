@@ -113,6 +113,57 @@ def place_forest():
     log("forest: %d trees in %d foliage types" % (count, len(batches)))
 
 
+ROCK_NAMES = ["SM_Granite_Rock", "SM_Nordic_Forest_Cluster_Rock_Small", "SM_Mossy_Rock_Formation"]
+ROCK_SEED = 11
+ROCK_GRID = 650.0
+
+
+def place_rocks():
+    """Rocks: a ring on the shore, some half sunk in the shallows, a few scattered in the forest."""
+    import random
+    rng = random.Random(ROCK_SEED)
+    meshes = [unreal.EditorAssetLibrary.load_asset("/Game/Lake/Rocks/" + n) for n in ROCK_NAMES]
+    if any(m is None for m in meshes):
+        log("rock meshes not found, skipping rocks (run import_fab_assets.py)")
+        return
+    cache, batches = {}, {}
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    count = 0
+    half = terrain.HALF_SIZE - 800.0
+    gx = -half
+    while gx <= half:
+        gy = -half
+        while gy <= half:
+            x = gx + rng.uniform(-0.45, 0.45) * ROCK_GRID
+            y = gy + rng.uniform(-0.45, 0.45) * ROCK_GRID
+            gy += ROCK_GRID
+            if math.hypot(x - PLAYER_XY[0], y - PLAYER_XY[1]) < 900.0:
+                continue
+            r = terrain.lake_r(x, y)
+            if 1.0 <= r <= 1.12:
+                p, smin, smax = 0.50, 1.0, 2.2          # shore ring
+            elif 0.92 <= r < 1.0:
+                p, smin, smax = 0.35, 0.9, 1.8          # half sunk in the shallows
+            elif 1.5 <= r <= 3.4:
+                p, smin, smax = 0.020, 1.2, 3.0         # forest
+            else:
+                continue
+            if rng.random() > p:
+                continue
+            z, _ = terrain.height_and_color(x, y)
+            mesh = rng.choices(meshes, weights=[0.4, 0.35, 0.25])[0]
+            s = rng.uniform(smin, smax)
+            sink = mesh.get_bounds().box_extent.z * s * 0.35      # bury a third so it sits in the ground
+            tilt = rng.uniform(-6.0, 6.0)
+            t = unreal.Transform(unreal.Vector(x, y, z - sink), unreal.Rotator(tilt, rng.uniform(-6.0, 6.0), rng.uniform(0.0, 360.0)), unreal.Vector(s, s, s))
+            batches.setdefault(foliage_type_for(mesh, cache), []).append(t)
+            count += 1
+        gx += ROCK_GRID
+    for ft, transforms in batches.items():
+        unreal.InstancedFoliageActor.add_instances(world, ft, transforms)
+    log("rocks: %d in %d types" % (count, len(batches)))
+
+
 def main():
     lvl_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -190,6 +241,7 @@ def main():
         place_forest()
     else:
         log("Spruce Forest pack not found, skipping the forest")
+    place_rocks()
 
     lvl_sub.save_current_level()
     log("level saved: %s" % LEVEL_PATH)
