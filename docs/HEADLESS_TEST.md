@@ -43,7 +43,7 @@ Sırayla **iki ayrı süreç** çalıştır (editör kapalı):
 # DONE görünce Stop-Process; logda PERSIST OK olmalı
 ```
 
-Beklenen sabitler (formülden; `PricePerKg=5`, `BaseXp=25`, `XpPerCm=0.6`, `XpBase=100`): StartingMoney 50 + Rare sat 59/142 + Legendary sat 264/282 + Common trofe XP 69 → money=373, xp=493, level=3, trophies=1.
+Beklenen sabitler (formülden; `PricePerKg=10`, `BaseXp=25`, `XpPerCm=0.6`, `XpBase=70`): StartingMoney 50 + Rare sat 118/142 + Legendary sat 528/282 + Common trofe XP 69 → money=696, xp=493, level=3, trophies=1.
 
 ## Envanter kalıcılığı (mod 11 → sonra ayrı süreçte mod 12)
 
@@ -152,9 +152,9 @@ AutoTest: DONE
 
 ```
 AutoTest: running economy checks
-AutoTest: economy Common 50 cm 0.73 kg -> price=4 xp=55
-AutoTest: economy Rare 90 cm 4.2 kg -> price=59 xp=142
-AutoTest: economy Legendary 115 cm 8.8 kg -> price=264 xp=282
+AutoTest: economy Common 50 cm 0.73 kg -> price=7 xp=55
+AutoTest: economy Rare 90 cm 4.2 kg -> price=118 xp=142
+AutoTest: economy Legendary 115 cm 8.8 kg -> price=528 xp=282
 Profile: sold ... (üç satış; en az bir LEVEL UP satırı)
 Profile: LEVEL UP -> ...
 Profile: trophy ... (kapasite dolana kadar)
@@ -168,8 +168,8 @@ AutoTest: DONE
 ```
 AutoTest: running save/load checks
 Save: slot 'AutoTest_Profile' ... -> ok   (sat / trofe sonrası)
-AutoTest: saved money=373 xp=493 level=3 trophies=1
-Save: loaded slot 'AutoTest_Profile' money=373 xp=493 level=3 trophies=1
+AutoTest: saved money=696 xp=493 level=3 trophies=1
+Save: loaded slot 'AutoTest_Profile' money=696 xp=493 level=3 trophies=1
 AutoTest: SAVELOAD OK
 AutoTest: DONE
 ```
@@ -177,7 +177,7 @@ AutoTest: DONE
 ## Beklenen günlük satırları (`autotest 10`)
 
 ```
-Save: loaded slot 'AutoTest_Profile' money=373 xp=493 level=3 trophies=1
+Save: loaded slot 'AutoTest_Profile' money=696 xp=493 level=3 trophies=1
 AutoTest: running persist checks
 AutoTest: PERSIST OK
 AutoTest: DONE
@@ -209,16 +209,16 @@ AutoTest: DONE
 
 ```
 AutoTest: running pacing checks
-AutoTest: pacing avg coins=28.6 avg xp=83.3
-AutoTest: pacing catches to afford 150 coins=3.5
-AutoTest: pacing catches to reach level 3=4.4
-AutoTest: pacing catches to reach level 6=29.8
-AutoTest: pacing catches to afford 450 coins=14.0
+AutoTest: pacing median coins=14.0 median xp=62.0 (mean coins=57.2 mean xp=83.3)
+AutoTest: pacing catches to afford 150 coins=7.1
+AutoTest: pacing catches to reach level 3=4.1
+AutoTest: pacing catches to reach level 6=28.0
+AutoTest: pacing catches to afford 450 coins=28.6
 AutoTest: PACING OK
 AutoTest: DONE
 ```
 
-(Son denge: `PricePerKg=5`, `BaseXp=25`, `XpPerCm=0.6`, `XpBase=100`. Ortalamalar tohum 1234 ile sabit.)
+(Son denge: `PricePerKg=10`, `BaseXp=25`, `XpPerCm=0.6`, `XpBase=70`. Tempo hesabı **medyan** coin/XP; tohum 1234 ile sabit.)
 
 ## Beklenen günlük satırları (`autotest 14`)
 

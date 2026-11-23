@@ -27,7 +27,7 @@ public:
 
 	/** XpToNextLevel(L) = Round(XpBase * L^XpExponent). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Progression", meta=(ClampMin="1.0"))
-	float XpBase = 100.f;
+	float XpBase = 70.f;
 
 	/** Exponent for the XP curve (see XpBase). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Progression", meta=(ClampMin="0.1"))

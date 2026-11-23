@@ -1455,6 +1455,11 @@ void UFishingComponent::AutoTest_RunPacing()
 	constexpr int32 Seed = 1234;
 	FRandomStream Rng(Seed);
 
+	TArray<int32> CoinSamples;
+	TArray<int32> XpSamples;
+	CoinSamples.Reserve(SampleCount);
+	XpSamples.Reserve(SampleCount);
+
 	double SumCoins = 0.0;
 	double SumXp = 0.0;
 
@@ -1487,27 +1492,42 @@ void UFishingComponent::AutoTest_RunPacing()
 		const int32 Price = UPlayerProfileComponent::ComputeSalePrice(Catch, *Fish);
 		const int32 BaseXp = UPlayerProfileComponent::ComputeXp(Catch, *Fish);
 		const int32 AwardedXp = FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->SellXpFactor);
+		CoinSamples.Add(Price);
+		XpSamples.Add(AwardedXp);
 		SumCoins += Price;
 		SumXp += AwardedXp;
 	}
 
-	const float AvgCoins = static_cast<float>(SumCoins / SampleCount);
-	const float AvgXp = static_cast<float>(SumXp / SampleCount);
+	CoinSamples.Sort();
+	XpSamples.Sort();
 
-	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: pacing avg coins=%.1f avg xp=%.1f"), AvgCoins, AvgXp);
+	// Even sample count: median = average of the two central values.
+	const float MedianCoins = 0.5f * static_cast<float>(
+		CoinSamples[SampleCount / 2 - 1] + CoinSamples[SampleCount / 2]);
+	const float MedianXp = 0.5f * static_cast<float>(
+		XpSamples[SampleCount / 2 - 1] + XpSamples[SampleCount / 2]);
+	const float MeanCoins = static_cast<float>(SumCoins / SampleCount);
+	const float MeanXp = static_cast<float>(SumXp / SampleCount);
 
-	auto CatchesToAfford = [Prog, AvgCoins](int32 TargetCoins) -> float
+	UE_LOG(LogPikeFishing, Log,
+		TEXT("AutoTest: pacing median coins=%.1f median xp=%.1f (mean coins=%.1f mean xp=%.1f)"),
+		MedianCoins,
+		MedianXp,
+		MeanCoins,
+		MeanXp);
+
+	auto CatchesToAfford = [Prog, MedianCoins](int32 TargetCoins) -> float
 	{
-		if (AvgCoins <= KINDA_SMALL_NUMBER)
+		if (MedianCoins <= KINDA_SMALL_NUMBER)
 		{
 			return 9999.f;
 		}
-		return static_cast<float>(FMath::Max(0, TargetCoins - Prog->StartingMoney)) / AvgCoins;
+		return static_cast<float>(FMath::Max(0, TargetCoins - Prog->StartingMoney)) / MedianCoins;
 	};
 
-	auto CatchesToLevel = [Prog, AvgXp](int32 TargetLevel) -> float
+	auto CatchesToLevel = [Prog, MedianXp](int32 TargetLevel) -> float
 	{
-		if (AvgXp <= KINDA_SMALL_NUMBER)
+		if (MedianXp <= KINDA_SMALL_NUMBER)
 		{
 			return 9999.f;
 		}
@@ -1516,7 +1536,7 @@ void UFishingComponent::AutoTest_RunPacing()
 		{
 			NeedXp += Prog->XpToNextLevel(L);
 		}
-		return static_cast<float>(NeedXp) / AvgXp;
+		return static_cast<float>(NeedXp) / MedianXp;
 	};
 
 	const float To150 = CatchesToAfford(150);
@@ -1538,10 +1558,10 @@ void UFishingComponent::AutoTest_RunPacing()
 	};
 
 	const FPacingTarget Targets[] = {
-		{TEXT("afford 150"), To150, 3.f, 7.f},
-		{TEXT("level 3"), ToLevel3, 4.f, 9.f},
-		{TEXT("level 6"), ToLevel6, 15.f, 30.f},
-		{TEXT("afford 450"), To450, 10.f, 20.f},
+		{TEXT("afford 150"), To150, 6.f, 10.f},
+		{TEXT("level 3"), ToLevel3, 4.f, 8.f},
+		{TEXT("level 6"), ToLevel6, 18.f, 30.f},
+		{TEXT("afford 450"), To450, 20.f, 35.f},
 	};
 
 	bool bOk = true;

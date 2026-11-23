@@ -122,7 +122,7 @@ public:
 
 	/** Coin price per kilogram before rarity multiplier. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Economy", meta=(ClampMin="0.0"))
-	float PricePerKg = 5.f;
+	float PricePerKg = 10.f;
 
 	/**
 	 * Sale price multiplier by EFishRarity order:
