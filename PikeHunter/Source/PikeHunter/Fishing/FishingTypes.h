@@ -21,5 +21,9 @@ enum class EFishingState : uint8
 	/** Lure came to rest (ground or water surface). */
 	LureLanded,
 	/** Lure is floating on a water surface. */
-	LureInWater
+	LureInWater,
+	/** A fish is biting; the player has a short reaction window to set the hook. */
+	FishBiting,
+	/** Hook is set; the fight begins in a later step. */
+	Hooked
 };

@@ -47,6 +47,7 @@ public:
 	ALure* GetActiveLure() const { return ActiveLure; }
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
@@ -74,8 +75,20 @@ protected:
 	/** Server only. Called when the flight time limit runs out. */
 	void HandleFlightTimeExpired();
 
+	/** Server only. Schedules a random bite wait after the lure is in water. */
+	void ScheduleBite();
+
+	/** Server only. Starts the bite reaction window. */
+	void HandleBiteStart();
+
+	/** Server only. Player missed the bite window; fish escapes. */
+	void HandleBiteWindowExpired();
+
 	/** Server only. Cancels the flight time limit timer. */
 	void ClearFlightTimer();
+
+	/** Server only. Cancels bite wait and bite window timers. */
+	void ClearBiteTimers();
 
 	/** Current server world time in seconds (0 if there is no game state yet). */
 	double GetServerNow() const;
@@ -85,6 +98,14 @@ protected:
 
 	/** Server only. Destroys the active lure, if any. */
 	void DestroyActiveLure();
+
+#if !UE_BUILD_SHIPPING
+	/** Auto-test: release the cast after a full charge. */
+	void AutoTest_ReleaseCast();
+
+	/** Auto-test: reel during the bite window to set the hook. */
+	void AutoTest_Hook();
+#endif
 
 	UPROPERTY(ReplicatedUsing=OnRep_State, VisibleAnywhere, BlueprintReadOnly, Category="Fishing")
 	EFishingState State = EFishingState::Idle;
@@ -97,4 +118,21 @@ protected:
 
 	/** Server only. Fires when the lure has been in the air for too long. */
 	FTimerHandle FlightTimerHandle;
+
+	/** Server only. Fires when the random bite wait elapses. */
+	FTimerHandle BiteWaitTimerHandle;
+
+	/** Server only. Fires when the player fails to set the hook in time. */
+	FTimerHandle BiteWindowTimerHandle;
+
+	/** Server only. World time when the current bite started (for reaction-time logging). */
+	double BiteStartServerTime = 0.0;
+
+#if !UE_BUILD_SHIPPING
+	bool bAutoTestFinished = false;
+	bool bAutoTestCastQueued = false;
+	bool bAutoTestHookQueued = false;
+	FTimerHandle AutoTestReleaseTimerHandle;
+	FTimerHandle AutoTestHookTimerHandle;
+#endif
 };

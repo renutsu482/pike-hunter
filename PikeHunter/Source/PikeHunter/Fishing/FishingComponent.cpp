@@ -7,7 +7,16 @@
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
+#include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
+
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<int32> CVarFishingAutoTest(
+	TEXT("pike.fishing.autotest"),
+	0,
+	TEXT("0=off, 1=auto cast then stop after first escape, 2=auto cast and auto hook on bite"),
+	ECVF_Default);
+#endif
 
 UFishingComponent::UFishingComponent()
 {
@@ -22,6 +31,20 @@ void UFishingComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(UFishingComponent, State);
 	DOREPLIFETIME(UFishingComponent, ChargeStartServerTime);
 	DOREPLIFETIME(UFishingComponent, ActiveLure);
+}
+
+void UFishingComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ClearFlightTimer();
+	ClearBiteTimers();
+#if !UE_BUILD_SHIPPING
+	if (const UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(AutoTestReleaseTimerHandle);
+		World->GetTimerManager().ClearTimer(AutoTestHookTimerHandle);
+	}
+#endif
+	Super::EndPlay(EndPlayReason);
 }
 
 // ---------------------------------------------------------------------------
@@ -130,8 +153,36 @@ void UFishingComponent::Server_ReleaseCast_Implementation()
 
 void UFishingComponent::Server_ReelIn_Implementation()
 {
-	// Works for every state that holds a lure (in flight, on the ground, in water).
+	if (State == EFishingState::FishBiting)
+	{
+		if (const UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(BiteWindowTimerHandle);
+		}
+
+		if (ActiveLure)
+		{
+			ActiveLure->SetBiting(false);
+		}
+
+		const double ReactionSeconds = GetServerNow() - BiteStartServerTime;
+		State = EFishingState::Hooked;
+		UE_LOG(LogPikeFishing, Log, TEXT("Hook set: reaction time %.2f s"), ReactionSeconds);
+		return;
+	}
+
+	if (State == EFishingState::Hooked)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("Fish released (fight is not implemented yet)"));
+		ClearFlightTimer();
+		ClearBiteTimers();
+		DestroyActiveLure();
+		State = EFishingState::Idle;
+		return;
+	}
+
 	ClearFlightTimer();
+	ClearBiteTimers();
 	DestroyActiveLure();
 	State = EFishingState::Idle;
 }
@@ -151,7 +202,85 @@ void UFishingComponent::HandleLureEnteredWater()
 	{
 		ClearFlightTimer();
 		State = EFishingState::LureInWater;
+		ScheduleBite();
 	}
+}
+
+void UFishingComponent::ScheduleBite()
+{
+	if (!RodData)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("ScheduleBite: RodData is missing."));
+		return;
+	}
+
+	if (!ActiveLure)
+	{
+		return;
+	}
+
+	float MinWait = RodData->MinBiteWaitSeconds;
+	float MaxWait = RodData->MaxBiteWaitSeconds;
+	if (MaxWait < MinWait)
+	{
+		MaxWait = MinWait;
+	}
+
+	const float WaitSeconds = FMath::FRandRange(MinWait, MaxWait);
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(BiteWaitTimerHandle, this, &UFishingComponent::HandleBiteStart, WaitSeconds, false);
+	}
+
+	UE_LOG(LogPikeFishing, Log, TEXT("Bite scheduled in %.1f s"), WaitSeconds);
+}
+
+void UFishingComponent::HandleBiteStart()
+{
+	if (State != EFishingState::LureInWater || !ActiveLure || !RodData)
+	{
+		return;
+	}
+
+	State = EFishingState::FishBiting;
+	ActiveLure->SetBiting(true);
+	BiteStartServerTime = GetServerNow();
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(BiteWindowTimerHandle, this, &UFishingComponent::HandleBiteWindowExpired, RodData->BiteWindowSeconds, false);
+	}
+
+	UE_LOG(LogPikeFishing, Log, TEXT("Bite: fish is biting, window %.1f s"), RodData->BiteWindowSeconds);
+}
+
+void UFishingComponent::HandleBiteWindowExpired()
+{
+	if (State != EFishingState::FishBiting)
+	{
+		return;
+	}
+
+	if (!ActiveLure)
+	{
+		State = EFishingState::Idle;
+		return;
+	}
+
+	const float WindowSeconds = RodData ? RodData->BiteWindowSeconds : 0.f;
+	ActiveLure->SetBiting(false);
+	State = EFishingState::LureInWater;
+	UE_LOG(LogPikeFishing, Log, TEXT("Fish escaped: no reaction within %.1f s"), WindowSeconds);
+
+#if !UE_BUILD_SHIPPING
+	if (!bAutoTestFinished && CVarFishingAutoTest.GetValueOnGameThread() == 1)
+	{
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	}
+#endif
+
+	ScheduleBite();
 }
 
 void UFishingComponent::HandleFlightTimeExpired()
@@ -162,6 +291,7 @@ void UFishingComponent::HandleFlightTimeExpired()
 	}
 
 	UE_LOG(LogPikeFishing, Warning, TEXT("Lure did not land within %.1f seconds, reeling it in automatically."), RodData ? RodData->MaxLureFlightTimeSeconds : 0.f);
+	ClearBiteTimers();
 	DestroyActiveLure();
 	State = EFishingState::Idle;
 }
@@ -174,8 +304,19 @@ void UFishingComponent::ClearFlightTimer()
 	}
 }
 
+void UFishingComponent::ClearBiteTimers()
+{
+	if (const UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(BiteWaitTimerHandle);
+		World->GetTimerManager().ClearTimer(BiteWindowTimerHandle);
+	}
+}
+
 void UFishingComponent::DestroyActiveLure()
 {
+	ClearBiteTimers();
+
 	if (ActiveLure)
 	{
 		ActiveLure->OnLureLanded.RemoveDynamic(this, &UFishingComponent::HandleLureLanded);
@@ -212,17 +353,89 @@ void UFishingComponent::OnRep_State()
 	UE_LOG(LogPikeFishing, Verbose, TEXT("Fishing state replicated: %s"), *UEnum::GetValueAsString(State));
 }
 
+#if !UE_BUILD_SHIPPING
+void UFishingComponent::AutoTest_ReleaseCast()
+{
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: releasing cast"));
+	Server_ReleaseCast_Implementation();
+}
+
+void UFishingComponent::AutoTest_Hook()
+{
+	if (State != EFishingState::FishBiting)
+	{
+		return;
+	}
+
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: setting hook"));
+	Server_ReelIn_Implementation();
+}
+#endif
+
 void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 #if !UE_BUILD_SHIPPING
-	// Temporary on-screen power readout, to be replaced by real UI.
-	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
-	if (State == EFishingState::Charging && OwnerPawn && OwnerPawn->IsLocallyControlled() && GEngine)
+	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+
+	if (OwnerPawn && OwnerPawn->HasAuthority() && OwnerPawn->IsPlayerControlled() && !bAutoTestFinished)
 	{
-		const float PowerPercent = ComputeChargeAlpha() * 100.f;
-		GEngine->AddOnScreenDebugMessage(1001, 0.f, FColor::Yellow, FString::Printf(TEXT("Cast power: %.0f%%"), PowerPercent));
+		const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
+		if (AutoTestMode > 0)
+		{
+			UWorld* World = GetWorld();
+			const double WorldTime = World ? World->GetTimeSeconds() : 0.0;
+
+			if (State == EFishingState::Idle && WorldTime >= 2.0 && !bAutoTestCastQueued)
+			{
+				bAutoTestCastQueued = true;
+				UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: starting charge"));
+				Server_StartCharge_Implementation();
+
+				const float ReleaseDelay = (RodData ? RodData->ChargeTimeSeconds : 1.5f) + 0.1f;
+				if (World)
+				{
+					World->GetTimerManager().SetTimer(AutoTestReleaseTimerHandle, this, &UFishingComponent::AutoTest_ReleaseCast, ReleaseDelay, false);
+				}
+			}
+
+			if (AutoTestMode == 2 && State == EFishingState::FishBiting && !bAutoTestHookQueued)
+			{
+				bAutoTestHookQueued = true;
+				UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: bite seen, hooking in 0.3 s"));
+				if (World)
+				{
+					World->GetTimerManager().SetTimer(AutoTestHookTimerHandle, this, &UFishingComponent::AutoTest_Hook, 0.3f, false);
+				}
+			}
+
+			if (State == EFishingState::Hooked)
+			{
+				bAutoTestFinished = true;
+				UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+			}
+		}
+	}
+
+	// Temporary on-screen readout, to be replaced by real UI.
+	if (OwnerPawn && OwnerPawn->IsLocallyControlled() && GEngine)
+	{
+		if (State == EFishingState::Charging)
+		{
+			const float PowerPercent = ComputeChargeAlpha() * 100.f;
+			GEngine->AddOnScreenDebugMessage(1001, 0.f, FColor::Yellow, FString::Printf(TEXT("Cast power: %.0f%%"), PowerPercent));
+		}
+
+		if (State == EFishingState::FishBiting)
+		{
+			GEngine->AddOnScreenDebugMessage(1002, 0.f, FColor::Red, TEXT("BITE! Press R / Face Button Left"));
+		}
+
+		if (State == EFishingState::Hooked)
+		{
+			GEngine->AddOnScreenDebugMessage(1003, 0.f, FColor::Green, TEXT("Hooked! (fight comes in step 1.5)"));
+		}
 	}
 #endif
 }

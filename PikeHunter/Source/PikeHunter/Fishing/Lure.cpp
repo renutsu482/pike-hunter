@@ -9,7 +9,8 @@
 
 ALure::ALure()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	bReplicates = true;
 	SetReplicateMovement(true);
@@ -95,6 +96,50 @@ void ALure::EnterWater(AFishingWater* Water)
 	OnLureEnteredWater.Broadcast();
 }
 
+void ALure::SetBiting(bool bInBiting)
+{
+	if (!HasAuthority())
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("ALure::SetBiting called on a client, ignoring."));
+		return;
+	}
+
+	if (bInBiting)
+	{
+		if (!bInWater)
+		{
+			UE_LOG(LogPikeFishing, Warning, TEXT("ALure::SetBiting(true) ignored: lure is not in water."));
+			return;
+		}
+
+		BiteBaseLocation = GetActorLocation();
+		bBiting = true;
+		SetActorTickEnabled(true);
+	}
+	else
+	{
+		bBiting = false;
+		SetActorTickEnabled(false);
+		SetActorLocation(BiteBaseLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+}
+
+void ALure::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (!HasAuthority() || !bBiting)
+	{
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	const float TimeSeconds = World ? World->GetTimeSeconds() : 0.f;
+	FVector NewLocation = BiteBaseLocation;
+	NewLocation.Z = BiteBaseLocation.Z - BiteDipDepth * (0.5f + 0.5f * FMath::Sin(2.f * PI * BiteBobFrequency * TimeSeconds));
+	SetActorLocation(NewLocation, false, nullptr, ETeleportType::TeleportPhysics);
+}
+
 void ALure::HandleProjectileStop(const FHitResult& ImpactResult)
 {
 	if (!HasAuthority() || bLanded || bInWater)
@@ -117,10 +162,16 @@ void ALure::OnRep_bInWater()
 	UE_LOG(LogPikeFishing, Verbose, TEXT("Lure '%s' bInWater replicated: %d"), *GetName(), bInWater);
 }
 
+void ALure::OnRep_bBiting()
+{
+	UE_LOG(LogPikeFishing, Verbose, TEXT("Lure '%s' bBiting replicated: %d"), *GetName(), bBiting);
+}
+
 void ALure::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(ALure, bLanded);
 	DOREPLIFETIME(ALure, bInWater);
+	DOREPLIFETIME(ALure, bBiting);
 }

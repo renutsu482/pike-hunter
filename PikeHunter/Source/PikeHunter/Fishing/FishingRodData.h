@@ -50,4 +50,17 @@ public:
 	/** Lure actor class to spawn on cast. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Casting")
 	TSubclassOf<ALure> LureClass;
+
+	// Bite timing. Later these move to fish-species / lake DataAssets.
+	/** Minimum seconds to wait after the lure enters water before a bite. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite", meta=(ClampMin="0.5"))
+	float MinBiteWaitSeconds = 4.f;
+
+	/** Maximum seconds to wait after the lure enters water before a bite. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite", meta=(ClampMin="0.5"))
+	float MaxBiteWaitSeconds = 12.f;
+
+	/** How long the player has to reel and set the hook after a bite starts (seconds). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite", meta=(ClampMin="0.2"))
+	float BiteWindowSeconds = 1.5f;
 };
