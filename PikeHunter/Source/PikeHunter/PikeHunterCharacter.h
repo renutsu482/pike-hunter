@@ -12,6 +12,7 @@ class USkeletalMeshComponent;
 class UCameraComponent;
 class UInputAction;
 class UFishingComponent;
+class UInventoryComponent;
 class UPlayerProfileComponent;
 struct FInputActionValue;
 
@@ -40,6 +41,10 @@ class APikeHunterCharacter : public ACharacter
 	/** Money, XP, level and trophies (server authoritative) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Progression", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UPlayerProfileComponent> PlayerProfile;
+
+	/** Owned / equipped gear and Tab inventory menu (server authoritative loadout) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Equipment", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UInventoryComponent> InventoryComponent;
 
 protected:
 
@@ -71,6 +76,34 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	TObjectPtr<UInputAction> ReleaseFishAction;
 
+	/** Toggle inventory menu (Tab). Empty skips binding. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> InventoryAction;
+
+	/** Inventory menu navigate up. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> MenuUpAction;
+
+	/** Inventory menu navigate down. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> MenuDownAction;
+
+	/** Inventory menu previous category. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> MenuLeftAction;
+
+	/** Inventory menu next category. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> MenuRightAction;
+
+	/** Inventory menu equip / confirm. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> MenuConfirmAction;
+
+	/** Inventory menu close. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> MenuBackAction;
+
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* JumpAction;
@@ -91,6 +124,9 @@ public:
 	APikeHunterCharacter();
 
 protected:
+
+	/** True when the local inventory menu is open (blocks gameplay input). */
+	bool IsInventoryMenuOpen() const;
 
 	/** Called from Input Actions for movement input */
 	void MoveInput(const FInputActionValue& Value);
@@ -114,6 +150,24 @@ protected:
 	UFUNCTION(BlueprintCallable, Category="Input")
 	virtual void DoJumpEnd();
 
+	void OnInventoryPressed();
+	void OnMenuUp();
+	void OnMenuDown();
+	void OnMenuLeft();
+	void OnMenuRight();
+	void OnMenuConfirm();
+	void OnMenuBack();
+
+	void OnCastStarted();
+	void OnCastCompleted();
+	void OnReelStarted();
+	void OnReelCompleted();
+	void OnDragUp();
+	void OnDragDown();
+	void OnSellFish();
+	void OnTrophyFish();
+	void OnReleaseFish();
+
 protected:
 
 	/** Set up input action bindings */
@@ -129,4 +183,3 @@ public:
 	UCameraComponent* GetFirstPersonCameraComponent() const { return FirstPersonCameraComponent; }
 
 };
-

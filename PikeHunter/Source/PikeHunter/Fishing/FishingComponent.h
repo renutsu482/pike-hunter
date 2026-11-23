@@ -14,6 +14,7 @@ class UCatchScreenWidget;
 class UFishData;
 class UFishingHUDWidget;
 class UFishingRodData;
+class UInventoryComponent;
 class UPlayerProfileComponent;
 
 /**
@@ -224,6 +225,12 @@ protected:
 	/** Auto-test mode 10: load AutoTest_Profile left by mode 9 (separate process). */
 	void AutoTest_RunPersist();
 
+	/** Auto-test mode 11: catalog, grant/equip, migration v1→v2, leave AutoTest_Profile. */
+	void AutoTest_RunInventory();
+
+	/** Auto-test mode 12: load inventory left by mode 11 (separate process). */
+	void AutoTest_RunInventoryPersist();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -276,6 +283,7 @@ protected:
 	bool bAutoTestCatchQueued = false;
 	bool bAutoTestEconomyQueued = false;
 	bool bAutoTestSaveLoadQueued = false;
+	bool bAutoTestInventoryQueued = false;
 	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;
 	FTimerHandle AutoTestHookTimerHandle;

@@ -1,6 +1,7 @@
 // Pike Hunter - server-authoritative player money, XP, level and trophies.
 
 #include "Progression/PlayerProfileComponent.h"
+#include "Equipment/InventoryComponent.h"
 #include "Fishing/FishData.h"
 #include "Progression/PikeSaveGame.h"
 #include "Progression/ProfileHUDWidget.h"
@@ -138,9 +139,9 @@ void UPlayerProfileComponent::BeginPlay()
 	if (bServerPlayer)
 	{
 #if !UE_BUILD_SHIPPING
-		// Autotest modes (except 10 persistence) start from a clean AutoTest_Profile slot.
+		// Autotest modes (except 10/12 persistence) start from a clean AutoTest_Profile slot.
 		const int32 AutoTestMode = PlayerProfilePrivate::GetAutoTestMode();
-		if (AutoTestMode > 0 && AutoTestMode != 10)
+		if (AutoTestMode > 0 && AutoTestMode != 10 && AutoTestMode != 12)
 		{
 			DeleteSlot(GetSaveSlotName());
 		}
@@ -249,6 +250,11 @@ bool UPlayerProfileComponent::SaveProfile()
 	SaveObject->BestLengthCm = BestLengthCm;
 	SaveObject->Trophies = Trophies;
 
+	if (UInventoryComponent* Inventory = OwnerActor->FindComponentByClass<UInventoryComponent>())
+	{
+		Inventory->CopyToSave(SaveObject->OwnedItems, SaveObject->EquippedItems);
+	}
+
 	const FString Slot = GetSaveSlotName();
 	const bool bOk = UGameplayStatics::SaveGameToSlot(SaveObject, Slot, UPikeSaveGame::UserIndex);
 
@@ -309,6 +315,19 @@ bool UPlayerProfileComponent::LoadProfile()
 	Trophies = Loaded->Trophies;
 	Level = ComputeLevelFromXp(Xp);
 	PreviousReplicatedLevel = Level;
+
+	// v1 saves have no inventory fields (empty arrays) → starters via ApplyFromSave.
+	if (UInventoryComponent* Inventory = OwnerActor->FindComponentByClass<UInventoryComponent>())
+	{
+		if (Loaded->SaveVersion < 2)
+		{
+			Inventory->ApplyFromSave(TArray<FName>(), TArray<FName>());
+		}
+		else
+		{
+			Inventory->ApplyFromSave(Loaded->OwnedItems, Loaded->EquippedItems);
+		}
+	}
 
 	UE_LOG(LogPikeSave, Log, TEXT("Save: loaded slot '%s' money=%d xp=%d level=%d trophies=%d"),
 		*Slot,

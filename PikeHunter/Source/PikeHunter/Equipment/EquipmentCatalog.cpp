@@ -1,0 +1,172 @@
+// Pike Hunter - default equipment catalog.
+
+#include "Equipment/EquipmentCatalog.h"
+
+namespace EquipmentCatalogPrivate
+{
+	FEquipmentDef MakeDef(
+		FName Id,
+		const TCHAR* DisplayName,
+		const TCHAR* Description,
+		EEquipmentCategory Category,
+		int32 Price,
+		int32 RequiredLevel,
+		FEquipmentStats Stats)
+	{
+		FEquipmentDef Def;
+		Def.Id = Id;
+		Def.DisplayName = FText::FromString(DisplayName);
+		Def.Description = FText::FromString(Description);
+		Def.Category = Category;
+		Def.Price = Price;
+		Def.RequiredLevel = RequiredLevel;
+		Def.Stats = Stats;
+		return Def;
+	}
+}
+
+UEquipmentCatalog::UEquipmentCatalog()
+{
+	using namespace EquipmentCatalogPrivate;
+
+	FEquipmentStats RodStarter;
+	RodStarter.CastSpeedMultiplier = 1.f;
+	Items.Add(MakeDef(
+		FName(TEXT("rod_starter")), TEXT("Starter Rod"),
+		TEXT("A basic rod that gets the job done."),
+		EEquipmentCategory::Rod, 0, 1, RodStarter));
+
+	FEquipmentStats RodTrail;
+	RodTrail.CastSpeedMultiplier = 1.15f;
+	RodTrail.BiteWindowBonusSeconds = 0.2f;
+	Items.Add(MakeDef(
+		FName(TEXT("rod_trail")), TEXT("Trail Rod"),
+		TEXT("Casts farther and gives you more time to react."),
+		EEquipmentCategory::Rod, 150, 3, RodTrail));
+
+	FEquipmentStats RodPro;
+	RodPro.CastSpeedMultiplier = 1.3f;
+	RodPro.BiteWindowBonusSeconds = 0.4f;
+	Items.Add(MakeDef(
+		FName(TEXT("rod_pro")), TEXT("Pro Rod"),
+		TEXT("A pro rod for long casts and a wider bite window."),
+		EEquipmentCategory::Rod, 450, 6, RodPro));
+
+	FEquipmentStats ReelStarter;
+	Items.Add(MakeDef(
+		FName(TEXT("reel_starter")), TEXT("Starter Reel"),
+		TEXT("Simple reel with no special bonuses."),
+		EEquipmentCategory::Reel, 0, 1, ReelStarter));
+
+	FEquipmentStats ReelSmooth;
+	ReelSmooth.MaxDragMultiplier = 1.15f;
+	ReelSmooth.ReelSpeedMultiplier = 1.1f;
+	Items.Add(MakeDef(
+		FName(TEXT("reel_smooth")), TEXT("Smooth Reel"),
+		TEXT("Stronger drag and slightly faster retrieve."),
+		EEquipmentCategory::Reel, 180, 3, ReelSmooth));
+
+	FEquipmentStats ReelPro;
+	ReelPro.MaxDragMultiplier = 1.3f;
+	ReelPro.ReelSpeedMultiplier = 1.25f;
+	ReelPro.ReelPowerMultiplier = 1.15f;
+	Items.Add(MakeDef(
+		FName(TEXT("reel_pro")), TEXT("Pro Reel"),
+		TEXT("Top-tier drag, speed and pulling power."),
+		EEquipmentCategory::Reel, 520, 6, ReelPro));
+
+	FEquipmentStats LineMono;
+	LineMono.LineBreakKg = 10.f;
+	LineMono.MaxLineLengthCm = 5500.f;
+	Items.Add(MakeDef(
+		FName(TEXT("line_mono")), TEXT("10 kg Mono"),
+		TEXT("Standard mono line with a 10 kg break strength."),
+		EEquipmentCategory::Line, 0, 1, LineMono));
+
+	FEquipmentStats LineBraid;
+	LineBraid.LineBreakKg = 16.f;
+	LineBraid.MaxLineLengthCm = 6500.f;
+	Items.Add(MakeDef(
+		FName(TEXT("line_braid")), TEXT("16 kg Braid"),
+		TEXT("Stronger braid that reaches farther from the shore."),
+		EEquipmentCategory::Line, 200, 4, LineBraid));
+
+	FEquipmentStats LineFluoro;
+	LineFluoro.LineBreakKg = 22.f;
+	LineFluoro.MaxLineLengthCm = 8000.f;
+	Items.Add(MakeDef(
+		FName(TEXT("line_fluoro")), TEXT("22 kg Fluoro Braid"),
+		TEXT("Heavy fluoro braid for big fish and long casts."),
+		EEquipmentCategory::Line, 600, 8, LineFluoro));
+
+	FEquipmentStats LureSpoon;
+	LureSpoon.BiteWaitMultiplier = 1.f;
+	LureSpoon.SizeBias = 0.f;
+	Items.Add(MakeDef(
+		FName(TEXT("lure_spoon")), TEXT("Spoon"),
+		TEXT("Classic spoon lure with no size bias."),
+		EEquipmentCategory::Lure, 0, 1, LureSpoon));
+
+	FEquipmentStats LureJerkbait;
+	LureJerkbait.BiteWaitMultiplier = 0.85f;
+	LureJerkbait.SizeBias = 0.1f;
+	Items.Add(MakeDef(
+		FName(TEXT("lure_jerkbait")), TEXT("Jerkbait"),
+		TEXT("Attracts bites sooner and slightly larger fish."),
+		EEquipmentCategory::Lure, 120, 2, LureJerkbait));
+
+	FEquipmentStats LureSwimbait;
+	LureSwimbait.BiteWaitMultiplier = 1.2f;
+	LureSwimbait.SizeBias = 0.35f;
+	Items.Add(MakeDef(
+		FName(TEXT("lure_swimbait")), TEXT("Big Swimbait"),
+		TEXT("Slower wait but a strong bias toward bigger fish."),
+		EEquipmentCategory::Lure, 350, 5, LureSwimbait));
+}
+
+const UEquipmentCatalog* UEquipmentCatalog::Get()
+{
+	return GetDefault<UEquipmentCatalog>();
+}
+
+const FEquipmentDef* UEquipmentCatalog::Find(FName Id) const
+{
+	if (Id.IsNone())
+	{
+		return nullptr;
+	}
+
+	for (const FEquipmentDef& Item : Items)
+	{
+		if (Item.Id == Id)
+		{
+			return &Item;
+		}
+	}
+	return nullptr;
+}
+
+TArray<const FEquipmentDef*> UEquipmentCatalog::GetByCategory(EEquipmentCategory Category) const
+{
+	TArray<const FEquipmentDef*> Result;
+	for (const FEquipmentDef& Item : Items)
+	{
+		if (Item.Category == Category)
+		{
+			Result.Add(&Item);
+		}
+	}
+	return Result;
+}
+
+FName UEquipmentCatalog::GetStarterId(EEquipmentCategory Category) const
+{
+	for (const FEquipmentDef& Item : Items)
+	{
+		if (Item.Category == Category && Item.Price == 0)
+		{
+			return Item.Id;
+		}
+	}
+	return NAME_None;
+}

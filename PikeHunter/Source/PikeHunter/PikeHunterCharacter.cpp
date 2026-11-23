@@ -9,6 +9,7 @@
 #include "InputActionValue.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "PikeHunter.h"
+#include "Equipment/InventoryComponent.h"
 #include "Fishing/FishingComponent.h"
 #include "Progression/PlayerProfileComponent.h"
 
@@ -50,6 +51,14 @@ APikeHunterCharacter::APikeHunterCharacter()
 
 	// Progression (money, XP, trophies)
 	PlayerProfile = CreateDefaultSubobject<UPlayerProfileComponent>(TEXT("PlayerProfile"));
+
+	// Equipment inventory / Tab menu
+	InventoryComponent = CreateDefaultSubobject<UInventoryComponent>(TEXT("InventoryComponent"));
+}
+
+bool APikeHunterCharacter::IsInventoryMenuOpen() const
+{
+	return InventoryComponent && InventoryComponent->IsMenuOpen();
 }
 
 void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -68,36 +77,66 @@ void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &APikeHunterCharacter::LookInput);
 		EnhancedInputComponent->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &APikeHunterCharacter::LookInput);
 
-		// Fishing
+		// Fishing (blocked while inventory menu is open)
 		if (CastAction)
 		{
-			EnhancedInputComponent->BindAction(CastAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::StartCharge);
-			EnhancedInputComponent->BindAction(CastAction, ETriggerEvent::Completed, FishingComponent.Get(), &UFishingComponent::ReleaseCast);
+			EnhancedInputComponent->BindAction(CastAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnCastStarted);
+			EnhancedInputComponent->BindAction(CastAction, ETriggerEvent::Completed, this, &APikeHunterCharacter::OnCastCompleted);
 		}
 		if (ReelAction)
 		{
-			EnhancedInputComponent->BindAction(ReelAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::ReelPressed);
-			EnhancedInputComponent->BindAction(ReelAction, ETriggerEvent::Completed, FishingComponent.Get(), &UFishingComponent::ReelReleased);
+			EnhancedInputComponent->BindAction(ReelAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnReelStarted);
+			EnhancedInputComponent->BindAction(ReelAction, ETriggerEvent::Completed, this, &APikeHunterCharacter::OnReelCompleted);
 		}
 		if (DragUpAction)
 		{
-			EnhancedInputComponent->BindAction(DragUpAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::DragUp);
+			EnhancedInputComponent->BindAction(DragUpAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnDragUp);
 		}
 		if (DragDownAction)
 		{
-			EnhancedInputComponent->BindAction(DragDownAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::DragDown);
+			EnhancedInputComponent->BindAction(DragDownAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnDragDown);
 		}
 		if (SellFishAction)
 		{
-			EnhancedInputComponent->BindAction(SellFishAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::SellFish);
+			EnhancedInputComponent->BindAction(SellFishAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnSellFish);
 		}
 		if (TrophyFishAction)
 		{
-			EnhancedInputComponent->BindAction(TrophyFishAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::TrophyFish);
+			EnhancedInputComponent->BindAction(TrophyFishAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnTrophyFish);
 		}
 		if (ReleaseFishAction)
 		{
-			EnhancedInputComponent->BindAction(ReleaseFishAction, ETriggerEvent::Started, FishingComponent.Get(), &UFishingComponent::ReleaseFish);
+			EnhancedInputComponent->BindAction(ReleaseFishAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnReleaseFish);
+		}
+
+		// Inventory menu
+		if (InventoryAction)
+		{
+			EnhancedInputComponent->BindAction(InventoryAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnInventoryPressed);
+		}
+		if (MenuUpAction)
+		{
+			EnhancedInputComponent->BindAction(MenuUpAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnMenuUp);
+		}
+		if (MenuDownAction)
+		{
+			EnhancedInputComponent->BindAction(MenuDownAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnMenuDown);
+		}
+		if (MenuLeftAction)
+		{
+			EnhancedInputComponent->BindAction(MenuLeftAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnMenuLeft);
+		}
+		if (MenuRightAction)
+		{
+			EnhancedInputComponent->BindAction(MenuRightAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnMenuRight);
+		}
+		if (MenuConfirmAction)
+		{
+			EnhancedInputComponent->BindAction(MenuConfirmAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnMenuConfirm);
+		}
+		if (MenuBackAction)
+		{
+			EnhancedInputComponent->BindAction(MenuBackAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnMenuBack);
 		}
 	}
 	else
@@ -109,6 +148,11 @@ void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 
 void APikeHunterCharacter::MoveInput(const FInputActionValue& Value)
 {
+	if (IsInventoryMenuOpen())
+	{
+		return;
+	}
+
 	// get the Vector2D move axis
 	FVector2D MovementVector = Value.Get<FVector2D>();
 
@@ -119,6 +163,11 @@ void APikeHunterCharacter::MoveInput(const FInputActionValue& Value)
 
 void APikeHunterCharacter::LookInput(const FInputActionValue& Value)
 {
+	if (IsInventoryMenuOpen())
+	{
+		return;
+	}
+
 	// get the Vector2D look axis
 	FVector2D LookAxisVector = Value.Get<FVector2D>();
 
@@ -149,6 +198,10 @@ void APikeHunterCharacter::DoMove(float Right, float Forward)
 
 void APikeHunterCharacter::DoJumpStart()
 {
+	if (IsInventoryMenuOpen())
+	{
+		return;
+	}
 	// pass Jump to the character
 	Jump();
 }
@@ -157,4 +210,141 @@ void APikeHunterCharacter::DoJumpEnd()
 {
 	// pass StopJumping to the character
 	StopJumping();
+}
+
+void APikeHunterCharacter::OnInventoryPressed()
+{
+	if (InventoryComponent)
+	{
+		InventoryComponent->ToggleMenu();
+	}
+}
+
+void APikeHunterCharacter::OnMenuUp()
+{
+	if (InventoryComponent)
+	{
+		InventoryComponent->MenuMove(0, -1);
+	}
+}
+
+void APikeHunterCharacter::OnMenuDown()
+{
+	if (InventoryComponent)
+	{
+		InventoryComponent->MenuMove(0, 1);
+	}
+}
+
+void APikeHunterCharacter::OnMenuLeft()
+{
+	if (InventoryComponent)
+	{
+		InventoryComponent->MenuMove(-1, 0);
+	}
+}
+
+void APikeHunterCharacter::OnMenuRight()
+{
+	if (InventoryComponent)
+	{
+		InventoryComponent->MenuMove(1, 0);
+	}
+}
+
+void APikeHunterCharacter::OnMenuConfirm()
+{
+	if (InventoryComponent)
+	{
+		InventoryComponent->MenuConfirm();
+	}
+}
+
+void APikeHunterCharacter::OnMenuBack()
+{
+	if (InventoryComponent)
+	{
+		InventoryComponent->MenuClose();
+	}
+}
+
+void APikeHunterCharacter::OnCastStarted()
+{
+	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	FishingComponent->StartCharge();
+}
+
+void APikeHunterCharacter::OnCastCompleted()
+{
+	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	FishingComponent->ReleaseCast();
+}
+
+void APikeHunterCharacter::OnReelStarted()
+{
+	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	FishingComponent->ReelPressed();
+}
+
+void APikeHunterCharacter::OnReelCompleted()
+{
+	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	FishingComponent->ReelReleased();
+}
+
+void APikeHunterCharacter::OnDragUp()
+{
+	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	FishingComponent->DragUp();
+}
+
+void APikeHunterCharacter::OnDragDown()
+{
+	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	FishingComponent->DragDown();
+}
+
+void APikeHunterCharacter::OnSellFish()
+{
+	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	FishingComponent->SellFish();
+}
+
+void APikeHunterCharacter::OnTrophyFish()
+{
+	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	FishingComponent->TrophyFish();
+}
+
+void APikeHunterCharacter::OnReleaseFish()
+{
+	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	FishingComponent->ReleaseFish();
 }

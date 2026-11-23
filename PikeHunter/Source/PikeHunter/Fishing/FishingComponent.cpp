@@ -6,6 +6,9 @@
 #include "Fishing/FishingHUDWidget.h"
 #include "Fishing/FishingRodData.h"
 #include "Fishing/Lure.h"
+#include "Equipment/EquipmentCatalog.h"
+#include "Equipment/InventoryComponent.h"
+#include "Progression/PikeSaveGame.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Progression/ProgressionData.h"
 #include "Engine/Engine.h"
@@ -14,6 +17,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
 #include "Net/UnrealNetwork.h"
 
@@ -21,7 +25,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9)"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11)"),
 	ECVF_Default);
 #endif
 
@@ -1146,6 +1150,230 @@ void UFishingComponent::AutoTest_RunPersist()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunInventory()
+{
+	UInventoryComponent* Inventory = GetOwner()
+		? GetOwner()->FindComponentByClass<UInventoryComponent>()
+		: nullptr;
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UEquipmentCatalog* Catalog = Inventory ? Inventory->ResolveCatalog() : UEquipmentCatalog::Get();
+
+	if (!Inventory || !Profile || !Catalog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL missing inventory/profile/catalog"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+
+	// 4 categories × 3 items
+	for (int32 i = 0; i < EquipmentCategoryCount; ++i)
+	{
+		const EEquipmentCategory Category = static_cast<EEquipmentCategory>(i);
+		const TArray<const FEquipmentDef*> Items = Catalog->GetByCategory(Category);
+		if (Items.Num() != 3)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL category %d count %d (expected 3)"),
+				i, Items.Num());
+			bOk = false;
+		}
+	}
+
+	const FName StarterRod = Catalog->GetStarterId(EEquipmentCategory::Rod);
+	const FName StarterReel = Catalog->GetStarterId(EEquipmentCategory::Reel);
+	const FName StarterLine = Catalog->GetStarterId(EEquipmentCategory::Line);
+	const FName StarterLure = Catalog->GetStarterId(EEquipmentCategory::Lure);
+
+	if (Inventory->GetEquipped(EEquipmentCategory::Rod) != StarterRod
+		|| Inventory->GetEquipped(EEquipmentCategory::Reel) != StarterReel
+		|| Inventory->GetEquipped(EEquipmentCategory::Line) != StarterLine
+		|| Inventory->GetEquipped(EEquipmentCategory::Lure) != StarterLure
+		|| !Inventory->OwnsItem(StarterRod)
+		|| !Inventory->OwnsItem(StarterReel)
+		|| !Inventory->OwnsItem(StarterLine)
+		|| !Inventory->OwnsItem(StarterLure))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL starter loadout rod=%s reel=%s line=%s lure=%s"),
+			*Inventory->GetEquipped(EEquipmentCategory::Rod).ToString(),
+			*Inventory->GetEquipped(EEquipmentCategory::Reel).ToString(),
+			*Inventory->GetEquipped(EEquipmentCategory::Line).ToString(),
+			*Inventory->GetEquipped(EEquipmentCategory::Lure).ToString());
+		bOk = false;
+	}
+
+	const FName RodTrail(TEXT("rod_trail"));
+	const FName ReelSmooth(TEXT("reel_smooth"));
+	const FName BogusId(TEXT("not_a_real_item"));
+
+	if (Inventory->EquipItem(RodTrail))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL equip unowned rod_trail should fail"));
+		bOk = false;
+	}
+
+	if (!Inventory->GrantItem(RodTrail) || !Inventory->EquipItem(RodTrail))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL grant+equip rod_trail"));
+		bOk = false;
+	}
+
+	if (Inventory->GrantItem(BogusId) || Inventory->EquipItem(BogusId))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL bogus id should be rejected"));
+		bOk = false;
+	}
+
+	if (Inventory->GetEquipped(EEquipmentCategory::Rod) != RodTrail
+		|| Inventory->GetEquipped(EEquipmentCategory::Reel) != StarterReel
+		|| Inventory->GetEquipped(EEquipmentCategory::Line) != StarterLine
+		|| Inventory->GetEquipped(EEquipmentCategory::Lure) != StarterLure)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL other categories changed after equipping rod"));
+		bOk = false;
+	}
+
+	// Server_EquipItem Idle gate: verified by code review (not forced here).
+
+	if (!Inventory->GrantItem(ReelSmooth) || !Inventory->EquipItem(ReelSmooth))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL grant+equip reel_smooth"));
+		bOk = false;
+	}
+
+	if (!Profile->SaveProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL final SaveProfile"));
+		bOk = false;
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: INVENTORY OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL"));
+	}
+
+	// --- v1 migration: empty inventory fields → starters ---
+	{
+		UPikeSaveGame* V1Save = Cast<UPikeSaveGame>(
+			UGameplayStatics::CreateSaveGameObject(UPikeSaveGame::StaticClass()));
+		bool bMigrationOk = true;
+		if (!V1Save)
+		{
+			bMigrationOk = false;
+		}
+		else
+		{
+			V1Save->SaveVersion = 1;
+			V1Save->Money = Profile->Money;
+			V1Save->Xp = Profile->Xp;
+			V1Save->TotalCatches = Profile->TotalCatches;
+			V1Save->BestLengthCm = Profile->BestLengthCm;
+			V1Save->Trophies = Profile->Trophies;
+			// OwnedItems / EquippedItems left empty (v1 layout).
+			const FString Slot = Profile->GetSaveSlotName();
+			if (!UGameplayStatics::SaveGameToSlot(V1Save, Slot, UPikeSaveGame::UserIndex))
+			{
+				bMigrationOk = false;
+			}
+			else if (!Profile->LoadProfile())
+			{
+				bMigrationOk = false;
+			}
+			else if (Inventory->GetEquipped(EEquipmentCategory::Rod) != StarterRod
+				|| Inventory->GetEquipped(EEquipmentCategory::Reel) != StarterReel
+				|| Inventory->GetEquipped(EEquipmentCategory::Line) != StarterLine
+				|| Inventory->GetEquipped(EEquipmentCategory::Lure) != StarterLure
+				|| Inventory->OwnsItem(RodTrail)
+				|| Inventory->OwnsItem(ReelSmooth))
+			{
+				UE_LOG(LogPikeFishing, Error,
+					TEXT("AutoTest: MIGRATION FAIL equipped rod=%s reel=%s line=%s lure=%s ownedTrail=%d ownedSmooth=%d"),
+					*Inventory->GetEquipped(EEquipmentCategory::Rod).ToString(),
+					*Inventory->GetEquipped(EEquipmentCategory::Reel).ToString(),
+					*Inventory->GetEquipped(EEquipmentCategory::Line).ToString(),
+					*Inventory->GetEquipped(EEquipmentCategory::Lure).ToString(),
+					Inventory->OwnsItem(RodTrail) ? 1 : 0,
+					Inventory->OwnsItem(ReelSmooth) ? 1 : 0);
+				bMigrationOk = false;
+			}
+		}
+
+		if (bMigrationOk)
+		{
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: MIGRATION OK"));
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: MIGRATION FAIL"));
+			bOk = false;
+		}
+
+		// Restore the inventory progress for mode 12 (persist) and leave the slot on disk.
+		Inventory->EnsureStarters();
+		Inventory->GrantItem(RodTrail);
+		Inventory->EquipItem(RodTrail);
+		Inventory->GrantItem(ReelSmooth);
+		Inventory->EquipItem(ReelSmooth);
+		Profile->SaveProfile();
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunInventoryPersist()
+{
+	UInventoryComponent* Inventory = GetOwner()
+		? GetOwner()->FindComponentByClass<UInventoryComponent>()
+		: nullptr;
+	const UEquipmentCatalog* Catalog = Inventory ? Inventory->ResolveCatalog() : UEquipmentCatalog::Get();
+
+	if (!Inventory || !Catalog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY PERSIST FAIL missing inventory/catalog"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const FName RodTrail(TEXT("rod_trail"));
+	const FName ReelSmooth(TEXT("reel_smooth"));
+	const FName StarterLine = Catalog->GetStarterId(EEquipmentCategory::Line);
+	const FName StarterLure = Catalog->GetStarterId(EEquipmentCategory::Lure);
+
+	const bool bOk =
+		Inventory->OwnsItem(RodTrail)
+		&& Inventory->OwnsItem(ReelSmooth)
+		&& Inventory->GetEquipped(EEquipmentCategory::Rod) == RodTrail
+		&& Inventory->GetEquipped(EEquipmentCategory::Reel) == ReelSmooth
+		&& Inventory->GetEquipped(EEquipmentCategory::Line) == StarterLine
+		&& Inventory->GetEquipped(EEquipmentCategory::Lure) == StarterLure;
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: INVENTORY PERSIST OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: INVENTORY PERSIST FAIL rod=%s reel=%s line=%s lure=%s ownedTrail=%d ownedSmooth=%d"),
+			*Inventory->GetEquipped(EEquipmentCategory::Rod).ToString(),
+			*Inventory->GetEquipped(EEquipmentCategory::Reel).ToString(),
+			*Inventory->GetEquipped(EEquipmentCategory::Line).ToString(),
+			*Inventory->GetEquipped(EEquipmentCategory::Lure).ToString(),
+			Inventory->OwnsItem(RodTrail) ? 1 : 0,
+			Inventory->OwnsItem(ReelSmooth) ? 1 : 0);
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -1298,6 +1526,24 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestSaveLoadQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running persist checks"));
 					AutoTest_RunPersist();
+				}
+			}
+			else if (AutoTestMode == 11)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestInventoryQueued)
+				{
+					bAutoTestInventoryQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running inventory checks"));
+					AutoTest_RunInventory();
+				}
+			}
+			else if (AutoTestMode == 12)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestInventoryQueued)
+				{
+					bAutoTestInventoryQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running inventory persist checks"));
+					AutoTest_RunInventoryPersist();
 				}
 			}
 			else

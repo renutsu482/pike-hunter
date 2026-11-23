@@ -19,10 +19,12 @@ Modlar:
 - `pike.fishing.autotest 8` = savaş yok; sabit sahte balıklarla fiyat/XP, satışla seviye, trofe kapasitesi → `ECONOMY OK`, sonra `DONE`
 - `pike.fishing.autotest 9` = savaş yok; deterministik sat/trofe → kaydet → belleği sıfırla → yükle → `SAVELOAD OK` (slotu **silmeden** bırakır)
 - `pike.fishing.autotest 10` = savaş yok; **ayrı süreçte**, mod 9'un bıraktığı `AutoTest_Profile` ile kalıcılık → `PERSIST OK`
-- Süre: mod 1–2, 8–10 için ~90 sn, mücadele modları (3–7) için ~120 sn, sonra süreci kapat (`Stop-Process`)
-- Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave"`
+- `pike.fishing.autotest 11` = savaş yok; katalog / grant / equip / v1 migration → `INVENTORY OK` + `MIGRATION OK` (slotu **silmeden** bırakır; `rod_trail` + `reel_smooth` kuşanılmış)
+- `pike.fishing.autotest 12` = savaş yok; **ayrı süreçte**, mod 11'in bıraktığı envanter kalıcılığı → `INVENTORY PERSIST OK`
+- Süre: mod 1–2, 8–12 için ~90 sn, mücadele modları (3–7) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234** (tekrarlanabilir)
-- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod 10 hariç her autotest başlangıçta `AutoTest_Profile` slotunu siler.
+- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10 ve 12 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
 
 ## Kayıt kalıcılığı (mod 9 → sonra ayrı süreçte mod 10)
 
@@ -39,6 +41,22 @@ Sırayla **iki ayrı süreç** çalıştır (editör kapalı):
 ```
 
 Beklenen sabitler (StartingMoney 50 + Rare sat 94/92 + Legendary sat 422/183 + Common trofe XP 44): money=566, xp=319, level=2, trophies=1.
+
+## Envanter kalıcılığı (mod 11 → sonra ayrı süreçte mod 12)
+
+Sırayla **iki ayrı süreç** çalıştır (editör kapalı):
+
+```powershell
+# 1) Katalog / grant / equip / migration + kaydet
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 11"
+# DONE görünce Stop-Process; logda INVENTORY OK ve MIGRATION OK olmalı
+
+# 2) Yeni süreç: diskteki AutoTest_Profile ile envanter kalıcılığı
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 12"
+# DONE görünce Stop-Process; logda INVENTORY PERSIST OK olmalı
+```
+
+Beklenen kuşanma: rod_trail, reel_smooth, line_mono (starter), lure_spoon (starter).
 
 ## Beklenen günlük satırları (`autotest 2`)
 
@@ -149,6 +167,28 @@ AutoTest: DONE
 Save: loaded slot 'AutoTest_Profile' money=566 xp=319 level=2 trophies=1
 AutoTest: running persist checks
 AutoTest: PERSIST OK
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 11`)
+
+```
+AutoTest: running inventory checks
+Inventory: granted rod_trail
+Inventory: equipped rod_trail (Rod)
+Inventory: granted reel_smooth
+Inventory: equipped reel_smooth (Reel)
+AutoTest: INVENTORY OK
+AutoTest: MIGRATION OK
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 12`)
+
+```
+Save: loaded slot 'AutoTest_Profile' ...
+AutoTest: running inventory persist checks
+AutoTest: INVENTORY PERSIST OK
 AutoTest: DONE
 ```
 
