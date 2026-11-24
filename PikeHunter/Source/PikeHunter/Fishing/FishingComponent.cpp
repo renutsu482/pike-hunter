@@ -2,12 +2,14 @@
 
 #include "Fishing/FishingComponent.h"
 #include "Fishing/CatchScreenWidget.h"
+#include "Fishing/FishActivity.h"
 #include "Fishing/FishData.h"
 #include "Fishing/FishSpeciesCatalog.h"
 #include "Fishing/FishingHUDWidget.h"
 #include "Fishing/FishingRodData.h"
 #include "Fishing/Lure.h"
 #include "Equipment/EquipmentCatalog.h"
+#include "Equipment/EquipmentTypes.h"
 #include "Equipment/InventoryComponent.h"
 #include "Lake/LakeCatalog.h"
 #include "Progression/PikeSaveGame.h"
@@ -32,7 +34,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live"),
 	ECVF_Default);
 #endif
 
@@ -691,8 +693,9 @@ void UFishingComponent::ScheduleBite()
 	}
 
 	const FEffectiveTackle Eff = GetActiveEffectiveTackle();
-	float MinWait = RodData->MinBiteWaitSeconds * Eff.BiteWaitMultiplier;
-	float MaxWait = RodData->MaxBiteWaitSeconds * Eff.BiteWaitMultiplier;
+	const float ActivityWaitMult = GetActivityBiteWaitMultiplier();
+	float MinWait = RodData->MinBiteWaitSeconds * Eff.BiteWaitMultiplier * ActivityWaitMult;
+	float MaxWait = RodData->MaxBiteWaitSeconds * Eff.BiteWaitMultiplier * ActivityWaitMult;
 	if (MaxWait < MinWait)
 	{
 		MaxWait = MinWait;
@@ -707,9 +710,11 @@ void UFishingComponent::ScheduleBite()
 #if !UE_BUILD_SHIPPING
 	AutoTestLastBiteWait = WaitSeconds;
 	AutoTestLastBiteWaitMult = Eff.BiteWaitMultiplier;
+	AutoTestLastActivityWaitMult = ActivityWaitMult;
 #endif
 
-	UE_LOG(LogPikeFishing, Log, TEXT("Bite scheduled in %.1f s (lure x%.2f)"), WaitSeconds, Eff.BiteWaitMultiplier);
+	UE_LOG(LogPikeFishing, Log, TEXT("Bite scheduled in %.1f s (lure x%.2f, activity x%.2f)"),
+		WaitSeconds, Eff.BiteWaitMultiplier, ActivityWaitMult);
 }
 
 void UFishingComponent::HandleBiteStart()
@@ -864,7 +869,10 @@ const UFishData* UFishingComponent::PickWeightedSpecies(
 	const UFishSpeciesCatalog& Catalog,
 	const TMap<FName, float>& Attraction,
 	FRandomStream& Rng,
-	const FLakeDef* Lake)
+	const FLakeDef* Lake,
+	bool bApplyActivity,
+	float Hours,
+	FName WeatherId)
 {
 	float TotalWeight = 0.f;
 	TArray<float> Weights;
@@ -879,6 +887,10 @@ const UFishData* UFishingComponent::PickWeightedSpecies(
 			if (Lake)
 			{
 				Weight *= ULakeCatalog::GetSpeciesWeight(*Lake, Entry->SpeciesId);
+			}
+			if (bApplyActivity)
+			{
+				Weight *= FFishActivity::ComputeSpeciesActivity(*Entry, Hours, WeatherId);
 			}
 		}
 		Weights.Add(Weight);
@@ -906,6 +918,88 @@ const UFishData* UFishingComponent::PickWeightedSpecies(
 	}
 
 	return Catalog.Species.Last().Get();
+}
+
+bool UFishingComponent::IsActivityEnabled() const
+{
+#if !UE_BUILD_SHIPPING
+	if (IsAutoTestActive())
+	{
+		const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
+		return Mode == 26 || Mode == 27;
+	}
+#endif
+	return true;
+}
+
+bool UFishingComponent::TryGetActivityClock(float& OutHours, FName& OutWeatherId) const
+{
+	const UTimeWeatherSubsystem* Sub = UTimeWeatherSubsystem::Get(GetWorld());
+	if (!Sub || !Sub->GetActor())
+	{
+		return false;
+	}
+
+	OutHours = Sub->GetGameHours();
+	OutWeatherId = Sub->GetWeatherId();
+	return true;
+}
+
+float UFishingComponent::GetActivityBiteWaitMultiplier() const
+{
+	if (!IsActivityEnabled())
+	{
+		return 1.f;
+	}
+
+	float Hours = 12.f;
+	FName WeatherId = NAME_None;
+	if (!TryGetActivityClock(Hours, WeatherId))
+	{
+		return 1.f;
+	}
+
+	const UFishSpeciesCatalog* Catalog = UFishSpeciesCatalog::Get();
+	if (!Catalog)
+	{
+		return 1.f;
+	}
+
+	const FEffectiveTackle Eff = GetActiveEffectiveTackle();
+	const FLakeDef* Lake = ULakeCatalog::GetCurrent(GetWorld());
+	const float LakeActivity = FFishActivity::ComputeLakeActivity(
+		*Catalog, Lake, Eff.SpeciesAttraction, Hours, WeatherId);
+	return FFishActivity::BiteWaitMultiplierFromActivity(LakeActivity);
+}
+
+float UFishingComponent::GetCurrentLakeActivity() const
+{
+	if (!IsActivityEnabled())
+	{
+		return 1.f;
+	}
+
+	float Hours = 12.f;
+	FName WeatherId = NAME_None;
+	if (!TryGetActivityClock(Hours, WeatherId))
+	{
+		return 1.f;
+	}
+
+	const UFishSpeciesCatalog* Catalog = UFishSpeciesCatalog::Get();
+	if (!Catalog)
+	{
+		return 1.f;
+	}
+
+	const FEffectiveTackle Eff = GetActiveEffectiveTackle();
+	const FLakeDef* Lake = ULakeCatalog::GetCurrent(GetWorld());
+	return FFishActivity::ComputeLakeActivity(*Catalog, Lake, Eff.SpeciesAttraction, Hours, WeatherId);
+}
+
+EActivityRating UFishingComponent::GetCurrentActivityRating() const
+{
+	return FFishActivity::RateActivity(GetCurrentLakeActivity());
 }
 
 const UFishData* UFishingComponent::SelectSpeciesForBite()
@@ -955,7 +1049,16 @@ const UFishData* UFishingComponent::SelectSpeciesForBite()
 #endif
 	FRandomStream SpeciesRng(Seed);
 	const FLakeDef* Lake = ULakeCatalog::GetCurrent(GetWorld());
-	return PickWeightedSpecies(*Catalog, Eff.SpeciesAttraction, SpeciesRng, Lake);
+
+	bool bApplyActivity = false;
+	float Hours = 12.f;
+	FName WeatherId = NAME_None;
+	if (IsActivityEnabled() && TryGetActivityClock(Hours, WeatherId))
+	{
+		bApplyActivity = true;
+	}
+
+	return PickWeightedSpecies(*Catalog, Eff.SpeciesAttraction, SpeciesRng, Lake, bApplyActivity, Hours, WeatherId);
 }
 
 UPlayerProfileComponent* UFishingComponent::ResolveProfile() const
@@ -3345,6 +3448,285 @@ void UFishingComponent::AutoTest_RunWeatherNet()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunActivity()
+{
+	bool bOk = true;
+	const UFishSpeciesCatalog* Catalog = UFishSpeciesCatalog::Get();
+	const ULakeCatalog* Lakes = ULakeCatalog::Get();
+	const UEquipmentCatalog* Equip = UEquipmentCatalog::Get();
+	const UFishData* Pike = Catalog ? Catalog->Find(FName(TEXT("pike"))) : nullptr;
+	const UFishData* Perch = Catalog ? Catalog->Find(FName(TEXT("perch"))) : nullptr;
+	const UFishData* Zander = Catalog ? Catalog->Find(FName(TEXT("zander"))) : nullptr;
+	const FLakeDef* Lake01 = Lakes ? Lakes->Find(FName(TEXT("lake_01"))) : nullptr;
+	const FEquipmentDef* Spoon = Equip ? Equip->Find(FName(TEXT("lure_spoon"))) : nullptr;
+
+	if (!Catalog || !Pike || !Perch || !Zander || !Lake01 || !Spoon)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTIVITY FAIL missing catalog data"));
+		bOk = false;
+	}
+	else
+	{
+		const FName Clear(TEXT("clear"));
+		const FName Cloudy(TEXT("cloudy"));
+		const FName Fog(TEXT("fog"));
+
+		// --- Species time curves ---
+		const float Pike6 = FFishActivity::ComputeSpeciesActivity(*Pike, 6.f, Clear);
+		const float Pike12 = FFishActivity::ComputeSpeciesActivity(*Pike, 12.f, Clear);
+		const float Pike0 = FFishActivity::ComputeSpeciesActivity(*Pike, 0.f, Clear);
+		const float Zander0 = FFishActivity::ComputeSpeciesActivity(*Zander, 0.f, Clear);
+		const float Zander12 = FFishActivity::ComputeSpeciesActivity(*Zander, 12.f, Clear);
+		const float Perch12 = FFishActivity::ComputeSpeciesActivity(*Perch, 12.f, Clear);
+		const float Perch0 = FFishActivity::ComputeSpeciesActivity(*Perch, 0.f, Clear);
+
+		if (!(Pike6 > Pike12 && Pike12 > Pike0))
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: ACTIVITY FAIL pike curve 6=%.3f 12=%.3f 0=%.3f"), Pike6, Pike12, Pike0);
+			bOk = false;
+		}
+		if (!(Zander0 > Zander12))
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: ACTIVITY FAIL zander night=%.3f day=%.3f"), Zander0, Zander12);
+			bOk = false;
+		}
+		if (!(Perch12 > Perch0))
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: ACTIVITY FAIL perch day=%.3f night=%.3f"), Perch12, Perch0);
+			bOk = false;
+		}
+
+		const float PikeCloudy = FFishActivity::ComputeSpeciesActivity(*Pike, 12.f, Cloudy);
+		const float PikeClear = FFishActivity::ComputeSpeciesActivity(*Pike, 12.f, Clear);
+		const float PerchFog = FFishActivity::ComputeSpeciesActivity(*Perch, 12.f, Fog);
+		const float PerchClear = FFishActivity::ComputeSpeciesActivity(*Perch, 12.f, Clear);
+		if (!(PikeCloudy > PikeClear) || !(PerchFog < PerchClear))
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: ACTIVITY FAIL weather pike cloudy=%.3f clear=%.3f perch fog=%.3f clear=%.3f"),
+				PikeCloudy, PikeClear, PerchFog, PerchClear);
+			bOk = false;
+		}
+
+		// Zero time-weight guard → 1.0 (defensive; live Day/Twilight/Night usually sum to ~1).
+		{
+			const float ZeroBlend = FFishActivity::BlendTimeActivity(2.f, 3.f, 4.f, 0.f, 0.f, 0.f);
+			if (!FMath::IsNearlyEqual(ZeroBlend, 1.f, 0.001f))
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTIVITY FAIL zero-weight blend=%.3f"), ZeroBlend);
+				bOk = false;
+			}
+		}
+
+		// BiteWaitMultiplierFromActivity bounds + monotonic
+		const float W05 = FFishActivity::BiteWaitMultiplierFromActivity(0.5f);
+		const float W10 = FFishActivity::BiteWaitMultiplierFromActivity(1.0f);
+		const float W16 = FFishActivity::BiteWaitMultiplierFromActivity(1.6f);
+		const float WLow = FFishActivity::BiteWaitMultiplierFromActivity(0.1f);
+		const float WHigh = FFishActivity::BiteWaitMultiplierFromActivity(3.0f);
+		if (!FMath::IsNearlyEqual(W05, 2.f, 0.001f)
+			|| !FMath::IsNearlyEqual(W10, 1.f, 0.001f)
+			|| !FMath::IsNearlyEqual(W16, 0.625f, 0.001f)
+			|| !FMath::IsNearlyEqual(WLow, 2.f, 0.001f)
+			|| !FMath::IsNearlyEqual(WHigh, 0.625f, 0.001f)
+			|| !(W05 > W10 && W10 > W16))
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: ACTIVITY FAIL BiteWaitMult 0.5=%.3f 1=%.3f 1.6=%.3f"), W05, W10, W16);
+			bOk = false;
+		}
+
+		if (FFishActivity::RateActivity(0.79f) != EActivityRating::Poor
+			|| FFishActivity::RateActivity(0.8f) != EActivityRating::Normal
+			|| FFishActivity::RateActivity(1.14f) != EActivityRating::Normal
+			|| FFishActivity::RateActivity(1.15f) != EActivityRating::Good
+			|| FFishActivity::RateActivity(1.39f) != EActivityRating::Good
+			|| FFishActivity::RateActivity(1.4f) != EActivityRating::Excellent)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTIVITY FAIL RateActivity thresholds"));
+			bOk = false;
+		}
+
+		// Lake activity: 06:00 clear vs 12:00 clear (≥10% difference)
+		const float Lake6 = FFishActivity::ComputeLakeActivity(
+			*Catalog, Lake01, Spoon->Stats.SpeciesAttraction, 6.f, Clear);
+		const float Lake12 = FFishActivity::ComputeLakeActivity(
+			*Catalog, Lake01, Spoon->Stats.SpeciesAttraction, 12.f, Clear);
+		const float RelDiff = FMath::Abs(Lake6 - Lake12) / FMath::Max(Lake6, Lake12);
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("AutoTest: lake_01 spoon activity 06:00 clear=%.3f 12:00 clear=%.3f (rel diff %.1f%%)"),
+			Lake6, Lake12, RelDiff * 100.f);
+		if (RelDiff < 0.10f || !(Lake6 > Lake12))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTIVITY FAIL lake activity gap"));
+			bOk = false;
+		}
+
+		FLakeDef EmptyLake;
+		EmptyLake.LakeId = FName(TEXT("empty"));
+		const float EmptyAct = FFishActivity::ComputeLakeActivity(
+			*Catalog, &EmptyLake, Spoon->Stats.SpeciesAttraction, 12.f, Clear);
+		if (!FMath::IsNearlyEqual(EmptyAct, 1.f, 0.001f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTIVITY FAIL empty lake=%.3f (want 1)"), EmptyAct);
+			bOk = false;
+		}
+
+		// Species mix under activity (seed 4321, 4000 picks)
+		auto CountShares = [&](float Hours, TMap<FName, int32>& OutCounts)
+		{
+			OutCounts.Empty();
+			OutCounts.Add(FName(TEXT("pike")), 0);
+			OutCounts.Add(FName(TEXT("perch")), 0);
+			OutCounts.Add(FName(TEXT("zander")), 0);
+			FRandomStream Rng(4321);
+			for (int32 i = 0; i < 4000; ++i)
+			{
+				const UFishData* Picked = PickWeightedSpecies(
+					*Catalog, Spoon->Stats.SpeciesAttraction, Rng, Lake01, true, Hours, Clear);
+				if (Picked)
+				{
+					OutCounts.FindOrAdd(Picked->SpeciesId)++;
+				}
+			}
+		};
+
+		TMap<FName, int32> Counts0;
+		TMap<FName, int32> Counts12;
+		CountShares(0.f, Counts0);
+		CountShares(12.f, Counts12);
+
+		const float ZanderShare0 = static_cast<float>(Counts0.FindRef(FName(TEXT("zander")))) / 4000.f;
+		const float ZanderShare12 = static_cast<float>(Counts12.FindRef(FName(TEXT("zander")))) / 4000.f;
+		const float PerchShare0 = static_cast<float>(Counts0.FindRef(FName(TEXT("perch")))) / 4000.f;
+		const float PerchShare12 = static_cast<float>(Counts12.FindRef(FName(TEXT("perch")))) / 4000.f;
+
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("AutoTest: activity mix 00:00 zander=%.1f%% perch=%.1f%% | 12:00 zander=%.1f%% perch=%.1f%%"),
+			ZanderShare0 * 100.f, PerchShare0 * 100.f, ZanderShare12 * 100.f, PerchShare12 * 100.f);
+
+		if (!(ZanderShare0 > ZanderShare12) || !(PerchShare12 > PerchShare0))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTIVITY FAIL species share ordering"));
+			bOk = false;
+		}
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: ACTIVITY OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTIVITY FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunActivityLive()
+{
+	bool bOk = true;
+
+	UWorld* World = GetWorld();
+	ATimeWeatherActor* Actor = nullptr;
+	if (World)
+	{
+		for (TActorIterator<ATimeWeatherActor> It(World); It; ++It)
+		{
+			Actor = *It;
+			break;
+		}
+	}
+
+	if (!Actor || !RodData)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTIVITY LIVE FAIL missing actor/rod"));
+		bOk = false;
+	}
+	else
+	{
+		Actor->DebugSetHour(12.f);
+		Actor->DebugSetWeather(FName(TEXT("clear")));
+
+		// Drive ScheduleBite path without a full cast: spawn a temp lure marker via ActiveLure check.
+		// Use the same multiplier ScheduleBite applies.
+		const float MultNoon = GetActivityBiteWaitMultiplier();
+		const EActivityRating RateNoon = GetCurrentActivityRating();
+		AutoTestLastActivityWaitMult = MultNoon;
+
+		Actor->DebugSetHour(6.f);
+		Actor->DebugSetWeather(FName(TEXT("cloudy")));
+		const float MultDawn = GetActivityBiteWaitMultiplier();
+		const EActivityRating RateDawn = GetCurrentActivityRating();
+
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("AutoTest: activity live noon clear waitX=%.3f rating=%d | dawn cloudy waitX=%.3f rating=%d"),
+			MultNoon, static_cast<int32>(RateNoon), MultDawn, static_cast<int32>(RateDawn));
+
+		if (!(MultDawn < MultNoon - 0.01f))
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: ACTIVITY LIVE FAIL wait mult dawn=%.3f not < noon=%.3f"), MultDawn, MultNoon);
+			bOk = false;
+		}
+
+		if (RateDawn == RateNoon)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTIVITY LIVE FAIL rating unchanged (%d)"),
+				static_cast<int32>(RateNoon));
+			bOk = false;
+		}
+
+		// Exercise ScheduleBite once at dawn/cloudy so AutoTestLastActivityWaitMult matches live path.
+		if (ActiveLure)
+		{
+			DestroyActiveLure();
+		}
+		State = EFishingState::LureInWater;
+		UClass* LureClass = RodData->LureClass ? RodData->LureClass.Get() : ALure::StaticClass();
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = GetOwner();
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ActiveLure = World->SpawnActor<ALure>(LureClass, FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, SpawnParams);
+		if (ActiveLure)
+		{
+			ScheduleBite();
+			if (!FMath::IsNearlyEqual(AutoTestLastActivityWaitMult, MultDawn, 0.01f))
+			{
+				UE_LOG(LogPikeFishing, Error,
+					TEXT("AutoTest: ACTIVITY LIVE FAIL ScheduleBite activityX=%.3f (want %.3f)"),
+					AutoTestLastActivityWaitMult, MultDawn);
+				bOk = false;
+			}
+			ClearBiteTimers();
+			DestroyActiveLure();
+			State = EFishingState::Idle;
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTIVITY LIVE FAIL could not spawn lure"));
+			bOk = false;
+		}
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: ACTIVITY LIVE OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTIVITY LIVE FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -3605,6 +3987,24 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestWeatherQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running weather net checks"));
 					AutoTest_RunWeatherNet();
+				}
+			}
+			else if (AutoTestMode == 26)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestActivityQueued)
+				{
+					bAutoTestActivityQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running activity checks"));
+					AutoTest_RunActivity();
+				}
+			}
+			else if (AutoTestMode == 27)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestActivityQueued)
+				{
+					bAutoTestActivityQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running activity live checks"));
+					AutoTest_RunActivityLive();
 				}
 			}
 			else

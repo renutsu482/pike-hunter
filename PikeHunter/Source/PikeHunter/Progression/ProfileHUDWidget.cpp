@@ -2,6 +2,8 @@
 
 #include "Progression/ProfileHUDWidget.h"
 #include "Progression/PlayerProfileComponent.h"
+#include "Fishing/FishActivity.h"
+#include "Fishing/FishingComponent.h"
 #include "Weather/TimeWeatherSubsystem.h"
 #include "Weather/WeatherCatalog.h"
 #include "Styling/CoreStyle.h"
@@ -112,6 +114,11 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.95f, 1.f)));
 	TimeWeatherText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 13));
 
+	ActivityText = SNew(STextBlock)
+		.Text(NSLOCTEXT("ProfileHUD", "ActivityDefault", "Bite activity: Normal"))
+		.ColorAndOpacity(FSlateColor(FLinearColor::White));
+	ActivityText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
+
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
 		.VAlign(VAlign_Top)
@@ -168,7 +175,15 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.45f))
 			.Visibility(EVisibility::HitTestInvisible)
 			[
-				TimeWeatherText.ToSharedRef()
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					TimeWeatherText.ToSharedRef()
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
+				[
+					ActivityText.ToSharedRef()
+				]
 			]
 		];
 }
@@ -251,5 +266,46 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 
 		TimeWeatherText->SetText(FText::FromString(FString::Printf(
 			TEXT("Day %d  %02d:%02d  %s"), Day, Hour, Minute, *WeatherName)));
+	}
+
+	ActivityRefreshAccumulator += InDeltaTime;
+	if (ActivityRefreshAccumulator >= 0.25f && ActivityText.IsValid())
+	{
+		ActivityRefreshAccumulator = 0.f;
+
+		EActivityRating Rating = EActivityRating::Normal;
+		if (AActor* OwnerActor = Profile->GetOwner())
+		{
+			if (const UFishingComponent* Fishing = OwnerActor->FindComponentByClass<UFishingComponent>())
+			{
+				Rating = Fishing->GetCurrentActivityRating();
+			}
+		}
+
+		FText RatingLabel;
+		FLinearColor RatingColor = FLinearColor::White;
+		switch (Rating)
+		{
+		case EActivityRating::Poor:
+			RatingLabel = NSLOCTEXT("ProfileHUD", "ActivityPoor", "Poor");
+			RatingColor = FLinearColor(0.55f, 0.55f, 0.55f);
+			break;
+		case EActivityRating::Normal:
+			RatingLabel = NSLOCTEXT("ProfileHUD", "ActivityNormal", "Normal");
+			RatingColor = FLinearColor::White;
+			break;
+		case EActivityRating::Good:
+			RatingLabel = NSLOCTEXT("ProfileHUD", "ActivityGood", "Good");
+			RatingColor = FLinearColor(0.45f, 0.95f, 0.45f);
+			break;
+		case EActivityRating::Excellent:
+			RatingLabel = NSLOCTEXT("ProfileHUD", "ActivityExcellent", "Excellent");
+			RatingColor = FLinearColor(1.f, 0.84f, 0.2f);
+			break;
+		}
+
+		ActivityText->SetText(FText::Format(
+			NSLOCTEXT("ProfileHUD", "ActivityLine", "Bite activity: {0}"), RatingLabel));
+		ActivityText->SetColorAndOpacity(FSlateColor(RatingColor));
 	}
 }

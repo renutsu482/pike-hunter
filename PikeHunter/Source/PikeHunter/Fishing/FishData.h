@@ -153,4 +153,25 @@ public:
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Economy")
 	TArray<float> RarityXpMultiplier = {1.0f, 1.3f, 1.8f, 3.0f};
+
+	/** Activity multiplier during daytime (see FFishActivity). Defaults = pike. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Activity", meta=(ClampMin="0.0", ClampMax="3.0"))
+	float ActivityDay = 1.f;
+
+	/** Activity multiplier around dawn/dusk. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Activity", meta=(ClampMin="0.0", ClampMax="3.0"))
+	float ActivityTwilight = 1.7f;
+
+	/** Activity multiplier at night. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Activity", meta=(ClampMin="0.0", ClampMax="3.0"))
+	float ActivityNight = 0.6f;
+
+	/**
+	 * Per-weather activity multipliers (keys: clear / cloudy / rain / fog).
+	 * Missing weather id → 1.0. Populated in UFishData constructor (pike defaults).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Activity")
+	TMap<FName, float> ActivityByWeather;
+
+	UFishData();
 };

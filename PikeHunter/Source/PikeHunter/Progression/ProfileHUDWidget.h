@@ -53,8 +53,10 @@ private:
 	TSharedPtr<STextBlock> LevelUpText;
 	TSharedPtr<STextBlock> SavedText;
 	TSharedPtr<STextBlock> TimeWeatherText;
+	TSharedPtr<STextBlock> ActivityText;
 
 	float LevelUpSecondsRemaining = 0.f;
 	float SavedSecondsRemaining = 0.f;
+	float ActivityRefreshAccumulator = 0.f;
 	bool bBoundDelegates = false;
 };

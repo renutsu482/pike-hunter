@@ -18,6 +18,7 @@ class UFishingHUDWidget;
 class UFishingRodData;
 class UInventoryComponent;
 class UPlayerProfileComponent;
+enum class EActivityRating : uint8;
 
 /**
  * Handles the fishing loop. Input calls the local API, which sends parameterless RPCs.
@@ -81,6 +82,14 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Fishing")
 	ALure* GetActiveLure() const { return ActiveLure; }
+
+	/** Lake activity rating for the equipped lure at the current clock/weather (HUD). */
+	UFUNCTION(BlueprintPure, Category="Fishing")
+	EActivityRating GetCurrentActivityRating() const;
+
+	/** Weighted lake activity (1.0 when activity is disabled or time/weather is missing). */
+	UFUNCTION(BlueprintPure, Category="Fishing")
+	float GetCurrentLakeActivity() const;
 
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
@@ -199,16 +208,32 @@ protected:
 	/**
 	 * Weighted pick helper (shared by bite selection and autotests).
 	 * When Lake is non-null, multiplies each weight by the lake table entry (missing = 0).
+	 * When bApplyActivity is true, also multiplies by FFishActivity::ComputeSpeciesActivity.
 	 * All-zero weights → first catalog species (never crashes).
 	 */
 	static const UFishData* PickWeightedSpecies(
 		const UFishSpeciesCatalog& Catalog,
 		const TMap<FName, float>& Attraction,
 		FRandomStream& Rng,
-		const struct FLakeDef* Lake = nullptr);
+		const struct FLakeDef* Lake = nullptr,
+		bool bApplyActivity = false,
+		float Hours = 12.f,
+		FName WeatherId = NAME_None);
 
 	/** Attraction for SpeciesId; missing key = 1.0. */
 	static float GetSpeciesAttraction(const TMap<FName, float>& Attraction, FName SpeciesId);
+
+	/**
+	 * True when bite wait / species selection should use time+weather activity.
+	 * Autotest modes keep activity off except 26 and 27.
+	 */
+	bool IsActivityEnabled() const;
+
+	/** Bite-wait multiplier from current lake activity (1.0 if disabled / no clock). */
+	float GetActivityBiteWaitMultiplier() const;
+
+	/** Resolve clock + weather for activity; returns false when actor is missing. */
+	bool TryGetActivityClock(float& OutHours, FName& OutWeatherId) const;
 
 	/** Owner's profile component, if any. */
 	UPlayerProfileComponent* ResolveProfile() const;
@@ -295,6 +320,12 @@ protected:
 	/** Auto-test mode 25: time/weather replication flags + soft clock correct (no fight). */
 	void AutoTest_RunWeatherNet();
 
+	/** Auto-test mode 26: pure activity math + species mix under activity (no fight). */
+	void AutoTest_RunActivity();
+
+	/** Auto-test mode 27: live ScheduleBite wait mult + HUD rating under activity (no fight). */
+	void AutoTest_RunActivityLive();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -335,6 +366,8 @@ protected:
 	float AutoTestLastBiteWindow = 0.f;
 	float AutoTestLastCastSpeedMult = 1.f;
 	float AutoTestLastBiteWaitMult = 1.f;
+	/** Activity wait multiplier from the last ScheduleBite (1.0 when activity off). */
+	float AutoTestLastActivityWaitMult = 1.f;
 #endif
 
 	/** Server only. World time when the current fight started. */
@@ -370,6 +403,7 @@ protected:
 	bool bAutoTestSpeciesQueued = false;
 	bool bAutoTestLakeQueued = false;
 	bool bAutoTestWeatherQueued = false;
+	bool bAutoTestActivityQueued = false;
 	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;
 	FTimerHandle AutoTestHookTimerHandle;

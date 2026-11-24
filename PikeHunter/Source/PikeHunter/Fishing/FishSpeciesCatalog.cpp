@@ -8,7 +8,7 @@ UFishSpeciesCatalog::UFishSpeciesCatalog()
 	UFishData* Pike = CreateDefaultSubobject<UFishData>(TEXT("Pike"));
 	Pike->SpeciesId = FName(TEXT("pike"));
 	Pike->BaseSpawnWeight = 1.f;
-	// Remaining fields keep UFishData CDO defaults (Northern Pike).
+	// Remaining fields keep UFishData CDO defaults (Northern Pike), including activity.
 	Species.Add(Pike);
 
 	UFishData* Perch = CreateDefaultSubobject<UFishData>(TEXT("Perch"));
@@ -32,6 +32,14 @@ UFishSpeciesCatalog::UFishSpeciesCatalog()
 	Perch->StaminaDrainRunPerSec = 0.05f;
 	Perch->StaminaDrainPerTensionPerSec = 0.07f;
 	Perch->PullStaminaFloor = 0.6f;
+	Perch->ActivityDay = 1.3f;
+	Perch->ActivityTwilight = 1.0f;
+	Perch->ActivityNight = 0.4f;
+	Perch->ActivityByWeather.Empty();
+	Perch->ActivityByWeather.Add(FName(TEXT("clear")), 1.2f);
+	Perch->ActivityByWeather.Add(FName(TEXT("cloudy")), 1.0f);
+	Perch->ActivityByWeather.Add(FName(TEXT("rain")), 0.8f);
+	Perch->ActivityByWeather.Add(FName(TEXT("fog")), 0.7f);
 	Species.Add(Perch);
 
 	UFishData* Zander = CreateDefaultSubobject<UFishData>(TEXT("Zander"));
@@ -54,6 +62,14 @@ UFishSpeciesCatalog::UFishSpeciesCatalog()
 	Zander->RunDurationMax = 5.f;
 	Zander->HeadShakeChancePerRun = 0.25f;
 	Zander->PullStaminaFloor = 0.7f;
+	Zander->ActivityDay = 0.6f;
+	Zander->ActivityTwilight = 1.4f;
+	Zander->ActivityNight = 1.6f;
+	Zander->ActivityByWeather.Empty();
+	Zander->ActivityByWeather.Add(FName(TEXT("clear")), 0.8f);
+	Zander->ActivityByWeather.Add(FName(TEXT("cloudy")), 1.1f);
+	Zander->ActivityByWeather.Add(FName(TEXT("rain")), 1.2f);
+	Zander->ActivityByWeather.Add(FName(TEXT("fog")), 1.3f);
 	Species.Add(Zander);
 }
 

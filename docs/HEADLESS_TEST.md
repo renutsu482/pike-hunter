@@ -34,12 +34,14 @@ Modlar:
 - `pike.fishing.autotest 23` = savaş yok; **ayrı süreçte**, mod 22'nin bıraktığı `LastLakeId` → `LAKE PERSIST OK`
 - `pike.fishing.autotest 24` = savaş yok; gün/gece matematiği + hava kataloğu + `ATimeWeatherActor` çalışma zamanı → `WEATHER OK`
 - `pike.fishing.autotest 25` = savaş yok; zaman/hava replikasyon bayrakları + saat sapma yumuşatma → `WEATHER NET OK`
-- Süre: mod 1–2, 8–17, 20–25 için ~90 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 26` = savaş yok; tür aktivite matematiği (saat/hava) + göl ortalaması + tür seçim payları → `ACTIVITY OK` (aktivite yalnızca bu modda ve 27'de açık; diğer modlar çarpan 1.0)
+- `pike.fishing.autotest 27` = savaş yok; canlı `ScheduleBite` aktivite bekleme çarpanı + HUD rating (12:00/clear vs 06:00/cloudy) → `ACTIVITY LIVE OK`
+- Süre: mod 1–2, 8–17, 20–27 için ~90 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir); hava seçimi kendi `FRandomStream` (global `FMath::Rand` dokunulmaz)
 - Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21 ve 23 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
-- Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`).
-- Kayıt sürümü: **4** (`LastLakeId`; v1–v3 yüklemede `lake_01`). Zaman/hava kayda yazılmaz.
+- Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç).
+- Kayıt sürümü: **4** (`LastLakeId`; v1–v3 yüklemede `lake_01`). Zaman/hava/aktivite kayda yazılmaz.
 - Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`
 
 ## Kayıt kalıcılığı (mod 9 → sonra ayrı süreçte mod 10)
@@ -338,6 +340,26 @@ AutoTest: WEATHER NET OK
 AutoTest: DONE
 ```
 
+## Beklenen günlük satırları (`autotest 26`)
+
+```
+AutoTest: running activity checks
+AutoTest: lake_01 spoon activity 06:00 clear=N.NNN 12:00 clear=N.NNN (rel diff NN.N%)
+AutoTest: activity mix 00:00 zander=NN.N% perch=NN.N% | 12:00 zander=NN.N% perch=NN.N%
+AutoTest: ACTIVITY OK
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 27`)
+
+```
+AutoTest: running activity live checks
+AutoTest: activity live noon clear waitX=N.NNN rating=N | dawn cloudy waitX=N.NNN rating=N
+Bite scheduled in X.X s (lure x1.00, activity xN.NN)
+AutoTest: ACTIVITY LIVE OK
+AutoTest: DONE
+```
+
 ## Beklenen günlük satırları (`autotest 14`)
 
 ```
@@ -382,7 +404,7 @@ AutoTest: starting charge
 AutoTest: releasing cast
 Cast: power 1.00, speed 2530 cm/s (rod x1.15)
 ...
-Bite scheduled in X.X s (lure x0.85)   # X.X ∈ [3.4, 10.2]
+Bite scheduled in X.X s (lure x0.85, activity x1.00)   # X.X ∈ [3.4, 10.2]; aktivite autotest'te kapalı
 Bite: fish is biting, window 1.7 s
 ...
 Tackle: drag 16.8 kg, reel 6.9 kg @ 225 cm/s, line 16 kg / 6500 cm

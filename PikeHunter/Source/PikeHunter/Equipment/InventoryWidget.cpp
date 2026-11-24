@@ -4,6 +4,8 @@
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/FishData.h"
+#include "Fishing/FishActivity.h"
+#include "Fishing/FishData.h"
 #include "Fishing/FishSpeciesCatalog.h"
 #include "Lake/LakeCatalog.h"
 #include "Progression/PlayerProfileComponent.h"
@@ -111,7 +113,16 @@ namespace InventoryWidgetPrivate
 			const UFishData* Fish = SpeciesCat->Find(Pair.Key);
 			const FString Name = Fish ? Fish->SpeciesName.ToString() : Pair.Key.ToString();
 			const int32 Pct = FMath::RoundToInt(100.f * Pair.Value / Total);
-			Lines.Add(FString::Printf(TEXT("%s  %d%%"), *Name, Pct));
+			FString Line = FString::Printf(TEXT("%s  %d%%"), *Name, Pct);
+			if (Fish)
+			{
+				const FText Best = FFishActivity::BestPeriodLabel(*Fish);
+				if (!Best.IsEmpty())
+				{
+					Line += FString::Printf(TEXT("  (%s)"), *Best.ToString());
+				}
+			}
+			Lines.Add(Line);
 		}
 		return FString::Join(Lines, TEXT("\n"));
 	}
