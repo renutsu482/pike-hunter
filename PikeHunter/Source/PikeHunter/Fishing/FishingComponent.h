@@ -196,11 +196,16 @@ protected:
 	/** Server: pick species for the current bite (catalog + lure attraction). */
 	const UFishData* SelectSpeciesForBite();
 
-	/** Weighted pick helper (shared by bite selection and autotests). */
+	/**
+	 * Weighted pick helper (shared by bite selection and autotests).
+	 * When Lake is non-null, multiplies each weight by the lake table entry (missing = 0).
+	 * All-zero weights → first catalog species (never crashes).
+	 */
 	static const UFishData* PickWeightedSpecies(
 		const UFishSpeciesCatalog& Catalog,
 		const TMap<FName, float>& Attraction,
-		FRandomStream& Rng);
+		FRandomStream& Rng,
+		const struct FLakeDef* Lake = nullptr);
 
 	/** Attraction for SpeciesId; missing key = 1.0. */
 	static float GetSpeciesAttraction(const TMap<FName, float>& Attraction, FName SpeciesId);
@@ -278,6 +283,12 @@ protected:
 	/** Auto-test mode 21: load species stats left by mode 20 (separate process). */
 	void AutoTest_RunSpeciesPersist();
 
+	/** Auto-test mode 22: lake catalog, filter, travel validate, Map menu, LastLakeId (leaves slot). */
+	void AutoTest_RunLake();
+
+	/** Auto-test mode 23: load LastLakeId left by mode 22 (separate process). */
+	void AutoTest_RunLakePersist();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -351,6 +362,7 @@ protected:
 	bool bAutoTestTackleQueued = false;
 	bool bAutoTestTackleLivePrepared = false;
 	bool bAutoTestSpeciesQueued = false;
+	bool bAutoTestLakeQueued = false;
 	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;
 	FTimerHandle AutoTestHookTimerHandle;

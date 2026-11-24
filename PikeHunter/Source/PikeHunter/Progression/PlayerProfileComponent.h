@@ -62,6 +62,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Progression")
 	TMap<FName, float> BestLengthBySpecies;
 
+	/** Last lake the player traveled to (SaveVersion 4+). Not replicated. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Progression")
+	FName LastLakeId = FName(TEXT("lake_01"));
+
 	/** Fired locally when Level increases (server Apply* and client OnRep_Level). */
 	UPROPERTY(BlueprintAssignable, Category="Progression")
 	FOnLevelUp OnLevelUp;

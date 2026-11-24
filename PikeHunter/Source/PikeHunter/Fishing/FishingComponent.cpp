@@ -9,6 +9,7 @@
 #include "Fishing/Lure.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryComponent.h"
+#include "Lake/LakeCatalog.h"
 #include "Progression/PikeSaveGame.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Progression/ProgressionData.h"
@@ -26,7 +27,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20)"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22)"),
 	ECVF_Default);
 #endif
 
@@ -857,7 +858,8 @@ float UFishingComponent::GetSpeciesAttraction(const TMap<FName, float>& Attracti
 const UFishData* UFishingComponent::PickWeightedSpecies(
 	const UFishSpeciesCatalog& Catalog,
 	const TMap<FName, float>& Attraction,
-	FRandomStream& Rng)
+	FRandomStream& Rng,
+	const FLakeDef* Lake)
 {
 	float TotalWeight = 0.f;
 	TArray<float> Weights;
@@ -865,15 +867,26 @@ const UFishData* UFishingComponent::PickWeightedSpecies(
 
 	for (const TObjectPtr<UFishData>& Entry : Catalog.Species)
 	{
-		const float Weight = Entry
-			? Entry->BaseSpawnWeight * GetSpeciesAttraction(Attraction, Entry->SpeciesId)
-			: 0.f;
+		float Weight = 0.f;
+		if (Entry)
+		{
+			Weight = Entry->BaseSpawnWeight * GetSpeciesAttraction(Attraction, Entry->SpeciesId);
+			if (Lake)
+			{
+				Weight *= ULakeCatalog::GetSpeciesWeight(*Lake, Entry->SpeciesId);
+			}
+		}
 		Weights.Add(Weight);
 		TotalWeight += Weight;
 	}
 
 	if (TotalWeight <= KINDA_SMALL_NUMBER || Weights.Num() == 0)
 	{
+		// Safe fallback: first catalog species (never crash on all-zero lake tables).
+		if (Catalog.Species.Num() > 0 && Catalog.Species[0])
+		{
+			return Catalog.Species[0].Get();
+		}
 		return Catalog.Find(FName(TEXT("pike")));
 	}
 
@@ -936,7 +949,8 @@ const UFishData* UFishingComponent::SelectSpeciesForBite()
 	const int32 Seed = FMath::Rand();
 #endif
 	FRandomStream SpeciesRng(Seed);
-	return PickWeightedSpecies(*Catalog, Eff.SpeciesAttraction, SpeciesRng);
+	const FLakeDef* Lake = ULakeCatalog::GetCurrent(GetWorld());
+	return PickWeightedSpecies(*Catalog, Eff.SpeciesAttraction, SpeciesRng, Lake);
 }
 
 UPlayerProfileComponent* UFishingComponent::ResolveProfile() const
@@ -2566,6 +2580,452 @@ void UFishingComponent::AutoTest_RunSpeciesPersist()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunLake()
+{
+	auto TravelResultName = [](ELakeTravelResult Result) -> const TCHAR*
+	{
+		switch (Result)
+		{
+		case ELakeTravelResult::Ok: return TEXT("Ok");
+		case ELakeTravelResult::UnknownLake: return TEXT("UnknownLake");
+		case ELakeTravelResult::LevelTooLow: return TEXT("LevelTooLow");
+		case ELakeTravelResult::MapMissing: return TEXT("MapMissing");
+		case ELakeTravelResult::SameLake: return TEXT("SameLake");
+		case ELakeTravelResult::Busy: return TEXT("Busy");
+		default: return TEXT("?");
+		}
+	};
+
+	auto CountSpeciesPercents = [this](
+		const UFishSpeciesCatalog& Catalog,
+		const TMap<FName, float>& Attraction,
+		const FLakeDef* Lake,
+		int32 SampleCount,
+		int32 Seed,
+		int32& OutPikePct,
+		int32& OutPerchPct,
+		int32& OutZanderPct)
+	{
+		FRandomStream Rng(Seed);
+		int32 PikeCount = 0;
+		int32 PerchCount = 0;
+		int32 ZanderCount = 0;
+		for (int32 i = 0; i < SampleCount; ++i)
+		{
+			const UFishData* Picked = PickWeightedSpecies(Catalog, Attraction, Rng, Lake);
+			if (!Picked)
+			{
+				continue;
+			}
+			if (Picked->SpeciesId == FName(TEXT("pike")))
+			{
+				++PikeCount;
+			}
+			else if (Picked->SpeciesId == FName(TEXT("perch")))
+			{
+				++PerchCount;
+			}
+			else if (Picked->SpeciesId == FName(TEXT("zander")))
+			{
+				++ZanderCount;
+			}
+		}
+		OutPikePct = FMath::RoundToInt(100.f * static_cast<float>(PikeCount) / static_cast<float>(SampleCount));
+		OutPerchPct = FMath::RoundToInt(100.f * static_cast<float>(PerchCount) / static_cast<float>(SampleCount));
+		OutZanderPct = FMath::RoundToInt(100.f * static_cast<float>(ZanderCount) / static_cast<float>(SampleCount));
+	};
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	UInventoryComponent* Inventory = ResolveInventory();
+	const ULakeCatalog* Lakes = ULakeCatalog::Get();
+	const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+	const UEquipmentCatalog* EquipCat = UEquipmentCatalog::Get();
+
+	if (!Profile || !Inventory || !Lakes || !SpeciesCat || !EquipCat)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL missing profile/inventory/catalog"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+
+	// --- Catalog integrity ---
+	if (Lakes->Lakes.Num() != 3)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL expected 3 lakes, got %d"), Lakes->Lakes.Num());
+		bOk = false;
+	}
+
+	TSet<FName> SeenIds;
+	int32 PrevMinLevel = 0;
+	for (const FLakeDef& Lake : Lakes->Lakes)
+	{
+		if (Lake.LakeId.IsNone() || SeenIds.Contains(Lake.LakeId))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL duplicate/empty LakeId"));
+			bOk = false;
+		}
+		SeenIds.Add(Lake.LakeId);
+
+		if (Lake.MinLevel <= PrevMinLevel)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL MinLevel not increasing for %s"),
+				*Lake.LakeId.ToString());
+			bOk = false;
+		}
+		PrevMinLevel = Lake.MinLevel;
+
+		bool bAnyPositive = false;
+		for (const FLakeSpeciesEntry& Entry : Lake.Species)
+		{
+			if (Entry.WeightMultiplier < 0.f)
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL negative weight on %s"),
+					*Lake.LakeId.ToString());
+				bOk = false;
+			}
+			if (!SpeciesCat->Find(Entry.SpeciesId))
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL unknown SpeciesId %s in %s"),
+					*Entry.SpeciesId.ToString(),
+					*Lake.LakeId.ToString());
+				bOk = false;
+			}
+			if (Entry.WeightMultiplier > 0.f)
+			{
+				bAnyPositive = true;
+			}
+		}
+		if (!bAnyPositive)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL no positive species weight in %s"),
+				*Lake.LakeId.ToString());
+			bOk = false;
+		}
+	}
+
+	const FLakeDef* Lake01 = Lakes->Find(FName(TEXT("lake_01")));
+	const FLakeDef* Lake02 = Lakes->Find(FName(TEXT("lake_02")));
+	const FLakeDef* Lake03 = Lakes->Find(FName(TEXT("lake_03")));
+	if (!Lake01 || !Lake02 || !Lake03
+		|| Lake01->MinLevel != 1 || Lake02->MinLevel != 5 || Lake03->MinLevel != 10)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL expected lake_01/02/03 MinLevel 1/5/10"));
+		bOk = false;
+	}
+
+	const FLakeDef* Current = ULakeCatalog::GetCurrent(GetWorld());
+	if (!Current || Current->LakeId != FName(TEXT("lake_01")))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL GetCurrent expected lake_01, got %s"),
+			Current ? *Current->LakeId.ToString() : TEXT("null"));
+		bOk = false;
+	}
+
+	// --- Species filter (lake_01 must match mode-20 spoon percentages) ---
+	const FEquipmentDef* Spoon = EquipCat->Find(FName(TEXT("lure_spoon")));
+	TMap<FName, float> EmptyAttraction;
+	const TMap<FName, float>& SpoonAttr = Spoon ? Spoon->Stats.SpeciesAttraction : EmptyAttraction;
+
+	int32 SpoonPike = 0, SpoonPerch = 0, SpoonZander = 0;
+	int32 Lake01Pike = 0, Lake01Perch = 0, Lake01Zander = 0;
+	CountSpeciesPercents(*SpeciesCat, SpoonAttr, nullptr, 5000, 4321,
+		SpoonPike, SpoonPerch, SpoonZander);
+	CountSpeciesPercents(*SpeciesCat, SpoonAttr, Lake01, 5000, 4321,
+		Lake01Pike, Lake01Perch, Lake01Zander);
+
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: lake filter spoon no-lake pike=%d%% perch=%d%% zander=%d%%"),
+		SpoonPike, SpoonPerch, SpoonZander);
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: lake filter spoon lake_01 pike=%d%% perch=%d%% zander=%d%%"),
+		Lake01Pike, Lake01Perch, Lake01Zander);
+
+	if (SpoonPike != Lake01Pike || SpoonPerch != Lake01Perch || SpoonZander != Lake01Zander)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL lake_01 filter changed mode-20 spoon mix"));
+		bOk = false;
+	}
+
+	int32 Lake03PerchHits = 0;
+	{
+		FRandomStream Rng(4321);
+		for (int32 i = 0; i < 1000; ++i)
+		{
+			const UFishData* Picked = PickWeightedSpecies(*SpeciesCat, EmptyAttraction, Rng, Lake03);
+			if (Picked && Picked->SpeciesId == FName(TEXT("perch")))
+			{
+				++Lake03PerchHits;
+			}
+		}
+	}
+	if (Lake03PerchHits != 0)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL lake_03 spawned perch %d times"), Lake03PerchHits);
+		bOk = false;
+	}
+
+	{
+		FLakeDef OnlyPike;
+		OnlyPike.Species.Add({FName(TEXT("pike")), 1.f});
+		int32 P = 0, Pe = 0, Z = 0;
+		CountSpeciesPercents(*SpeciesCat, EmptyAttraction, &OnlyPike, 200, 99, P, Pe, Z);
+		if (P != 100 || Pe != 0 || Z != 0)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL single-species table pike=%d%% perch=%d%% zander=%d%%"),
+				P, Pe, Z);
+			bOk = false;
+		}
+	}
+
+	{
+		FLakeDef AllZero;
+		AllZero.Species.Add({FName(TEXT("pike")), 0.f});
+		AllZero.Species.Add({FName(TEXT("perch")), 0.f});
+		FRandomStream Rng(1);
+		const UFishData* Picked = PickWeightedSpecies(*SpeciesCat, EmptyAttraction, Rng, &AllZero);
+		if (!Picked)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL all-zero table returned null"));
+			bOk = false;
+		}
+	}
+
+	// --- ValidateTravel branches ---
+	auto LogTravel = [&bOk, Lakes, &TravelResultName](const TCHAR* Label, ELakeTravelResult Got, ELakeTravelResult Want)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: LAKE: %s = %s"),
+			Label,
+			TravelResultName(Got));
+		if (Got != Want)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL %s expected %s got %s"),
+				Label,
+				TravelResultName(Want),
+				TravelResultName(Got));
+			bOk = false;
+		}
+	};
+
+	LogTravel(TEXT("UnknownLake"),
+		ULakeCatalog::ValidateTravel(Lakes, FName(TEXT("lake_missing")), 99, FName(TEXT("lake_01")), true),
+		ELakeTravelResult::UnknownLake);
+	LogTravel(TEXT("SameLake"),
+		ULakeCatalog::ValidateTravel(Lakes, FName(TEXT("lake_01")), 99, FName(TEXT("lake_01")), true),
+		ELakeTravelResult::SameLake);
+	LogTravel(TEXT("LevelTooLow"),
+		ULakeCatalog::ValidateTravel(Lakes, FName(TEXT("lake_02")), 1, FName(TEXT("lake_01")), true),
+		ELakeTravelResult::LevelTooLow);
+	LogTravel(TEXT("MapMissing"),
+		ULakeCatalog::ValidateTravel(Lakes, FName(TEXT("lake_02")), 99, FName(TEXT("lake_01")), false),
+		ELakeTravelResult::MapMissing);
+	LogTravel(TEXT("Ok"),
+		ULakeCatalog::ValidateTravel(Lakes, FName(TEXT("lake_01")), 1, FName(TEXT("lake_02")), true),
+		ELakeTravelResult::Ok);
+
+	// --- Menu page cycle ---
+	Inventory->ToggleMenu();
+	if (!Inventory->IsMenuOpen() || Inventory->GetMenuPage() != EMenuPage::Inventory)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL menu open Inventory"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(+1);
+	if (Inventory->GetMenuPage() != EMenuPage::Shop)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext -> Shop"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(+1);
+	if (Inventory->GetMenuPage() != EMenuPage::Map)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext -> Map"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(+1);
+	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext wrap -> Inventory"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(-1);
+	if (Inventory->GetMenuPage() != EMenuPage::Map)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PagePrev -> Map"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(-1);
+	if (Inventory->GetMenuPage() != EMenuPage::Shop)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PagePrev -> Shop"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(-1);
+	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PagePrev wrap -> Inventory"));
+		bOk = false;
+	}
+
+	// Map: locked lake Confirm → level message, no travel; current lake Confirm → no-op.
+	Inventory->CycleMenuPage(+1); // Shop
+	Inventory->CycleMenuPage(+1); // Map
+	if (Inventory->GetMenuPage() != EMenuPage::Map)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL not on Map page"));
+		bOk = false;
+	}
+
+	// Select lake_02 (index 1) — locked at level 1.
+	Inventory->MenuMove(0, 1);
+	Inventory->MenuConfirm();
+	{
+		const FString Msg = Inventory->GetMenuStatusMessage();
+		if (!Msg.Contains(TEXT("Level")) && !Msg.Contains(TEXT("level")) && !Msg.Contains(TEXT("Lv")))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL locked lake message was '%s'"), *Msg);
+			bOk = false;
+		}
+	}
+
+	// Select lake_01 (index 0) — current → silent no-op (MenuMove clears status).
+	Inventory->MenuMove(0, -1);
+	Inventory->MenuConfirm();
+	if (!Inventory->GetMenuStatusMessage().IsEmpty())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL current lake confirm message '%s'"),
+			*Inventory->GetMenuStatusMessage());
+		bOk = false;
+	}
+
+	Inventory->MenuClose();
+
+	// --- LastLakeId default + save/load + v3 migration ---
+	if (Profile->LastLakeId != FName(TEXT("lake_01")))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL default LastLakeId=%s"),
+			*Profile->LastLakeId.ToString());
+		bOk = false;
+	}
+
+	Profile->LastLakeId = FName(TEXT("lake_02"));
+	if (!Profile->SaveProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL SaveProfile lake_02"));
+		bOk = false;
+	}
+	Profile->LastLakeId = FName(TEXT("lake_01"));
+	if (!Profile->LoadProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL LoadProfile lake_02"));
+		bOk = false;
+	}
+	else if (Profile->LastLakeId != FName(TEXT("lake_02")))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL reload LastLakeId=%s"),
+			*Profile->LastLakeId.ToString());
+		bOk = false;
+	}
+
+	// Hand-craft a SaveVersion=3 slot; LoadProfile must migrate LastLakeId to lake_01 and keep money/xp.
+	{
+		const int32 KeepMoney = Profile->Money;
+		const int32 KeepXp = Profile->Xp;
+
+		UPikeSaveGame* V3 = Cast<UPikeSaveGame>(
+			UGameplayStatics::CreateSaveGameObject(UPikeSaveGame::StaticClass()));
+		if (!V3)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL create v3 save"));
+			bOk = false;
+		}
+		else
+		{
+			V3->SaveVersion = 3;
+			V3->Money = KeepMoney;
+			V3->Xp = KeepXp;
+			V3->TotalCatches = Profile->TotalCatches;
+			V3->BestLengthCm = Profile->BestLengthCm;
+			V3->Trophies = Profile->Trophies;
+			V3->CatchCountBySpecies = Profile->CatchCountBySpecies;
+			V3->BestLengthBySpecies = Profile->BestLengthBySpecies;
+			V3->LastLakeId = FName(TEXT("lake_03")); // ignored on v3 load
+			if (UInventoryComponent* Inv = ResolveInventory())
+			{
+				Inv->CopyToSave(V3->OwnedItems, V3->EquippedItems);
+			}
+			const FString Slot = Profile->GetSaveSlotName();
+			if (!UGameplayStatics::SaveGameToSlot(V3, Slot, UPikeSaveGame::UserIndex))
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL write v3 slot"));
+				bOk = false;
+			}
+			else if (!Profile->LoadProfile())
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL load v3 slot"));
+				bOk = false;
+			}
+			else if (Profile->LastLakeId != FName(TEXT("lake_01"))
+				|| Profile->Money != KeepMoney
+				|| Profile->Xp != KeepXp)
+			{
+				UE_LOG(LogPikeFishing, Error,
+					TEXT("AutoTest: LAKE FAIL v3 migration lake=%s money=%d xp=%d (want lake_01 %d %d)"),
+					*Profile->LastLakeId.ToString(),
+					Profile->Money,
+					Profile->Xp,
+					KeepMoney,
+					KeepXp);
+				bOk = false;
+			}
+		}
+	}
+
+	// Leave slot with LastLakeId=lake_02 for mode 23.
+	Profile->LastLakeId = FName(TEXT("lake_02"));
+	if (!Profile->SaveProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL final SaveProfile"));
+		bOk = false;
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: LAKE OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunLakePersist()
+{
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	if (!Profile)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE PERSIST FAIL missing profile"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	if (Profile->LastLakeId == FName(TEXT("lake_02")))
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: LAKE PERSIST OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE PERSIST FAIL LastLakeId=%s (want lake_02)"),
+			*Profile->LastLakeId.ToString());
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -2790,6 +3250,24 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestSpeciesQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running species persist checks"));
 					AutoTest_RunSpeciesPersist();
+				}
+			}
+			else if (AutoTestMode == 22)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestLakeQueued)
+				{
+					bAutoTestLakeQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running lake checks"));
+					AutoTest_RunLake();
+				}
+			}
+			else if (AutoTestMode == 23)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestLakeQueued)
+				{
+					bAutoTestLakeQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running lake persist checks"));
+					AutoTest_RunLakePersist();
 				}
 			}
 			else

@@ -1,10 +1,14 @@
-// Pike Hunter - C++-only Tab inventory / shop screen.
+// Pike Hunter - C++-only Tab inventory / shop / map screen.
 
 #include "Equipment/InventoryWidget.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryComponent.h"
+#include "Fishing/FishData.h"
+#include "Fishing/FishSpeciesCatalog.h"
+#include "Lake/LakeCatalog.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "GameFramework/Actor.h"
+#include "Misc/PackageName.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -72,6 +76,62 @@ namespace InventoryWidgetPrivate
 		}
 		return FString::Join(Lines, TEXT("\n"));
 	}
+
+	FString FormatLakeSpeciesPercents(const FLakeDef& Lake)
+	{
+		const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+		if (!SpeciesCat)
+		{
+			return TEXT("");
+		}
+
+		float Total = 0.f;
+		TArray<TPair<FName, float>> Weights;
+		for (const FLakeSpeciesEntry& Entry : Lake.Species)
+		{
+			if (Entry.WeightMultiplier <= 0.f)
+			{
+				continue;
+			}
+			const UFishData* Fish = SpeciesCat->Find(Entry.SpeciesId);
+			const float Base = Fish ? Fish->BaseSpawnWeight : 1.f;
+			const float W = Base * Entry.WeightMultiplier;
+			Weights.Add({Entry.SpeciesId, W});
+			Total += W;
+		}
+
+		if (Total <= KINDA_SMALL_NUMBER)
+		{
+			return NSLOCTEXT("Inventory", "LakeNoSpecies", "No species listed").ToString();
+		}
+
+		TArray<FString> Lines;
+		for (const TPair<FName, float>& Pair : Weights)
+		{
+			const UFishData* Fish = SpeciesCat->Find(Pair.Key);
+			const FString Name = Fish ? Fish->SpeciesName.ToString() : Pair.Key.ToString();
+			const int32 Pct = FMath::RoundToInt(100.f * Pair.Value / Total);
+			Lines.Add(FString::Printf(TEXT("%s  %d%%"), *Name, Pct));
+		}
+		return FString::Join(Lines, TEXT("\n"));
+	}
+
+	FString LakeStatusLabel(const FLakeDef& Lake, FName CurrentLakeId, int32 PlayerLevel)
+	{
+		if (Lake.LakeId == CurrentLakeId)
+		{
+			return NSLOCTEXT("Inventory", "LakeCurrent", "CURRENT").ToString();
+		}
+		if (PlayerLevel < Lake.MinLevel)
+		{
+			return FString::Printf(TEXT("Lv %d required"), Lake.MinLevel);
+		}
+		if (!FPackageName::DoesPackageExist(Lake.MapPath))
+		{
+			return NSLOCTEXT("Inventory", "LakeMapSoon", "Map coming soon").ToString();
+		}
+		return NSLOCTEXT("Inventory", "LakeTravel", "Travel").ToString();
+	}
 }
 
 void UInventoryWidget::SetInventoryComponent(UInventoryComponent* InComponent)
@@ -94,7 +154,7 @@ TSharedRef<SWidget> UInventoryWidget::RebuildWidget()
 	PageTitleText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 22));
 
 	PageHintText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Q/E or LB/RB: switch page")))
+		.Text(NSLOCTEXT("Inventory", "PageHint", "Q/E or LB/RB: switch page"))
 		.ColorAndOpacity(FSlateColor(FLinearColor(0.75f, 0.75f, 0.75f)))
 		.Justification(ETextJustify::Center);
 
@@ -241,7 +301,10 @@ void UInventoryWidget::RefreshTexts()
 		return;
 	}
 
-	const bool bShop = Inv->GetMenuPage() == EMenuPage::Shop;
+	const EMenuPage Page = Inv->GetMenuPage();
+	const bool bShop = Page == EMenuPage::Shop;
+	const bool bMap = Page == EMenuPage::Map;
+
 	int32 Coins = 0;
 	int32 Level = 1;
 	if (const AActor* Owner = Inv->GetOwner())
@@ -253,17 +316,37 @@ void UInventoryWidget::RefreshTexts()
 		}
 	}
 
+	const FLakeDef* CurrentLake = ULakeCatalog::GetCurrent(Inv->GetWorld());
+	const FName CurrentLakeId = CurrentLake ? CurrentLake->LakeId : NAME_None;
+	const FString CurrentLakeName = CurrentLake
+		? CurrentLake->DisplayName.ToString()
+		: NSLOCTEXT("Inventory", "UnknownLake", "Unknown").ToString();
+
 	if (PageTitleText.IsValid())
 	{
-		const FString Title = bShop
-			? TEXT("[SHOP]   inventory")
-			: TEXT("[INVENTORY]   shop");
+		FString Title;
+		if (bMap)
+		{
+			Title = FString::Printf(TEXT("[MAP]   inventory   shop"));
+		}
+		else if (bShop)
+		{
+			Title = TEXT("[SHOP]   inventory   map");
+		}
+		else
+		{
+			Title = TEXT("[INVENTORY]   shop   map");
+		}
 		PageTitleText->SetText(FText::FromString(Title));
 	}
 
 	if (ProfileText.IsValid())
 	{
-		ProfileText->SetText(FText::FromString(FString::Printf(TEXT("Coins: %d   Level %d"), Coins, Level)));
+		ProfileText->SetText(FText::FromString(FString::Printf(
+			TEXT("Coins: %d   Level %d   |   %s"),
+			Coins,
+			Level,
+			*CurrentLakeName)));
 	}
 
 	const int32 CatIndex = Inv->GetSelectedCategoryIndex();
@@ -271,110 +354,73 @@ void UInventoryWidget::RefreshTexts()
 
 	if (TabText.IsValid())
 	{
-		FString Tabs;
-		for (int32 i = 0; i < EquipmentCategoryCount; ++i)
+		if (bMap)
 		{
-			const EEquipmentCategory Category = static_cast<EEquipmentCategory>(i);
-			const FString Label = InventoryWidgetPrivate::CategoryLabel(Category);
-			if (i == CatIndex)
-			{
-				Tabs += FString::Printf(TEXT("[%s]"), *Label);
-			}
-			else
-			{
-				Tabs += Label;
-			}
-			if (i + 1 < EquipmentCategoryCount)
-			{
-				Tabs += TEXT("  |  ");
-			}
+			TabText->SetText(NSLOCTEXT("Inventory", "MapTabs", "Select a lake"));
+			TabText->SetVisibility(EVisibility::Visible);
 		}
-		TabText->SetText(FText::FromString(Tabs));
-	}
-
-	const TArray<const FEquipmentDef*> Items = Inv->GetMenuItems();
-
-	if (!bShop && Items.Num() == 0)
-	{
-		for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+		else
 		{
-			if (!ItemRowTexts[i].IsValid())
+			FString Tabs;
+			for (int32 i = 0; i < EquipmentCategoryCount; ++i)
 			{
-				continue;
-			}
-			if (i == 0)
-			{
-				ItemRowTexts[i]->SetText(FText::FromString(TEXT("Nothing here yet. Visit the Shop.")));
-				ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(FLinearColor(0.7f, 0.7f, 0.7f)));
-			}
-			else
-			{
-				ItemRowTexts[i]->SetText(FText::GetEmpty());
-			}
-		}
-
-		if (DetailTitleText.IsValid())
-		{
-			DetailTitleText->SetText(FText::GetEmpty());
-		}
-		if (DetailDescText.IsValid())
-		{
-			DetailDescText->SetText(FText::GetEmpty());
-		}
-		if (DetailStatsText.IsValid())
-		{
-			DetailStatsText->SetText(FText::GetEmpty());
-		}
-	}
-	else
-	{
-		for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
-		{
-			if (!ItemRowTexts[i].IsValid())
-			{
-				continue;
-			}
-
-			if (!Items.IsValidIndex(i) || !Items[i])
-			{
-				ItemRowTexts[i]->SetText(FText::GetEmpty());
-				continue;
-			}
-
-			const FEquipmentDef& Def = *Items[i];
-			const bool bOwned = Inv->OwnsItem(Def.Id);
-			const bool bEquipped = Inv->GetEquipped(Def.Category) == Def.Id;
-			const bool bSelected = (i == ItemIndex);
-
-			FString Line = Def.DisplayName.ToString();
-			FLinearColor Color = FLinearColor(0.9f, 0.9f, 0.9f);
-
-			if (bShop)
-			{
-				if (bOwned)
+				const EEquipmentCategory Category = static_cast<EEquipmentCategory>(i);
+				const FString Label = InventoryWidgetPrivate::CategoryLabel(Category);
+				if (i == CatIndex)
 				{
-					Line += TEXT("  [OWNED]");
-					Color = FLinearColor(0.65f, 0.85f, 0.65f);
-				}
-				else if (Level < Def.RequiredLevel)
-				{
-					Line += FString::Printf(TEXT("  [Lvl %d needed]"), Def.RequiredLevel);
-					Color = FLinearColor(0.95f, 0.35f, 0.35f);
+					Tabs += FString::Printf(TEXT("[%s]"), *Label);
 				}
 				else
 				{
-					Line += FString::Printf(TEXT("  [Price %d coins]"), Def.Price);
-					Color = (Coins >= Def.Price)
-						? FLinearColor(0.45f, 0.9f, 0.45f)
-						: FLinearColor(0.55f, 0.55f, 0.55f);
+					Tabs += Label;
 				}
+				if (i + 1 < EquipmentCategoryCount)
+				{
+					Tabs += TEXT("  |  ");
+				}
+			}
+			TabText->SetText(FText::FromString(Tabs));
+			TabText->SetVisibility(EVisibility::Visible);
+		}
+	}
+
+	if (bMap)
+	{
+		const TArray<const FLakeDef*> Lakes = Inv->GetMenuLakes();
+		for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+		{
+			if (!ItemRowTexts[i].IsValid())
+			{
+				continue;
+			}
+
+			if (!Lakes.IsValidIndex(i) || !Lakes[i])
+			{
+				ItemRowTexts[i]->SetText(FText::GetEmpty());
+				continue;
+			}
+
+			const FLakeDef& Lake = *Lakes[i];
+			const bool bSelected = (i == ItemIndex);
+			const FString Status = InventoryWidgetPrivate::LakeStatusLabel(Lake, CurrentLakeId, Level);
+			FString Line = FString::Printf(TEXT("%s  [%s]"), *Lake.DisplayName.ToString(), *Status);
+			FLinearColor Color = FLinearColor(0.9f, 0.9f, 0.9f);
+
+			if (Lake.LakeId == CurrentLakeId)
+			{
+				Color = FLinearColor(0.65f, 0.85f, 0.65f);
+			}
+			else if (Level < Lake.MinLevel)
+			{
+				Color = FLinearColor(0.95f, 0.35f, 0.35f);
+			}
+			else if (!FPackageName::DoesPackageExist(Lake.MapPath))
+			{
+				Color = FLinearColor(0.55f, 0.55f, 0.55f);
 			}
 			else
 			{
-				if (bEquipped)
-				{
-					Line += TEXT("  [EQUIPPED]");
-				}
+				Color = FLinearColor(0.45f, 0.9f, 0.45f);
 			}
 
 			if (bSelected)
@@ -387,20 +433,144 @@ void UInventoryWidget::RefreshTexts()
 			ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(Color));
 		}
 
-		const FEquipmentDef* Selected = Items.IsValidIndex(ItemIndex) ? Items[ItemIndex] : nullptr;
+		const FLakeDef* Selected = Lakes.IsValidIndex(ItemIndex) ? Lakes[ItemIndex] : nullptr;
 		if (DetailTitleText.IsValid())
 		{
 			DetailTitleText->SetText(Selected ? Selected->DisplayName : FText::GetEmpty());
 		}
 		if (DetailDescText.IsValid())
 		{
-			DetailDescText->SetText(Selected ? Selected->Description : FText::GetEmpty());
+			if (Selected)
+			{
+				DetailDescText->SetText(FText::Format(
+					NSLOCTEXT("Inventory", "LakeDetailDesc", "{0}\nRequired level: {1}"),
+					Selected->Description,
+					FText::AsNumber(Selected->MinLevel)));
+			}
+			else
+			{
+				DetailDescText->SetText(FText::GetEmpty());
+			}
 		}
 		if (DetailStatsText.IsValid())
 		{
 			DetailStatsText->SetText(Selected
-				? FText::FromString(InventoryWidgetPrivate::FormatNonNeutralStats(Selected->Stats))
+				? FText::FromString(InventoryWidgetPrivate::FormatLakeSpeciesPercents(*Selected))
 				: FText::GetEmpty());
+		}
+	}
+	else
+	{
+		const TArray<const FEquipmentDef*> Items = Inv->GetMenuItems();
+
+		if (!bShop && Items.Num() == 0)
+		{
+			for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+			{
+				if (!ItemRowTexts[i].IsValid())
+				{
+					continue;
+				}
+				if (i == 0)
+				{
+					ItemRowTexts[i]->SetText(NSLOCTEXT("Inventory", "EmptyInv", "Nothing here yet. Visit the Shop."));
+					ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(FLinearColor(0.7f, 0.7f, 0.7f)));
+				}
+				else
+				{
+					ItemRowTexts[i]->SetText(FText::GetEmpty());
+				}
+			}
+
+			if (DetailTitleText.IsValid())
+			{
+				DetailTitleText->SetText(FText::GetEmpty());
+			}
+			if (DetailDescText.IsValid())
+			{
+				DetailDescText->SetText(FText::GetEmpty());
+			}
+			if (DetailStatsText.IsValid())
+			{
+				DetailStatsText->SetText(FText::GetEmpty());
+			}
+		}
+		else
+		{
+			for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+			{
+				if (!ItemRowTexts[i].IsValid())
+				{
+					continue;
+				}
+
+				if (!Items.IsValidIndex(i) || !Items[i])
+				{
+					ItemRowTexts[i]->SetText(FText::GetEmpty());
+					continue;
+				}
+
+				const FEquipmentDef& Def = *Items[i];
+				const bool bOwned = Inv->OwnsItem(Def.Id);
+				const bool bEquipped = Inv->GetEquipped(Def.Category) == Def.Id;
+				const bool bSelected = (i == ItemIndex);
+
+				FString Line = Def.DisplayName.ToString();
+				FLinearColor Color = FLinearColor(0.9f, 0.9f, 0.9f);
+
+				if (bShop)
+				{
+					if (bOwned)
+					{
+						Line += TEXT("  [OWNED]");
+						Color = FLinearColor(0.65f, 0.85f, 0.65f);
+					}
+					else if (Level < Def.RequiredLevel)
+					{
+						Line += FString::Printf(TEXT("  [Lvl %d needed]"), Def.RequiredLevel);
+						Color = FLinearColor(0.95f, 0.35f, 0.35f);
+					}
+					else
+					{
+						Line += FString::Printf(TEXT("  [Price %d coins]"), Def.Price);
+						Color = (Coins >= Def.Price)
+							? FLinearColor(0.45f, 0.9f, 0.45f)
+							: FLinearColor(0.55f, 0.55f, 0.55f);
+					}
+				}
+				else
+				{
+					if (bEquipped)
+					{
+						Line += TEXT("  [EQUIPPED]");
+					}
+				}
+
+				if (bSelected)
+				{
+					Line = FString::Printf(TEXT("> %s"), *Line);
+					Color = FLinearColor(1.f, 0.95f, 0.55f);
+				}
+
+				ItemRowTexts[i]->SetText(FText::FromString(Line));
+				ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(Color));
+			}
+
+			const FEquipmentDef* Selected = Items.IsValidIndex(ItemIndex) ? Items[ItemIndex] : nullptr;
+			if (DetailTitleText.IsValid())
+			{
+				DetailTitleText->SetText(Selected ? Selected->DisplayName : FText::GetEmpty());
+			}
+			if (DetailDescText.IsValid())
+			{
+				DetailDescText->SetText(Selected ? Selected->Description : FText::GetEmpty());
+			}
+			if (DetailStatsText.IsValid())
+			{
+				DetailStatsText->SetText(Selected
+					? FText::FromString(InventoryWidgetPrivate::FormatNonNeutralStats(Selected->Stats))
+					: FText::GetEmpty());
+			}
 		}
 	}
 
@@ -413,7 +583,18 @@ void UInventoryWidget::RefreshTexts()
 
 	if (HintText.IsValid())
 	{
-		HintText->SetText(FText::FromString(bShop ? TEXT("Enter/A: buy") : TEXT("Enter/A: equip")));
+		if (bMap)
+		{
+			HintText->SetText(NSLOCTEXT("Inventory", "MapHint", "Enter/A: travel"));
+		}
+		else if (bShop)
+		{
+			HintText->SetText(NSLOCTEXT("Inventory", "ShopHint", "Enter/A: buy"));
+		}
+		else
+		{
+			HintText->SetText(NSLOCTEXT("Inventory", "InvHint", "Enter/A: equip"));
+		}
 	}
 }
 

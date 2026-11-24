@@ -5,9 +5,11 @@
 #include "Equipment/InventoryWidget.h"
 #include "Fishing/FishingComponent.h"
 #include "Progression/PlayerProfileComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/App.h"
+#include "Misc/PackageName.h"
 #include "Net/UnrealNetwork.h"
 
 DEFINE_LOG_CATEGORY(LogPikeInventory);
@@ -563,17 +565,29 @@ void UInventoryComponent::ToggleMenu()
 	ClampSelection();
 }
 
-void UInventoryComponent::ToggleMenuPage()
+void UInventoryComponent::CycleMenuPage(int32 Delta)
 {
-	if (!bMenuOpen)
+	if (!bMenuOpen || Delta == 0)
 	{
 		return;
 	}
 
-	MenuPage = (MenuPage == EMenuPage::Inventory) ? EMenuPage::Shop : EMenuPage::Inventory;
+	int32 Page = static_cast<int32>(MenuPage);
+	Page = (Page + Delta) % MenuPageCount;
+	if (Page < 0)
+	{
+		Page += MenuPageCount;
+	}
+	MenuPage = static_cast<EMenuPage>(Page);
 	SelectedItemIndex = 0;
 	MenuStatusMessage.Reset();
+	LastMenuMessage = FText::GetEmpty();
 	ClampSelection();
+}
+
+void UInventoryComponent::ToggleMenuPage()
+{
+	CycleMenuPage(+1);
 }
 
 void UInventoryComponent::MenuClose()
@@ -585,6 +599,11 @@ void UInventoryComponent::MenuClose()
 
 TArray<const FEquipmentDef*> UInventoryComponent::GetMenuItems() const
 {
+	if (MenuPage == EMenuPage::Map)
+	{
+		return TArray<const FEquipmentDef*>();
+	}
+
 	const UEquipmentCatalog* Cat = ResolveCatalog();
 	if (!Cat)
 	{
@@ -603,6 +622,23 @@ TArray<const FEquipmentDef*> UInventoryComponent::GetMenuItems() const
 	}
 
 	return Items;
+}
+
+TArray<const FLakeDef*> UInventoryComponent::GetMenuLakes() const
+{
+	TArray<const FLakeDef*> Result;
+	const ULakeCatalog* Cat = ULakeCatalog::Get();
+	if (!Cat)
+	{
+		return Result;
+	}
+
+	Result.Reserve(Cat->Lakes.Num());
+	for (const FLakeDef& Lake : Cat->Lakes)
+	{
+		Result.Add(&Lake);
+	}
+	return Result;
 }
 
 FText UInventoryComponent::GetLastMenuMessage() const
@@ -635,6 +671,14 @@ void UInventoryComponent::ClampSelection()
 {
 	SelectedCategoryIndex = FMath::Clamp(SelectedCategoryIndex, 0, EquipmentCategoryCount - 1);
 
+	if (MenuPage == EMenuPage::Map)
+	{
+		const TArray<const FLakeDef*> Lakes = GetMenuLakes();
+		const int32 MaxIndex = FMath::Max(Lakes.Num() - 1, 0);
+		SelectedItemIndex = FMath::Clamp(SelectedItemIndex, 0, MaxIndex);
+		return;
+	}
+
 	const TArray<const FEquipmentDef*> Items = GetMenuItems();
 	const int32 MaxIndex = FMath::Max(Items.Num() - 1, 0);
 	SelectedItemIndex = FMath::Clamp(SelectedItemIndex, 0, MaxIndex);
@@ -644,6 +688,21 @@ void UInventoryComponent::MenuMove(int32 DeltaCategory, int32 DeltaItem)
 {
 	if (!bMenuOpen)
 	{
+		return;
+	}
+
+	if (MenuPage == EMenuPage::Map)
+	{
+		// Map has no category tabs; up/down select lakes.
+		if (DeltaItem != 0)
+		{
+			const TArray<const FLakeDef*> Lakes = GetMenuLakes();
+			const int32 Count = FMath::Max(Lakes.Num(), 1);
+			SelectedItemIndex = (SelectedItemIndex + DeltaItem + Count) % Count;
+		}
+		MenuStatusMessage.Reset();
+		LastMenuMessage = FText::GetEmpty();
+		ClampSelection();
 		return;
 	}
 
@@ -661,6 +720,7 @@ void UInventoryComponent::MenuMove(int32 DeltaCategory, int32 DeltaItem)
 	}
 
 	MenuStatusMessage.Reset();
+	LastMenuMessage = FText::GetEmpty();
 	ClampSelection();
 }
 
@@ -668,6 +728,46 @@ void UInventoryComponent::MenuConfirm()
 {
 	if (!bMenuOpen)
 	{
+		return;
+	}
+
+	if (MenuPage == EMenuPage::Map)
+	{
+		const TArray<const FLakeDef*> Lakes = GetMenuLakes();
+		if (!Lakes.IsValidIndex(SelectedItemIndex) || !Lakes[SelectedItemIndex])
+		{
+			return;
+		}
+
+		const FLakeDef& Lake = *Lakes[SelectedItemIndex];
+		const ULakeCatalog* LakeCat = ULakeCatalog::Get();
+		const FLakeDef* Current = ULakeCatalog::GetCurrent(GetWorld());
+		const FName CurrentId = Current ? Current->LakeId : NAME_None;
+
+		int32 Level = 1;
+		if (const UPlayerProfileComponent* Profile = ResolveProfile())
+		{
+			Level = Profile->GetLevel();
+		}
+
+		const bool bMapExists = FPackageName::DoesPackageExist(Lake.MapPath);
+		const ELakeTravelResult Preview = ULakeCatalog::ValidateTravel(
+			LakeCat, Lake.LakeId, Level, CurrentId, bMapExists);
+
+		if (Preview == ELakeTravelResult::SameLake)
+		{
+			return;
+		}
+
+		if (Preview == ELakeTravelResult::LevelTooLow)
+		{
+			SetMenuMessage(FText::Format(
+				NSLOCTEXT("Inventory", "LakeLevelTooLow", "Level {0} required"),
+				FText::AsNumber(Lake.MinLevel)));
+			return;
+		}
+
+		TravelToLake(Lake.LakeId);
 		return;
 	}
 
@@ -694,4 +794,116 @@ void UInventoryComponent::MenuConfirm()
 	}
 
 	BuyItem(Def.Id);
+}
+
+void UInventoryComponent::TravelToLake(FName LakeId)
+{
+	if (LakeId.IsNone())
+	{
+		return;
+	}
+	Server_TravelToLake(LakeId);
+}
+
+void UInventoryComponent::Server_TravelToLake_Implementation(FName LakeId)
+{
+	auto Reject = [this, LakeId](ELakeTravelResult Result, const FString& Reason)
+	{
+		UE_LOG(LogPikeInventory, Log, TEXT("Travel: rejected %s (reason: %s)"),
+			*LakeId.ToString(),
+			*Reason);
+		Client_TravelResult(Result, LakeId);
+	};
+
+	const UFishingComponent* Fishing = ResolveFishing();
+	if (Fishing && Fishing->GetState() != EFishingState::Idle)
+	{
+		Reject(ELakeTravelResult::Busy, TEXT("busy"));
+		return;
+	}
+
+	const ULakeCatalog* LakeCat = ULakeCatalog::Get();
+	const FLakeDef* Target = LakeCat ? LakeCat->Find(LakeId) : nullptr;
+	if (!Target)
+	{
+		Reject(ELakeTravelResult::UnknownLake, TEXT("unknown lake"));
+		return;
+	}
+
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	if (!Profile)
+	{
+		Reject(ELakeTravelResult::Busy, TEXT("busy"));
+		return;
+	}
+
+	const FLakeDef* Current = ULakeCatalog::GetCurrent(GetWorld());
+	const FName CurrentId = Current ? Current->LakeId : NAME_None;
+	const bool bMapExists = FPackageName::DoesPackageExist(Target->MapPath);
+	const ELakeTravelResult Result = ULakeCatalog::ValidateTravel(
+		LakeCat, LakeId, Profile->GetLevel(), CurrentId, bMapExists);
+
+	if (Result != ELakeTravelResult::Ok)
+	{
+		Reject(Result, TEXT("validate failed"));
+		return;
+	}
+
+	Profile->LastLakeId = LakeId;
+	Profile->SaveProfile();
+
+	UE_LOG(LogPikeInventory, Log, TEXT("Travel: to %s (%s)"),
+		*LakeId.ToString(),
+		*Target->MapPath);
+
+	Client_TravelResult(ELakeTravelResult::Ok, LakeId);
+
+	if (UWorld* World = GetWorld())
+	{
+		World->ServerTravel(Target->MapPath, true);
+	}
+}
+
+void UInventoryComponent::Client_TravelResult_Implementation(ELakeTravelResult Result, FName LakeId)
+{
+	const ULakeCatalog* LakeCat = ULakeCatalog::Get();
+	const FLakeDef* Def = LakeCat ? LakeCat->Find(LakeId) : nullptr;
+	const FString DisplayName = Def ? Def->DisplayName.ToString() : LakeId.ToString();
+
+	FText Message;
+	switch (Result)
+	{
+	case ELakeTravelResult::Ok:
+		Message = FText::Format(
+			NSLOCTEXT("Inventory", "TravelOk", "Traveling to {0}..."),
+			FText::FromString(DisplayName));
+		break;
+	case ELakeTravelResult::UnknownLake:
+		Message = NSLOCTEXT("Inventory", "TravelUnknown", "Unknown lake");
+		break;
+	case ELakeTravelResult::LevelTooLow:
+		Message = Def
+			? FText::Format(
+				NSLOCTEXT("Inventory", "LakeLevelTooLow", "Level {0} required"),
+				FText::AsNumber(Def->MinLevel))
+			: NSLOCTEXT("Inventory", "TravelLevel", "Level too low");
+		break;
+	case ELakeTravelResult::MapMissing:
+		Message = NSLOCTEXT("Inventory", "TravelMapMissing", "Map coming soon");
+		break;
+	case ELakeTravelResult::SameLake:
+		Message = FText::GetEmpty();
+		break;
+	case ELakeTravelResult::Busy:
+		Message = NSLOCTEXT("Inventory", "TravelBusy", "Busy");
+		break;
+	default:
+		Message = NSLOCTEXT("Inventory", "TravelFail", "Cannot travel");
+		break;
+	}
+
+	if (!Message.IsEmpty())
+	{
+		SetMenuMessage(Message);
+	}
 }

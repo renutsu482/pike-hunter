@@ -30,11 +30,14 @@ Modlar:
 - `pike.fishing.autotest 19` = zander zorla + iyi bot → `Landed` (20–50 sn) → `Catch: Zander ...` → **Sell** → `DONE`
 - `pike.fishing.autotest 20` = savaş yok; yem tür seçimi yüzdeleri + tür sayaçları/rekorlar/trofe ağırlık → `SPECIES OK` (slotu **silmeden** bırakır)
 - `pike.fishing.autotest 21` = savaş yok; **ayrı süreçte**, mod 20'nin bıraktığı tür istatistikleri → `SPECIES PERSIST OK`
-- Süre: mod 1–2, 8–17, 20–21 için ~90 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 22` = savaş yok; göl kataloğu / tür süzme / ValidateTravel / Map menü / LastLakeId → `LAKE OK` (slotu **silmeden** bırakır; `LastLakeId=lake_02`)
+- `pike.fishing.autotest 23` = savaş yok; **ayrı süreçte**, mod 22'nin bıraktığı `LastLakeId` → `LAKE PERSIST OK`
+- Süre: mod 1–2, 8–17, 20–23 için ~90 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir)
-- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15 ve 21 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
+- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21 ve 23 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
 - Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`).
+- Kayıt sürümü: **4** (`LastLakeId`; v1–v3 yüklemede `lake_01`).
 
 ## Kayıt kalıcılığı (mod 9 → sonra ayrı süreçte mod 10)
 
@@ -277,6 +280,40 @@ Doğrulama: swimbait zander > spoon zander, spoon perch > swimbait perch, jerkba
 Save: loaded slot 'AutoTest_Profile' ...
 AutoTest: running species persist checks
 AutoTest: SPECIES PERSIST OK
+AutoTest: DONE
+```
+
+## Göl kataloğu + kalıcılık (mod 22 → sonra ayrı süreçte mod 23)
+
+```powershell
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 22"
+# DONE → LAKE OK
+
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 23"
+# DONE → LAKE PERSIST OK
+```
+
+## Beklenen günlük satırları (`autotest 22`)
+
+```
+AutoTest: running lake checks
+AutoTest: lake filter spoon no-lake pike=NN% perch=NN% zander=NN%
+AutoTest: lake filter spoon lake_01 pike=NN% perch=NN% zander=NN%   # aynı yüzdeler
+AutoTest: LAKE: UnknownLake = UnknownLake
+AutoTest: LAKE: SameLake = SameLake
+AutoTest: LAKE: LevelTooLow = LevelTooLow
+AutoTest: LAKE: MapMissing = MapMissing
+AutoTest: LAKE: Ok = Ok
+AutoTest: LAKE OK
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 23`)
+
+```
+Save: loaded slot 'AutoTest_Profile' ...
+AutoTest: running lake persist checks
+AutoTest: LAKE PERSIST OK
 AutoTest: DONE
 ```
 

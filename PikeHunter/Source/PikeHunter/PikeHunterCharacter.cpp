@@ -280,7 +280,7 @@ void APikeHunterCharacter::OnMenuPagePrev()
 {
 	if (InventoryComponent && InventoryComponent->IsMenuOpen())
 	{
-		InventoryComponent->ToggleMenuPage();
+		InventoryComponent->CycleMenuPage(-1);
 	}
 }
 
@@ -288,7 +288,7 @@ void APikeHunterCharacter::OnMenuPageNext()
 {
 	if (InventoryComponent && InventoryComponent->IsMenuOpen())
 	{
-		InventoryComponent->ToggleMenuPage();
+		InventoryComponent->CycleMenuPage(+1);
 	}
 }
 

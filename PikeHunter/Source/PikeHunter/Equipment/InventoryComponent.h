@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Equipment/EquipmentTypes.h"
+#include "Lake/LakeCatalog.h"
 #include "InventoryComponent.generated.h"
 
 class UEquipmentCatalog;
@@ -103,6 +104,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
 	void ToggleMenu();
 
+	/** Cycle pages: +1 = next (Inventory→Shop→Map→…), -1 = previous. */
+	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
+	void CycleMenuPage(int32 Delta);
+
+	/** Forward cycle (kept for older call sites). */
 	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
 	void ToggleMenuPage();
 
@@ -124,19 +130,31 @@ public:
 	/** Items shown for the current page + category (owned-only on Inventory). */
 	TArray<const FEquipmentDef*> GetMenuItems() const;
 
+	/** Lakes listed on the Map page (catalog order). */
+	TArray<const FLakeDef*> GetMenuLakes() const;
+
 	/** Short-lived local status line (empty when expired). */
 	FText GetLastMenuMessage() const;
 
 	UFUNCTION(BlueprintPure, Category="InventoryMenu")
 	FString GetMenuStatusMessage() const;
 
+	/** Local: request server-validated travel to a lake. */
+	void TravelToLake(FName LakeId);
+
 protected:
 
 	UFUNCTION(Server, Reliable)
 	void Server_EquipItem(FName ItemId);
 
+	UFUNCTION(Server, Reliable)
+	void Server_TravelToLake(FName LakeId);
+
 	UFUNCTION(Client, Reliable)
 	void Client_ShopResult(EShopResult Result, FName ItemId);
+
+	UFUNCTION(Client, Reliable)
+	void Client_TravelResult(ELakeTravelResult Result, FName LakeId);
 
 	UPlayerProfileComponent* ResolveProfile() const;
 	UFishingComponent* ResolveFishing() const;

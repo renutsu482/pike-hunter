@@ -1,5 +1,5 @@
 // Pike Hunter - versioned USaveGame for the player profile.
-// Bump SaveVersion when the layout changes (v2 = inventory/equipment).
+// Bump SaveVersion when the layout changes (v2 = inventory, v3 = species, v4 = lake).
 
 #pragma once
 
@@ -9,7 +9,7 @@
 #include "PikeSaveGame.generated.h"
 
 /**
- * Persisted player profile (money, XP, catches, trophies, inventory).
+ * Persisted player profile (money, XP, catches, trophies, inventory, last lake).
  * Level is not stored; it is recomputed from XP on load.
  */
 UCLASS()
@@ -21,7 +21,7 @@ public:
 
 	/** Bump when adding/removing fields so LoadProfile can adapt. */
 	UPROPERTY(SaveGame)
-	int32 SaveVersion = 3;
+	int32 SaveVersion = 4;
 
 	UPROPERTY(SaveGame)
 	int32 Money = 0;
@@ -55,13 +55,17 @@ public:
 	UPROPERTY(SaveGame)
 	TArray<FName> EquippedItems;
 
+	/** Last selected lake id (SaveVersion 4+; older saves → lake_01). */
+	UPROPERTY(SaveGame)
+	FName LastLakeId = FName(TEXT("lake_01"));
+
 	/** Default slot for the real player profile (never used by headless autotests). */
 	static const FString DefaultSlotName;
 
 	static constexpr int32 UserIndex = 0;
 
 	/** Highest SaveVersion this build understands. */
-	static constexpr int32 CurrentSaveVersion = 3;
+	static constexpr int32 CurrentSaveVersion = 4;
 
 	/** Slot used by pike.fishing.autotest so tests never touch the real Profile. */
 	static const FString AutoTestSlotName;

@@ -145,7 +145,8 @@ void UPlayerProfileComponent::BeginPlay()
 			&& AutoTestMode != 10
 			&& AutoTestMode != 12
 			&& AutoTestMode != 15
-			&& AutoTestMode != 21)
+			&& AutoTestMode != 21
+			&& AutoTestMode != 23)
 		{
 			DeleteSlot(GetSaveSlotName());
 		}
@@ -230,6 +231,7 @@ void UPlayerProfileComponent::ResetProfileToDefaults()
 	Trophies.Reset();
 	CatchCountBySpecies.Reset();
 	BestLengthBySpecies.Reset();
+	LastLakeId = FName(TEXT("lake_01"));
 	PreviousReplicatedLevel = 1;
 }
 
@@ -295,6 +297,7 @@ bool UPlayerProfileComponent::SaveProfile()
 	SaveObject->Trophies = Trophies;
 	SaveObject->CatchCountBySpecies = CatchCountBySpecies;
 	SaveObject->BestLengthBySpecies = BestLengthBySpecies;
+	SaveObject->LastLakeId = LastLakeId.IsNone() ? FName(TEXT("lake_01")) : LastLakeId;
 
 	if (UInventoryComponent* Inventory = OwnerActor->FindComponentByClass<UInventoryComponent>())
 	{
@@ -370,6 +373,17 @@ bool UPlayerProfileComponent::LoadProfile()
 		CatchCountBySpecies.Reset();
 		BestLengthBySpecies.Reset();
 	}
+
+	// v3 and older have no LastLakeId → default Green Lake.
+	if (Loaded->SaveVersion >= 4 && !Loaded->LastLakeId.IsNone())
+	{
+		LastLakeId = Loaded->LastLakeId;
+	}
+	else
+	{
+		LastLakeId = FName(TEXT("lake_01"));
+	}
+
 	Level = ComputeLevelFromXp(Xp);
 	PreviousReplicatedLevel = Level;
 
