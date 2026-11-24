@@ -17,6 +17,22 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPikeSave, Log, All);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLevelUp, int32, NewLevel);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnProfileSaved);
 
+/** Compact replicated catch record for one discovered species (Journal menu). */
+USTRUCT(BlueprintType)
+struct FSpeciesRecord
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Progression")
+	FName SpeciesId = NAME_None;
+
+	UPROPERTY(BlueprintReadOnly, Category="Progression")
+	int32 Count = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category="Progression")
+	float BestLengthCm = 0.f;
+};
+
 /**
  * Replicated player profile. Decisions (sell / trophy / release) are applied on the server only.
  * ProgressionData may be left empty to use UProgressionData CDO defaults.
@@ -53,6 +69,13 @@ public:
 
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Progression")
 	TArray<FCaughtFish> Trophies;
+
+	/**
+	 * Discovered species only (rebuilt from CatchCount/BestLength maps).
+	 * Clients use this for the Journal page; TMaps stay server-only.
+	 */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Progression")
+	TArray<FSpeciesRecord> SpeciesRecords;
 
 	/** Catches per SpeciesId (SaveVersion 3+). Server-only (TMap cannot replicate). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Progression")
@@ -109,6 +132,13 @@ public:
 	void ApplyRelease(const FCaughtFish& Fish, const UFishData& FishData);
 
 	/**
+	 * Server: sell a trophy by weight-sorted display index (heaviest = 0).
+	 * Coins = floor(ComputeSalePrice * 0.6), min 1. No XP, no catch counters, no quests.
+	 * Autosaves on success. Returns coins earned, or 0 if rejected.
+	 */
+	int32 SellTrophy(int32 SortedIndex);
+
+	/**
 	 * Server: add quest reward money/XP without recording a catch or re-entering quests.
 	 * Does not autosave (caller saves).
 	 */
@@ -119,6 +149,15 @@ public:
 
 	/** Sale price in coins (C++ helper; not exposed to Blueprints — UHT disallows USTRUCT refs). */
 	static int32 ComputeSalePrice(const FCaughtFish& Fish, const UFishData& FishData);
+
+	/** Trophy-room resale: floor(sale * 0.6), at least 1. */
+	static int32 ComputeTrophySalePrice(const FCaughtFish& Fish, const UFishData& FishData);
+
+	/** Rebuild SpeciesRecords from CatchCountBySpecies / BestLengthBySpecies (catalog order). */
+	void RebuildSpeciesRecords();
+
+	/** Indices into Trophies sorted by WeightKg descending (stable on ties). */
+	TArray<int32> GetTrophyIndicesSortedByWeight() const;
 
 	/** Base XP before sell/trophy/release factors. */
 	static int32 ComputeXp(const FCaughtFish& Fish, const UFishData& FishData);
@@ -167,7 +206,7 @@ protected:
 	/** Adds XP, updates Level, broadcasts OnLevelUp when it rises. */
 	void GrantXp(int32 Amount);
 
-	/** Updates total + per-species catch stats. */
+	/** Updates total + per-species catch stats and rebuilds SpeciesRecords. */
 	void RecordCatch(const FCaughtFish& Fish);
 
 	UPROPERTY()

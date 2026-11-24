@@ -8,6 +8,7 @@
 #include "Fishing/FishSpeciesCatalog.h"
 #include "Lake/LakeCatalog.h"
 #include "Progression/PlayerProfileComponent.h"
+#include "Progression/ProgressionData.h"
 #include "Quests/QuestCatalog.h"
 #include "Quests/QuestComponent.h"
 #include "GameFramework/Actor.h"
@@ -148,6 +149,51 @@ namespace InventoryWidgetPrivate
 			return NSLOCTEXT("Inventory", "LakeMapSoon", "Map coming soon").ToString();
 		}
 		return NSLOCTEXT("Inventory", "LakeTravel", "Travel").ToString();
+	}
+
+	const TCHAR* RarityLabel(EFishRarity Rarity)
+	{
+		switch (Rarity)
+		{
+		case EFishRarity::Legendary: return TEXT("Legendary");
+		case EFishRarity::Rare: return TEXT("Rare");
+		case EFishRarity::Uncommon: return TEXT("Uncommon");
+		case EFishRarity::Common:
+		default: return TEXT("Common");
+		}
+	}
+
+	const FSpeciesRecord* FindSpeciesRecord(const UPlayerProfileComponent* Profile, FName SpeciesId)
+	{
+		if (!Profile || SpeciesId.IsNone())
+		{
+			return nullptr;
+		}
+		for (const FSpeciesRecord& Rec : Profile->SpeciesRecords)
+		{
+			if (Rec.SpeciesId == SpeciesId && Rec.Count > 0)
+			{
+				return &Rec;
+			}
+		}
+		return nullptr;
+	}
+
+	FString PageTitleLine(EMenuPage Page)
+	{
+		auto Mark = [Page](EMenuPage Want, const TCHAR* Label) -> FString
+		{
+			return Page == Want
+				? FString::Printf(TEXT("[%s]"), Label)
+				: FString(Label);
+		};
+		return FString::Printf(TEXT("%s  %s  %s  %s  %s  %s"),
+			*Mark(EMenuPage::Inventory, TEXT("inv")),
+			*Mark(EMenuPage::Shop, TEXT("shop")),
+			*Mark(EMenuPage::Map, TEXT("map")),
+			*Mark(EMenuPage::Quests, TEXT("quests")),
+			*Mark(EMenuPage::Journal, TEXT("journal")),
+			*Mark(EMenuPage::Trophies, TEXT("trophies")));
 	}
 }
 
@@ -324,15 +370,19 @@ void UInventoryWidget::RefreshTexts()
 	const bool bShop = Page == EMenuPage::Shop;
 	const bool bMap = Page == EMenuPage::Map;
 	const bool bQuests = Page == EMenuPage::Quests;
+	const bool bJournal = Page == EMenuPage::Journal;
+	const bool bTrophies = Page == EMenuPage::Trophies;
 
 	int32 Coins = 0;
 	int32 Level = 1;
+	const UPlayerProfileComponent* ProfileComp = nullptr;
 	if (const AActor* Owner = Inv->GetOwner())
 	{
-		if (const UPlayerProfileComponent* Profile = Owner->FindComponentByClass<UPlayerProfileComponent>())
+		ProfileComp = Owner->FindComponentByClass<UPlayerProfileComponent>();
+		if (ProfileComp)
 		{
-			Coins = Profile->GetMoney();
-			Level = Profile->GetLevel();
+			Coins = ProfileComp->GetMoney();
+			Level = ProfileComp->GetLevel();
 		}
 	}
 
@@ -344,24 +394,7 @@ void UInventoryWidget::RefreshTexts()
 
 	if (PageTitleText.IsValid())
 	{
-		FString Title;
-		if (bQuests)
-		{
-			Title = TEXT("inventory   shop   map   [QUESTS]");
-		}
-		else if (bMap)
-		{
-			Title = TEXT("inventory   shop   [MAP]   quests");
-		}
-		else if (bShop)
-		{
-			Title = TEXT("inventory   [SHOP]   map   quests");
-		}
-		else
-		{
-			Title = TEXT("[INVENTORY]   shop   map   quests");
-		}
-		PageTitleText->SetText(FText::FromString(Title));
+		PageTitleText->SetText(FText::FromString(InventoryWidgetPrivate::PageTitleLine(Page)));
 	}
 
 	if (ProfileText.IsValid())
@@ -386,6 +419,38 @@ void UInventoryWidget::RefreshTexts()
 		else if (bQuests)
 		{
 			TabText->SetText(NSLOCTEXT("Inventory", "QuestTabs", "Daily and milestones"));
+			TabText->SetVisibility(EVisibility::Visible);
+		}
+		else if (bJournal)
+		{
+			int32 Discovered = 0;
+			const TArray<const UFishData*> AllSpecies = Inv->GetMenuSpecies();
+			if (ProfileComp)
+			{
+				for (const UFishData* Fish : AllSpecies)
+				{
+					if (Fish && InventoryWidgetPrivate::FindSpeciesRecord(ProfileComp, Fish->SpeciesId))
+					{
+						++Discovered;
+					}
+				}
+			}
+			TabText->SetText(FText::FromString(
+				UInventoryComponent::FormatJournalDiscoveredHeader(Discovered, AllSpecies.Num())));
+			TabText->SetVisibility(EVisibility::Visible);
+		}
+		else if (bTrophies)
+		{
+			const int32 Count = ProfileComp ? ProfileComp->Trophies.Num() : 0;
+			int32 Cap = 10;
+			if (ProfileComp)
+			{
+				if (const UProgressionData* Prog = ProfileComp->ResolveProgressionData())
+				{
+					Cap = Prog->TrophyCapacity;
+				}
+			}
+			TabText->SetText(FText::FromString(FString::Printf(TEXT("Trophy room %d/%d"), Count, Cap)));
 			TabText->SetVisibility(EVisibility::Visible);
 		}
 		else
@@ -413,7 +478,216 @@ void UInventoryWidget::RefreshTexts()
 		}
 	}
 
-	if (bQuests)
+	if (bJournal)
+	{
+		const TArray<const UFishData*> Species = Inv->GetMenuSpecies();
+		for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+		{
+			if (!ItemRowTexts[i].IsValid())
+			{
+				continue;
+			}
+			if (!Species.IsValidIndex(i) || !Species[i])
+			{
+				ItemRowTexts[i]->SetText(FText::GetEmpty());
+				continue;
+			}
+
+			const UFishData* Fish = Species[i];
+			const FSpeciesRecord* Rec = InventoryWidgetPrivate::FindSpeciesRecord(ProfileComp, Fish->SpeciesId);
+			FString Line = UInventoryComponent::FormatJournalSpeciesRow(Fish, Rec);
+			FLinearColor Color = Rec
+				? FLinearColor(0.9f, 0.9f, 0.9f)
+				: FLinearColor(0.55f, 0.55f, 0.55f);
+			if (i == ItemIndex)
+			{
+				Line = FString::Printf(TEXT("> %s"), *Line);
+				Color = FLinearColor(1.f, 0.95f, 0.55f);
+			}
+			ItemRowTexts[i]->SetText(FText::FromString(Line));
+			ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(Color));
+		}
+
+		const UFishData* Selected = Species.IsValidIndex(ItemIndex) ? Species[ItemIndex] : nullptr;
+		const FSpeciesRecord* SelRec = Selected
+			? InventoryWidgetPrivate::FindSpeciesRecord(ProfileComp, Selected->SpeciesId)
+			: nullptr;
+		const bool bDiscovered = SelRec != nullptr;
+
+		if (DetailTitleText.IsValid())
+		{
+			if (!Selected)
+			{
+				DetailTitleText->SetText(FText::GetEmpty());
+			}
+			else if (bDiscovered)
+			{
+				DetailTitleText->SetText(Selected->SpeciesName);
+			}
+			else
+			{
+				DetailTitleText->SetText(NSLOCTEXT("Inventory", "JournalUnknown", "???"));
+			}
+		}
+		if (DetailDescText.IsValid())
+		{
+			if (Selected)
+			{
+				const FString Lakes = UInventoryComponent::FormatLakesForSpecies(Selected->SpeciesId);
+				DetailDescText->SetText(FText::Format(
+					NSLOCTEXT("Inventory", "JournalLakes", "Lakes: {0}"),
+					FText::FromString(Lakes.IsEmpty() ? TEXT("-") : Lakes)));
+			}
+			else
+			{
+				DetailDescText->SetText(FText::GetEmpty());
+			}
+		}
+		if (DetailStatsText.IsValid())
+		{
+			if (Selected)
+			{
+				const FText Activity = UInventoryComponent::FormatJournalActivityLabel(*Selected, bDiscovered);
+				if (bDiscovered && SelRec)
+				{
+					DetailStatsText->SetText(FText::Format(
+						NSLOCTEXT("Inventory", "JournalDetail", "Caught: {0}\nBest: {1} cm\n{2}"),
+						FText::AsNumber(SelRec->Count),
+						FText::AsNumber(FMath::RoundToInt(SelRec->BestLengthCm)),
+						Activity));
+				}
+				else
+				{
+					DetailStatsText->SetText(FText::Format(
+						NSLOCTEXT("Inventory", "JournalHint", "Activity: {0}"),
+						Activity));
+				}
+			}
+			else
+			{
+				DetailStatsText->SetText(FText::GetEmpty());
+			}
+		}
+	}
+	else if (bTrophies)
+	{
+		const TArray<FCaughtFish> Trophies = Inv->GetMenuTrophiesSorted();
+		if (Trophies.Num() == 0)
+		{
+			for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+			{
+				if (!ItemRowTexts[i].IsValid())
+				{
+					continue;
+				}
+				if (i == 0)
+				{
+					ItemRowTexts[i]->SetText(NSLOCTEXT("Inventory", "TrophyEmpty",
+						"No trophies yet. Press T on the catch screen to keep a fish."));
+					ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(FLinearColor(0.7f, 0.7f, 0.7f)));
+				}
+				else
+				{
+					ItemRowTexts[i]->SetText(FText::GetEmpty());
+				}
+			}
+			if (DetailTitleText.IsValid())
+			{
+				DetailTitleText->SetText(FText::GetEmpty());
+			}
+			if (DetailDescText.IsValid())
+			{
+				DetailDescText->SetText(FText::GetEmpty());
+			}
+			if (DetailStatsText.IsValid())
+			{
+				DetailStatsText->SetText(FText::GetEmpty());
+			}
+		}
+		else
+		{
+			const int32 VisibleCount = ItemRowTexts.Num();
+			int32 FirstVisible = 0;
+			if (Trophies.Num() > VisibleCount)
+			{
+				FirstVisible = FMath::Clamp(ItemIndex - VisibleCount + 1, 0, Trophies.Num() - VisibleCount);
+			}
+
+			for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+			{
+				if (!ItemRowTexts[i].IsValid())
+				{
+					continue;
+				}
+				const int32 Ti = FirstVisible + i;
+				if (!Trophies.IsValidIndex(Ti))
+				{
+					ItemRowTexts[i]->SetText(FText::GetEmpty());
+					continue;
+				}
+
+				const FCaughtFish& Fish = Trophies[Ti];
+				FString Line = FString::Printf(TEXT("%s   %.0f cm   %.1f kg   %s"),
+					*Fish.SpeciesName.ToString(),
+					Fish.LengthCm,
+					Fish.WeightKg,
+					InventoryWidgetPrivate::RarityLabel(Fish.Rarity));
+				FLinearColor Color = FLinearColor(0.9f, 0.9f, 0.9f);
+				if (Ti == ItemIndex)
+				{
+					Line = FString::Printf(TEXT("> %s"), *Line);
+					Color = FLinearColor(1.f, 0.95f, 0.55f);
+				}
+				ItemRowTexts[i]->SetText(FText::FromString(Line));
+				ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(Color));
+			}
+
+			const FCaughtFish* Selected = Trophies.IsValidIndex(ItemIndex) ? &Trophies[ItemIndex] : nullptr;
+			if (DetailTitleText.IsValid())
+			{
+				DetailTitleText->SetText(Selected ? Selected->SpeciesName : FText::GetEmpty());
+			}
+			if (DetailDescText.IsValid())
+			{
+				if (Selected)
+				{
+					DetailDescText->SetText(FText::Format(
+						NSLOCTEXT("Inventory", "TrophyDetail", "{0} cm  |  {1} kg  |  {2}"),
+						FText::AsNumber(FMath::RoundToInt(Selected->LengthCm)),
+						FText::FromString(FString::Printf(TEXT("%.1f"), Selected->WeightKg)),
+						FText::FromString(InventoryWidgetPrivate::RarityLabel(Selected->Rarity))));
+				}
+				else
+				{
+					DetailDescText->SetText(FText::GetEmpty());
+				}
+			}
+			if (DetailStatsText.IsValid())
+			{
+				if (Selected)
+				{
+					const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+					const UFishData* FishData = SpeciesCat ? SpeciesCat->Find(Selected->SpeciesId) : nullptr;
+					if (!FishData)
+					{
+						FishData = GetDefault<UFishData>();
+					}
+					const int32 Sale = FishData
+						? UPlayerProfileComponent::ComputeTrophySalePrice(*Selected, *FishData)
+						: 1;
+					DetailStatsText->SetText(FText::Format(
+						NSLOCTEXT("Inventory", "TrophyStats", "Fight: {0} s\nSell value: {1} coins"),
+						FText::FromString(FString::Printf(TEXT("%.1f"), Selected->FightSeconds)),
+						FText::AsNumber(Sale)));
+				}
+				else
+				{
+					DetailStatsText->SetText(FText::GetEmpty());
+				}
+			}
+		}
+	}
+	else if (bQuests)
 	{
 		const UQuestComponent* QuestComp = nullptr;
 		if (const AActor* Owner = Inv->GetOwner())
@@ -788,6 +1062,14 @@ void UInventoryWidget::RefreshTexts()
 		if (bQuests)
 		{
 			HintText->SetText(NSLOCTEXT("Inventory", "QuestHint", "Rewards are automatic"));
+		}
+		else if (bJournal)
+		{
+			HintText->SetText(NSLOCTEXT("Inventory", "JournalHintKey", "Browse species records"));
+		}
+		else if (bTrophies)
+		{
+			HintText->SetText(NSLOCTEXT("Inventory", "TrophyHint", "Enter/A: sell trophy"));
 		}
 		else if (bMap)
 		{

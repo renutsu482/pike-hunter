@@ -3,6 +3,7 @@
 #include "Progression/PlayerProfileComponent.h"
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/FishData.h"
+#include "Fishing/FishSpeciesCatalog.h"
 #include "Progression/PikeSaveGame.h"
 #include "Progression/ProfileHUDWidget.h"
 #include "Progression/ProgressionData.h"
@@ -126,6 +127,7 @@ void UPlayerProfileComponent::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(UPlayerProfileComponent, TotalCatches);
 	DOREPLIFETIME(UPlayerProfileComponent, BestLengthCm);
 	DOREPLIFETIME(UPlayerProfileComponent, Trophies);
+	DOREPLIFETIME(UPlayerProfileComponent, SpeciesRecords);
 }
 
 void UPlayerProfileComponent::BeginPlay()
@@ -234,6 +236,7 @@ void UPlayerProfileComponent::ResetProfileToDefaults()
 	Trophies.Reset();
 	CatchCountBySpecies.Reset();
 	BestLengthBySpecies.Reset();
+	SpeciesRecords.Reset();
 	LastLakeId = FName(TEXT("lake_01"));
 	PreviousReplicatedLevel = 1;
 
@@ -394,6 +397,7 @@ bool UPlayerProfileComponent::LoadProfile()
 		CatchCountBySpecies.Reset();
 		BestLengthBySpecies.Reset();
 	}
+	RebuildSpeciesRecords();
 
 	// v3 and older have no LastLakeId → default Green Lake.
 	if (Loaded->SaveVersion >= 4 && !Loaded->LastLakeId.IsNone())
@@ -458,6 +462,74 @@ int32 UPlayerProfileComponent::ComputeSalePrice(const FCaughtFish& Fish, const U
 {
 	const float Mult = PlayerProfilePrivate::RarityMultiplier(FishData.RarityPriceMultiplier, Fish.Rarity, 1.f);
 	return FMath::RoundToInt(Fish.WeightKg * FishData.PricePerKg * Mult);
+}
+
+int32 UPlayerProfileComponent::ComputeTrophySalePrice(const FCaughtFish& Fish, const UFishData& FishData)
+{
+	return FMath::Max(1, FMath::FloorToInt(static_cast<float>(ComputeSalePrice(Fish, FishData)) * 0.6f));
+}
+
+void UPlayerProfileComponent::RebuildSpeciesRecords()
+{
+	SpeciesRecords.Reset();
+
+	const UFishSpeciesCatalog* Catalog = UFishSpeciesCatalog::Get();
+	if (Catalog)
+	{
+		for (const TObjectPtr<UFishData>& Entry : Catalog->Species)
+		{
+			if (!Entry || Entry->SpeciesId.IsNone())
+			{
+				continue;
+			}
+			const int32 Count = CatchCountBySpecies.FindRef(Entry->SpeciesId);
+			if (Count <= 0)
+			{
+				continue;
+			}
+
+			FSpeciesRecord Rec;
+			Rec.SpeciesId = Entry->SpeciesId;
+			Rec.Count = Count;
+			Rec.BestLengthCm = BestLengthBySpecies.FindRef(Entry->SpeciesId);
+			SpeciesRecords.Add(Rec);
+		}
+		return;
+	}
+
+	for (const TPair<FName, int32>& Pair : CatchCountBySpecies)
+	{
+		if (Pair.Key.IsNone() || Pair.Value <= 0)
+		{
+			continue;
+		}
+		FSpeciesRecord Rec;
+		Rec.SpeciesId = Pair.Key;
+		Rec.Count = Pair.Value;
+		Rec.BestLengthCm = BestLengthBySpecies.FindRef(Pair.Key);
+		SpeciesRecords.Add(Rec);
+	}
+}
+
+TArray<int32> UPlayerProfileComponent::GetTrophyIndicesSortedByWeight() const
+{
+	TArray<int32> Order;
+	Order.Reserve(Trophies.Num());
+	for (int32 i = 0; i < Trophies.Num(); ++i)
+	{
+		Order.Add(i);
+	}
+	Order.Sort([this](const int32 A, const int32 B)
+	{
+		const float Wa = Trophies[A].WeightKg;
+		const float Wb = Trophies[B].WeightKg;
+		if (!FMath::IsNearlyEqual(Wa, Wb))
+		{
+			return Wa > Wb;
+		}
+		return A < B;
+	});
+	return Order;
 }
 
 int32 UPlayerProfileComponent::ComputeXp(const FCaughtFish& Fish, const UFishData& FishData)
@@ -531,6 +603,60 @@ void UPlayerProfileComponent::RecordCatch(const FCaughtFish& Fish)
 			BestLengthBySpecies.Add(Fish.SpeciesId, Fish.LengthCm);
 		}
 	}
+
+	RebuildSpeciesRecords();
+}
+
+int32 UPlayerProfileComponent::SellTrophy(int32 SortedIndex)
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return 0;
+	}
+
+	const TArray<int32> Order = GetTrophyIndicesSortedByWeight();
+	if (!Order.IsValidIndex(SortedIndex))
+	{
+		UE_LOG(LogPikeProfile, Log, TEXT("Profile: sell trophy rejected (invalid index %d, count %d)"),
+			SortedIndex,
+			Order.Num());
+		return 0;
+	}
+
+	const int32 RawIndex = Order[SortedIndex];
+	if (!Trophies.IsValidIndex(RawIndex))
+	{
+		return 0;
+	}
+
+	const FCaughtFish Fish = Trophies[RawIndex];
+	const UFishSpeciesCatalog* Catalog = UFishSpeciesCatalog::Get();
+	const UFishData* FishData = Catalog ? Catalog->Find(Fish.SpeciesId) : nullptr;
+	if (!FishData)
+	{
+		FishData = GetDefault<UFishData>();
+	}
+	if (!FishData)
+	{
+		return 0;
+	}
+
+	const int32 Coins = ComputeTrophySalePrice(Fish, *FishData);
+	Trophies.RemoveAt(RawIndex);
+	Money += Coins;
+
+	UE_LOG(LogPikeProfile, Log,
+		TEXT("Profile: sold trophy %s %.0f cm %.2f kg +%d coins (no xp) -> money=%d trophies=%d"),
+		*Fish.SpeciesName.ToString(),
+		Fish.LengthCm,
+		Fish.WeightKg,
+		Coins,
+		Money,
+		Trophies.Num());
+
+	SaveProfile();
+	return Coins;
 }
 
 void UPlayerProfileComponent::GrantXp(int32 Amount)

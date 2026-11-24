@@ -3,7 +3,11 @@
 #include "Equipment/InventoryComponent.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryWidget.h"
+#include "Fishing/FishActivity.h"
+#include "Fishing/FishData.h"
+#include "Fishing/FishSpeciesCatalog.h"
 #include "Fishing/FishingComponent.h"
+#include "Lake/LakeCatalog.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Quests/QuestComponent.h"
 #include "Engine/World.h"
@@ -144,6 +148,75 @@ void UInventoryComponent::SetMenuMessage(const FText& Message)
 	{
 		LastMenuMessageTime = 0.0;
 	}
+}
+
+void UInventoryComponent::ClearPendingTrophySell()
+{
+	PendingSellTrophyIndex = INDEX_NONE;
+	PendingSellConfirmUntil = 0.0;
+}
+
+bool UInventoryComponent::IsPendingTrophySellActive() const
+{
+	if (PendingSellTrophyIndex == INDEX_NONE)
+	{
+		return false;
+	}
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	return World->GetTimeSeconds() <= PendingSellConfirmUntil;
+}
+
+FString UInventoryComponent::FormatJournalDiscoveredHeader(int32 Discovered, int32 Total)
+{
+	return FString::Printf(TEXT("Discovered %d/%d"), Discovered, Total);
+}
+
+FString UInventoryComponent::FormatJournalSpeciesRow(const UFishData* Fish, const FSpeciesRecord* Record)
+{
+	if (!Record || Record->Count <= 0)
+	{
+		return TEXT("???    Not caught yet");
+	}
+
+	const FString Name = Fish
+		? Fish->SpeciesName.ToString()
+		: (Record->SpeciesId.IsNone() ? TEXT("???") : Record->SpeciesId.ToString());
+	return FString::Printf(TEXT("%s    Caught %d   Best %.0f cm"),
+		*Name,
+		Record->Count,
+		Record->BestLengthCm);
+}
+
+FString UInventoryComponent::FormatLakesForSpecies(FName SpeciesId)
+{
+	const ULakeCatalog* Lakes = ULakeCatalog::Get();
+	if (!Lakes || SpeciesId.IsNone())
+	{
+		return FString();
+	}
+
+	TArray<FString> Names;
+	for (const FLakeDef& Lake : Lakes->Lakes)
+	{
+		if (ULakeCatalog::GetSpeciesWeight(Lake, SpeciesId) > 0.f)
+		{
+			Names.Add(Lake.DisplayName.ToString());
+		}
+	}
+	return FString::Join(Names, TEXT(", "));
+}
+
+FText UInventoryComponent::FormatJournalActivityLabel(const UFishData& Fish, bool bDiscovered)
+{
+	if (!bDiscovered)
+	{
+		return NSLOCTEXT("Inventory", "JournalActivityUnknown", "???");
+	}
+	return FFishActivity::BestPeriodLabel(Fish);
 }
 
 void UInventoryComponent::EnsureStarters()
@@ -574,6 +647,7 @@ void UInventoryComponent::ToggleMenu()
 	SelectedItemIndex = 0;
 	MenuStatusMessage.Reset();
 	LastMenuMessage = FText::GetEmpty();
+	ClearPendingTrophySell();
 	ClampSelection();
 }
 
@@ -594,6 +668,7 @@ void UInventoryComponent::CycleMenuPage(int32 Delta)
 	SelectedItemIndex = 0;
 	MenuStatusMessage.Reset();
 	LastMenuMessage = FText::GetEmpty();
+	ClearPendingTrophySell();
 	ClampSelection();
 }
 
@@ -607,11 +682,15 @@ void UInventoryComponent::MenuClose()
 	bMenuOpen = false;
 	MenuStatusMessage.Reset();
 	LastMenuMessage = FText::GetEmpty();
+	ClearPendingTrophySell();
 }
 
 TArray<const FEquipmentDef*> UInventoryComponent::GetMenuItems() const
 {
-	if (MenuPage == EMenuPage::Map || MenuPage == EMenuPage::Quests)
+	if (MenuPage == EMenuPage::Map
+		|| MenuPage == EMenuPage::Quests
+		|| MenuPage == EMenuPage::Journal
+		|| MenuPage == EMenuPage::Trophies)
 	{
 		return TArray<const FEquipmentDef*>();
 	}
@@ -665,6 +744,47 @@ TArray<FQuestProgressEntry> UInventoryComponent::GetMenuQuests() const
 	return TArray<FQuestProgressEntry>();
 }
 
+TArray<const UFishData*> UInventoryComponent::GetMenuSpecies() const
+{
+	TArray<const UFishData*> Result;
+	const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+	if (!SpeciesCat)
+	{
+		return Result;
+	}
+
+	Result.Reserve(SpeciesCat->Species.Num());
+	for (const TObjectPtr<UFishData>& Entry : SpeciesCat->Species)
+	{
+		if (Entry)
+		{
+			Result.Add(Entry.Get());
+		}
+	}
+	return Result;
+}
+
+TArray<FCaughtFish> UInventoryComponent::GetMenuTrophiesSorted() const
+{
+	TArray<FCaughtFish> Result;
+	const UPlayerProfileComponent* Profile = ResolveProfile();
+	if (!Profile)
+	{
+		return Result;
+	}
+
+	const TArray<int32> Order = Profile->GetTrophyIndicesSortedByWeight();
+	Result.Reserve(Order.Num());
+	for (const int32 Index : Order)
+	{
+		if (Profile->Trophies.IsValidIndex(Index))
+		{
+			Result.Add(Profile->Trophies[Index]);
+		}
+	}
+	return Result;
+}
+
 FText UInventoryComponent::GetLastMenuMessage() const
 {
 	if (LastMenuMessage.IsEmpty())
@@ -711,6 +831,22 @@ void UInventoryComponent::ClampSelection()
 		return;
 	}
 
+	if (MenuPage == EMenuPage::Journal)
+	{
+		const TArray<const UFishData*> Species = GetMenuSpecies();
+		const int32 MaxIndex = FMath::Max(Species.Num() - 1, 0);
+		SelectedItemIndex = FMath::Clamp(SelectedItemIndex, 0, MaxIndex);
+		return;
+	}
+
+	if (MenuPage == EMenuPage::Trophies)
+	{
+		const TArray<FCaughtFish> Trophies = GetMenuTrophiesSorted();
+		const int32 MaxIndex = FMath::Max(Trophies.Num() - 1, 0);
+		SelectedItemIndex = FMath::Clamp(SelectedItemIndex, 0, MaxIndex);
+		return;
+	}
+
 	const TArray<const FEquipmentDef*> Items = GetMenuItems();
 	const int32 MaxIndex = FMath::Max(Items.Num() - 1, 0);
 	SelectedItemIndex = FMath::Clamp(SelectedItemIndex, 0, MaxIndex);
@@ -734,6 +870,7 @@ void UInventoryComponent::MenuMove(int32 DeltaCategory, int32 DeltaItem)
 		}
 		MenuStatusMessage.Reset();
 		LastMenuMessage = FText::GetEmpty();
+		ClearPendingTrophySell();
 		ClampSelection();
 		return;
 	}
@@ -748,6 +885,37 @@ void UInventoryComponent::MenuMove(int32 DeltaCategory, int32 DeltaItem)
 		}
 		MenuStatusMessage.Reset();
 		LastMenuMessage = FText::GetEmpty();
+		ClearPendingTrophySell();
+		ClampSelection();
+		return;
+	}
+
+	if (MenuPage == EMenuPage::Journal)
+	{
+		if (DeltaItem != 0)
+		{
+			const TArray<const UFishData*> Species = GetMenuSpecies();
+			const int32 Count = FMath::Max(Species.Num(), 1);
+			SelectedItemIndex = (SelectedItemIndex + DeltaItem + Count) % Count;
+		}
+		MenuStatusMessage.Reset();
+		LastMenuMessage = FText::GetEmpty();
+		ClearPendingTrophySell();
+		ClampSelection();
+		return;
+	}
+
+	if (MenuPage == EMenuPage::Trophies)
+	{
+		if (DeltaItem != 0)
+		{
+			const TArray<FCaughtFish> Trophies = GetMenuTrophiesSorted();
+			const int32 Count = FMath::Max(Trophies.Num(), 1);
+			SelectedItemIndex = (SelectedItemIndex + DeltaItem + Count) % Count;
+		}
+		MenuStatusMessage.Reset();
+		LastMenuMessage = FText::GetEmpty();
+		ClearPendingTrophySell();
 		ClampSelection();
 		return;
 	}
@@ -767,6 +935,7 @@ void UInventoryComponent::MenuMove(int32 DeltaCategory, int32 DeltaItem)
 
 	MenuStatusMessage.Reset();
 	LastMenuMessage = FText::GetEmpty();
+	ClearPendingTrophySell();
 	ClampSelection();
 }
 
@@ -777,9 +946,54 @@ void UInventoryComponent::MenuConfirm()
 		return;
 	}
 
-	// Quests: rewards are automatic; Enter does nothing.
-	if (MenuPage == EMenuPage::Quests)
+	// Quests / Journal: Enter does nothing (rewards automatic / browse only).
+	if (MenuPage == EMenuPage::Quests || MenuPage == EMenuPage::Journal)
 	{
+		return;
+	}
+
+	if (MenuPage == EMenuPage::Trophies)
+	{
+		const TArray<FCaughtFish> Trophies = GetMenuTrophiesSorted();
+		if (Trophies.Num() == 0 || !Trophies.IsValidIndex(SelectedItemIndex))
+		{
+			SetMenuMessage(NSLOCTEXT("Inventory", "TrophyNothing", "Nothing to sell"));
+			ClearPendingTrophySell();
+			return;
+		}
+
+		const UPlayerProfileComponent* Profile = ResolveProfile();
+		const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+		const FCaughtFish& Fish = Trophies[SelectedItemIndex];
+		const UFishData* FishData = SpeciesCat ? SpeciesCat->Find(Fish.SpeciesId) : nullptr;
+		if (!FishData)
+		{
+			FishData = GetDefault<UFishData>();
+		}
+		const int32 Coins = (Profile && FishData)
+			? UPlayerProfileComponent::ComputeTrophySalePrice(Fish, *FishData)
+			: 1;
+
+		if (IsPendingTrophySellActive() && PendingSellTrophyIndex == SelectedItemIndex)
+		{
+			ClearPendingTrophySell();
+			SellTrophyAt(SelectedItemIndex);
+			return;
+		}
+
+		PendingSellTrophyIndex = SelectedItemIndex;
+		if (const UWorld* World = GetWorld())
+		{
+			PendingSellConfirmUntil = World->GetTimeSeconds() + 3.0;
+		}
+		else
+		{
+			PendingSellConfirmUntil = 3.0;
+		}
+		SetMenuMessage(FText::Format(
+			NSLOCTEXT("Inventory", "TrophySellConfirm",
+				"Press Enter again to sell for {0} coins (Backspace cancels)"),
+			FText::AsNumber(Coins)));
 		return;
 	}
 
@@ -855,6 +1069,56 @@ void UInventoryComponent::TravelToLake(FName LakeId)
 		return;
 	}
 	Server_TravelToLake(LakeId);
+}
+
+void UInventoryComponent::SellTrophyAt(int32 SortedIndex)
+{
+	Server_SellTrophy(SortedIndex);
+}
+
+void UInventoryComponent::Server_SellTrophy_Implementation(int32 SortedIndex)
+{
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	if (!Profile)
+	{
+		Client_SellTrophyResult(false, 0);
+		return;
+	}
+
+	const UFishingComponent* Fishing = ResolveFishing();
+	if (Fishing && Fishing->GetState() != EFishingState::Idle)
+	{
+		UE_LOG(LogPikeInventory, Log, TEXT("Trophy: sell rejected index %d (busy)"), SortedIndex);
+		Client_SellTrophyResult(false, 0);
+		return;
+	}
+
+	const int32 Coins = Profile->SellTrophy(SortedIndex);
+	if (Coins <= 0)
+	{
+		Client_SellTrophyResult(false, 0);
+		return;
+	}
+
+	UE_LOG(LogPikeInventory, Log, TEXT("Trophy: sold index %d for %d coins -> money=%d"),
+		SortedIndex,
+		Coins,
+		Profile->GetMoney());
+	Client_SellTrophyResult(true, Coins);
+}
+
+void UInventoryComponent::Client_SellTrophyResult_Implementation(bool bSold, int32 Coins)
+{
+	if (bSold)
+	{
+		SetMenuMessage(FText::Format(
+			NSLOCTEXT("Inventory", "TrophySold", "Sold trophy for {0} coins"),
+			FText::AsNumber(Coins)));
+	}
+	else
+	{
+		SetMenuMessage(NSLOCTEXT("Inventory", "TrophyNothing", "Nothing to sell"));
+	}
 }
 
 void UInventoryComponent::Server_TravelToLake_Implementation(FName LakeId)

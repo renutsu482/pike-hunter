@@ -5,11 +5,14 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Equipment/EquipmentTypes.h"
+#include "Fishing/FishingTypes.h"
 #include "Lake/LakeCatalog.h"
+#include "Progression/PlayerProfileComponent.h"
 #include "Quests/QuestComponent.h"
 #include "InventoryComponent.generated.h"
 
 class UEquipmentCatalog;
+class UFishData;
 class UFishingComponent;
 class UInventoryWidget;
 class UPlayerProfileComponent;
@@ -107,7 +110,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
 	void ToggleMenu();
 
-	/** Cycle pages: +1 = next (Inventory→Shop→Map→Quests→…), -1 = previous. */
+	/** Cycle pages: +1 = next (Inventory→…→Trophies→…), -1 = previous. */
 	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
 	void CycleMenuPage(int32 Delta);
 
@@ -139,6 +142,12 @@ public:
 	/** Selectable quest rows on the Quests page (dailies then milestones). */
 	TArray<FQuestProgressEntry> GetMenuQuests() const;
 
+	/** All catalog species (Journal page order). */
+	TArray<const UFishData*> GetMenuSpecies() const;
+
+	/** Trophies sorted by weight descending (Trophies page / SellTrophy index). */
+	TArray<FCaughtFish> GetMenuTrophiesSorted() const;
+
 	/** Short-lived local status line (empty when expired). */
 	FText GetLastMenuMessage() const;
 
@@ -148,6 +157,15 @@ public:
 	/** Local: request server-validated travel to a lake. */
 	void TravelToLake(FName LakeId);
 
+	/** Local: request server-validated trophy sale by sorted index. */
+	void SellTrophyAt(int32 SortedIndex);
+
+	/** Pure helpers for Journal rows / lake lists (also used by headless tests). */
+	static FString FormatJournalDiscoveredHeader(int32 Discovered, int32 Total);
+	static FString FormatJournalSpeciesRow(const UFishData* Fish, const FSpeciesRecord* Record);
+	static FString FormatLakesForSpecies(FName SpeciesId);
+	static FText FormatJournalActivityLabel(const UFishData& Fish, bool bDiscovered);
+
 protected:
 
 	UFUNCTION(Server, Reliable)
@@ -156,11 +174,17 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void Server_TravelToLake(FName LakeId);
 
+	UFUNCTION(Server, Reliable)
+	void Server_SellTrophy(int32 SortedIndex);
+
 	UFUNCTION(Client, Reliable)
 	void Client_ShopResult(EShopResult Result, FName ItemId);
 
 	UFUNCTION(Client, Reliable)
 	void Client_TravelResult(ELakeTravelResult Result, FName LakeId);
+
+	UFUNCTION(Client, Reliable)
+	void Client_SellTrophyResult(bool bSold, int32 Coins);
 
 	UPlayerProfileComponent* ResolveProfile() const;
 	UFishingComponent* ResolveFishing() const;
@@ -169,6 +193,8 @@ protected:
 	void ClampSelection();
 	int32 CategoryIndex(EEquipmentCategory Category) const;
 	void SetMenuMessage(const FText& Message);
+	void ClearPendingTrophySell();
+	bool IsPendingTrophySellActive() const;
 
 	/** Local only. */
 	bool bMenuOpen = false;
@@ -178,6 +204,10 @@ protected:
 	FString MenuStatusMessage;
 	FText LastMenuMessage;
 	double LastMenuMessageTime = 0.0;
+
+	/** Two-step trophy sell confirm (local). INDEX_NONE = none. */
+	int32 PendingSellTrophyIndex = INDEX_NONE;
+	double PendingSellConfirmUntil = 0.0;
 
 	UPROPERTY()
 	TObjectPtr<UInventoryWidget> InventoryHUD;

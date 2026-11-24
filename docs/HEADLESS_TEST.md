@@ -44,13 +44,14 @@ Modlar:
 - `pike.fishing.autotest 33` = savaş yok; **ayrı süreçte**, mod 32'nin bıraktığı leader kalıcılığı → `LEADER PERSIST OK`
 - `pike.fishing.autotest 34` = savaş yok; görev kataloğu / günlük seçim / olay / gün değişimi / v5→v6 / Quests menü → `QUEST OK` (slotu **silmeden** bırakır; quest sistemi yalnız 34–35'te açık)
 - `pike.fishing.autotest 35` = savaş yok; **ayrı süreçte**, mod 34'ün bıraktığı görev durumu → `QUEST PERSIST OK`
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–35 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 36` = savaş yok; Journal/Trophies sayfaları, `SpeciesRecords` replike dizi, trofe satışı (çift Enter onayı) → `JOURNAL OK`
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–36 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
 - Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21, 23, 33 ve 35 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
 - Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç). Bite-off autotest'te kapalı (mod 31 hariç). Görevler autotest'te kapalı (mod 34–35 hariç).
-- Kayıt sürümü: **6** (görevler; v1–v5 yüklemede quest durumu boş, para/XP/envanter korunur; Leader v5 davranışı aynı). Zaman/hava/aktivite kayda yazılmaz.
-- Ekipman: 5 kategori (Rod/Reel/Line/Lure/Leader). Mod 11 kategori başına Rod/Reel/Line/Leader=3, Lure=6 öğe bekler. Tab sayfaları: Inventory → Shop → Map → Quests.
+- Kayıt sürümü: **6** (görevler; v1–v5 yüklemede quest durumu boş, para/XP/envanter korunur; Leader v5 davranışı aynı). Zaman/hava/aktivite kayda yazılmaz. `SpeciesRecords` kayda yazılmaz (TMap'lerden yüklemede yeniden üretilir).
+- Ekipman: 5 kategori (Rod/Reel/Line/Lure/Leader). Mod 11 kategori başına Rod/Reel/Line/Leader=3, Lure=6 öğe bekler. Tab sayfaları: Inventory → Shop → Map → Quests → Journal → Trophies.
 - Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`, `pike.quest.day` (>0 ise görev gün numarası)
 
 ## Kayıt kalıcılığı (mod 9 → sonra ayrı süreçte mod 10)
@@ -483,6 +484,15 @@ AutoTest: DONE
 & "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 35"
 # DONE → QUEST PERSIST OK
 ```
+
+## Journal / Trophies (mod 36)
+
+```powershell
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 36"
+# DONE → JOURNAL OK
+```
+
+Beklenen: boş `SpeciesRecords` → pike+perch yakalama → 2 kayıt / rekor boy; kaydet-yükle sonrası yeniden üretim; günlük satır biçimi ve göl listeleri; trofe ağırlık sıralaması; `SellTrophy` para (`floor*0.6`, min 1) XP/`TotalCatches` değişmez; çift Enter satışı; sayfa değişince onay iptali; Q/E 6 sayfa döngüsü.
 
 Not: `-ExecCmds="pike.fishing.autotest N"` bu projede dünya yüklenmeden önce CVar'ı set ediyor; ekstra `-ini` gerekmedi.
 Hata ayıklama: `pike.save.reset` gerçek `Profile` slotunu siler ve oyun sürerken profili başlangıç değerlerine döndürür (shipping dışı).

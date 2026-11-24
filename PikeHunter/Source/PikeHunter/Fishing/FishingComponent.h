@@ -364,6 +364,9 @@ protected:
 	/** Auto-test mode 35: load quest state left by mode 34 (separate process). */
 	void AutoTest_RunQuestPersist();
 
+	/** Auto-test mode 36: Journal/Trophies pages, SpeciesRecords, trophy sell (no fight). */
+	void AutoTest_RunJournal();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -445,6 +448,7 @@ protected:
 	bool bAutoTestSpecies5Queued = false;
 	bool bAutoTestLeaderQueued = false;
 	bool bAutoTestQuestQueued = false;
+	bool bAutoTestJournalQueued = false;
 	/** Advances SelectSpeciesForBite RNG seed during mode 30 sample loops. */
 	int32 AutoTestSpecies5LivePickIndex = 0;
 	float AutoTestLogAccumulator = 0.f;

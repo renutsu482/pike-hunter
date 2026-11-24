@@ -3017,9 +3017,33 @@ void UFishingComponent::AutoTest_RunLake()
 		bOk = false;
 	}
 	Inventory->CycleMenuPage(+1);
+	if (Inventory->GetMenuPage() != EMenuPage::Journal)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext -> Journal"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(+1);
+	if (Inventory->GetMenuPage() != EMenuPage::Trophies)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext -> Trophies"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(+1);
 	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
 	{
 		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext wrap -> Inventory"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(-1);
+	if (Inventory->GetMenuPage() != EMenuPage::Trophies)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PagePrev -> Trophies"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(-1);
+	if (Inventory->GetMenuPage() != EMenuPage::Journal)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PagePrev -> Journal"));
 		bOk = false;
 	}
 	Inventory->CycleMenuPage(-1);
@@ -5218,6 +5242,302 @@ void UFishingComponent::AutoTest_RunQuestPersist()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunJournal()
+{
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	UInventoryComponent* Inventory = ResolveInventory();
+	const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+	const UProgressionData* Prog = Profile ? Profile->ResolveProgressionData() : GetDefault<UProgressionData>();
+
+	if (!Profile || !Inventory || !SpeciesCat || !Prog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: JOURNAL FAIL missing deps"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+
+	auto Fail = [&bOk](const TCHAR* Msg)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: JOURNAL FAIL %s"), Msg);
+		bOk = false;
+	};
+
+	Profile->ResetProfileToDefaults();
+	Inventory->EnsureStarters();
+
+	if (Profile->SpeciesRecords.Num() != 0)
+	{
+		Fail(TEXT("empty SpeciesRecords expected"));
+	}
+	{
+		const FString Header = UInventoryComponent::FormatJournalDiscoveredHeader(0, SpeciesCat->Species.Num());
+		if (Header != TEXT("Discovered 0/5"))
+		{
+			Fail(*FString::Printf(TEXT("header empty got '%s'"), *Header));
+		}
+	}
+
+	const UFishData* Pike = SpeciesCat->Find(FName(TEXT("pike")));
+	const UFishData* Perch = SpeciesCat->Find(FName(TEXT("perch")));
+	const UFishData* Carp = SpeciesCat->Find(FName(TEXT("carp")));
+	const UFishData* Catfish = SpeciesCat->Find(FName(TEXT("catfish")));
+	if (!Pike || !Perch || !Carp || !Catfish)
+	{
+		Fail(TEXT("species missing"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	auto MakeCatch = [](const UFishData& Data, float LengthCm, float WeightKg, EFishRarity Rarity = EFishRarity::Common) -> FCaughtFish
+	{
+		FCaughtFish Catch;
+		Catch.SpeciesName = Data.SpeciesName;
+		Catch.SpeciesId = Data.SpeciesId;
+		Catch.LengthCm = LengthCm;
+		Catch.WeightKg = WeightKg;
+		Catch.Rarity = Rarity;
+		Catch.FightSeconds = 12.f;
+		return Catch;
+	};
+
+	Profile->ApplySale(MakeCatch(*Pike, 70.f, 2.0f), *Pike);
+	Profile->ApplyRelease(MakeCatch(*Perch, 25.f, 0.2f), *Perch);
+	Profile->ApplySale(MakeCatch(*Pike, 90.f, 4.0f), *Pike); // longer → updates best
+	Profile->ApplySale(MakeCatch(*Pike, 80.f, 3.0f), *Pike); // shorter → best stays 90
+
+	if (Profile->SpeciesRecords.Num() != 2)
+	{
+		Fail(*FString::Printf(TEXT("records want 2 got %d"), Profile->SpeciesRecords.Num()));
+	}
+	if (Profile->CatchCountBySpecies.FindRef(FName(TEXT("pike"))) != 3
+		|| Profile->CatchCountBySpecies.FindRef(FName(TEXT("perch"))) != 1)
+	{
+		Fail(TEXT("catch counts"));
+	}
+	if (!FMath::IsNearlyEqual(Profile->BestLengthBySpecies.FindRef(FName(TEXT("pike"))), 90.f)
+		|| !FMath::IsNearlyEqual(Profile->BestLengthBySpecies.FindRef(FName(TEXT("perch"))), 25.f))
+	{
+		Fail(TEXT("best lengths"));
+	}
+
+	const int32 SavedPikeCount = Profile->CatchCountBySpecies.FindRef(FName(TEXT("pike")));
+	const int32 SavedPerchCount = Profile->CatchCountBySpecies.FindRef(FName(TEXT("perch")));
+	const float SavedPikeBest = Profile->BestLengthBySpecies.FindRef(FName(TEXT("pike")));
+	Profile->SaveProfile();
+
+	Profile->CatchCountBySpecies.Reset();
+	Profile->BestLengthBySpecies.Reset();
+	Profile->SpeciesRecords.Reset();
+	Profile->Money = -1;
+	if (!Profile->LoadProfile())
+	{
+		Fail(TEXT("LoadProfile"));
+	}
+	else if (Profile->SpeciesRecords.Num() != 2
+		|| Profile->CatchCountBySpecies.FindRef(FName(TEXT("pike"))) != SavedPikeCount
+		|| Profile->CatchCountBySpecies.FindRef(FName(TEXT("perch"))) != SavedPerchCount
+		|| !FMath::IsNearlyEqual(Profile->BestLengthBySpecies.FindRef(FName(TEXT("pike"))), SavedPikeBest))
+	{
+		Fail(TEXT("SpeciesRecords rebuild after load"));
+	}
+
+	// --- Pure journal text helpers ---
+	{
+		FSpeciesRecord PikeRec;
+		PikeRec.SpeciesId = FName(TEXT("pike"));
+		PikeRec.Count = 12;
+		PikeRec.BestLengthCm = 94.f;
+		const FString DiscoveredRow = UInventoryComponent::FormatJournalSpeciesRow(Pike, &PikeRec);
+		const FString UnknownRow = UInventoryComponent::FormatJournalSpeciesRow(Carp, nullptr);
+		const FString Header = UInventoryComponent::FormatJournalDiscoveredHeader(3, 5);
+		if (!DiscoveredRow.Contains(TEXT("Northern Pike"))
+			|| !DiscoveredRow.Contains(TEXT("Caught 12"))
+			|| !DiscoveredRow.Contains(TEXT("Best 94 cm")))
+		{
+			Fail(*FString::Printf(TEXT("discovered row '%s'"), *DiscoveredRow));
+		}
+		if (UnknownRow != TEXT("???    Not caught yet"))
+		{
+			Fail(*FString::Printf(TEXT("unknown row '%s'"), *UnknownRow));
+		}
+		if (Header != TEXT("Discovered 3/5"))
+		{
+			Fail(*FString::Printf(TEXT("header '%s'"), *Header));
+		}
+
+		const FString CarpLakes = UInventoryComponent::FormatLakesForSpecies(FName(TEXT("carp")));
+		const FString CatLakes = UInventoryComponent::FormatLakesForSpecies(FName(TEXT("catfish")));
+		const FString PerchLakes = UInventoryComponent::FormatLakesForSpecies(FName(TEXT("perch")));
+		if (!CarpLakes.Contains(TEXT("Green Lake"))
+			|| !CarpLakes.Contains(TEXT("Misty Lake"))
+			|| !CarpLakes.Contains(TEXT("Deep Lake")))
+		{
+			Fail(*FString::Printf(TEXT("carp lakes '%s'"), *CarpLakes));
+		}
+		if (!CatLakes.Contains(TEXT("Misty Lake"))
+			|| !CatLakes.Contains(TEXT("Deep Lake"))
+			|| CatLakes.Contains(TEXT("Green Lake")))
+		{
+			Fail(*FString::Printf(TEXT("catfish lakes '%s'"), *CatLakes));
+		}
+		if (!PerchLakes.Contains(TEXT("Green Lake"))
+			|| !PerchLakes.Contains(TEXT("Misty Lake"))
+			|| PerchLakes.Contains(TEXT("Deep Lake")))
+		{
+			Fail(*FString::Printf(TEXT("perch lakes '%s'"), *PerchLakes));
+		}
+	}
+
+	// --- Trophy sort + SellTrophy ---
+	Profile->ResetProfileToDefaults();
+	Inventory->EnsureStarters();
+	Profile->Trophies.Reset();
+	Profile->Trophies.Add(MakeCatch(*Pike, 50.f, 1.5f, EFishRarity::Common));
+	Profile->Trophies.Add(MakeCatch(*Pike, 94.f, 6.2f, EFishRarity::Rare));
+	Profile->Trophies.Add(MakeCatch(*Perch, 40.f, 0.8f, EFishRarity::Uncommon));
+	Profile->Trophies.Add(MakeCatch(*Carp, 80.f, 3.5f, EFishRarity::Common));
+
+	const TArray<FCaughtFish> Sorted = Inventory->GetMenuTrophiesSorted();
+	if (Sorted.Num() != 4
+		|| !FMath::IsNearlyEqual(Sorted[0].WeightKg, 6.2f)
+		|| !FMath::IsNearlyEqual(Sorted[1].WeightKg, 3.5f)
+		|| !FMath::IsNearlyEqual(Sorted[2].WeightKg, 1.5f)
+		|| !FMath::IsNearlyEqual(Sorted[3].WeightKg, 0.8f))
+	{
+		Fail(TEXT("trophy sort order"));
+	}
+
+	const int32 MoneyBefore = Profile->Money;
+	const int32 XpBefore = Profile->Xp;
+	const int32 CatchesBefore = Profile->TotalCatches;
+	const int32 ExpectedSale = UPlayerProfileComponent::ComputeTrophySalePrice(Sorted[0], *Pike);
+	const int32 ManualExpect = FMath::Max(1, FMath::FloorToInt(
+		static_cast<float>(UPlayerProfileComponent::ComputeSalePrice(Sorted[0], *Pike)) * 0.6f));
+	if (ExpectedSale != ManualExpect)
+	{
+		Fail(TEXT("trophy price helper"));
+	}
+
+	const int32 SoldCoins = Profile->SellTrophy(0);
+	if (SoldCoins != ExpectedSale
+		|| Profile->Money != MoneyBefore + ExpectedSale
+		|| Profile->Xp != XpBefore
+		|| Profile->TotalCatches != CatchesBefore
+		|| Profile->Trophies.Num() != 3)
+	{
+		Fail(*FString::Printf(TEXT("SellTrophy(0) coins=%d money=%d xp=%d catches=%d trophies=%d"),
+			SoldCoins, Profile->Money, Profile->Xp, Profile->TotalCatches, Profile->Trophies.Num()));
+	}
+
+	const int32 MoneyMid = Profile->Money;
+	if (Profile->SellTrophy(99) != 0 || Profile->Money != MoneyMid || Profile->Trophies.Num() != 3)
+	{
+		Fail(TEXT("invalid SellTrophy index"));
+	}
+
+	Profile->Trophies.Reset();
+	if (Profile->SellTrophy(0) != 0 || Profile->Money != MoneyMid)
+	{
+		Fail(TEXT("empty room SellTrophy"));
+	}
+
+	// Restore trophies for menu confirm simulation.
+	Profile->Trophies.Add(MakeCatch(*Pike, 94.f, 6.2f, EFishRarity::Rare));
+	Profile->Trophies.Add(MakeCatch(*Carp, 80.f, 3.5f, EFishRarity::Common));
+	const int32 MenuSale = UPlayerProfileComponent::ComputeTrophySalePrice(Profile->Trophies[0], *Pike);
+
+	Inventory->ToggleMenu();
+	for (int32 i = 0; i < 5; ++i)
+	{
+		Inventory->CycleMenuPage(+1);
+	}
+	if (Inventory->GetMenuPage() != EMenuPage::Trophies)
+	{
+		Fail(TEXT("menu not on Trophies"));
+	}
+
+	const int32 MoneyMenu = Profile->Money;
+	const int32 TrophyMenu = Profile->Trophies.Num();
+	Inventory->MenuConfirm(); // first Enter → confirm only
+	if (Profile->Trophies.Num() != TrophyMenu || Profile->Money != MoneyMenu)
+	{
+		Fail(TEXT("first Enter sold early"));
+	}
+	{
+		const FString Msg = Inventory->GetMenuStatusMessage();
+		if (!Msg.Contains(TEXT("Press Enter again")) || !Msg.Contains(FString::FromInt(MenuSale)))
+		{
+			Fail(*FString::Printf(TEXT("confirm message '%s'"), *Msg));
+		}
+	}
+	Inventory->MenuConfirm(); // second Enter → sell
+	if (Profile->Trophies.Num() != TrophyMenu - 1 || Profile->Money != MoneyMenu + MenuSale)
+	{
+		Fail(TEXT("second Enter did not sell"));
+	}
+
+	// Pending confirm cancelled by page change.
+	Inventory->MenuConfirm(); // start confirm on remaining trophy
+	Inventory->CycleMenuPage(+1); // leaves Trophies → clears pending
+	Inventory->CycleMenuPage(-1); // back to Trophies
+	const int32 MoneyCancel = Profile->Money;
+	const int32 TrophyCancel = Profile->Trophies.Num();
+	Inventory->MenuConfirm(); // should only re-arm confirm
+	if (Profile->Trophies.Num() != TrophyCancel || Profile->Money != MoneyCancel)
+	{
+		Fail(TEXT("page change did not clear sell confirm"));
+	}
+	Inventory->MenuClose();
+
+	// PageNext ×6 wraps; PagePrev reverses.
+	Inventory->ToggleMenu();
+	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
+	{
+		Fail(TEXT("menu open not Inventory"));
+	}
+	const EMenuPage ForwardOrder[6] = {
+		EMenuPage::Shop, EMenuPage::Map, EMenuPage::Quests,
+		EMenuPage::Journal, EMenuPage::Trophies, EMenuPage::Inventory
+	};
+	for (int32 i = 0; i < 6; ++i)
+	{
+		Inventory->CycleMenuPage(+1);
+		if (Inventory->GetMenuPage() != ForwardOrder[i])
+		{
+			Fail(*FString::Printf(TEXT("PageNext step %d"), i));
+		}
+	}
+	const EMenuPage BackwardOrder[6] = {
+		EMenuPage::Trophies, EMenuPage::Journal, EMenuPage::Quests,
+		EMenuPage::Map, EMenuPage::Shop, EMenuPage::Inventory
+	};
+	for (int32 i = 0; i < 6; ++i)
+	{
+		Inventory->CycleMenuPage(-1);
+		if (Inventory->GetMenuPage() != BackwardOrder[i])
+		{
+			Fail(*FString::Printf(TEXT("PagePrev step %d"), i));
+		}
+	}
+	Inventory->MenuClose();
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: JOURNAL OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: JOURNAL FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -5568,6 +5888,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestQuestQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running quest persist checks"));
 					AutoTest_RunQuestPersist();
+				}
+			}
+			else if (AutoTestMode == 36)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestJournalQueued)
+				{
+					bAutoTestJournalQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running journal/trophies checks"));
+					AutoTest_RunJournal();
 				}
 			}
 			else
