@@ -172,19 +172,22 @@ void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	{
 		if (bResult)
 		{
-			FString Banner;
-			switch (State)
+			FText Banner = Comp->LastFightResultBanner;
+			if (Banner.IsEmpty())
 			{
-			case EFishingState::LineBroken:
-				Banner = TEXT("LINE BROKE!");
-				break;
-			case EFishingState::FishLost:
-				Banner = TEXT("FISH LOST!");
-				break;
-			default:
-				break;
+				switch (State)
+				{
+				case EFishingState::LineBroken:
+					Banner = NSLOCTEXT("FishingHUD", "LineBroke", "LINE BROKE!");
+					break;
+				case EFishingState::FishLost:
+					Banner = NSLOCTEXT("FishingHUD", "FishLost", "FISH LOST!");
+					break;
+				default:
+					break;
+				}
 			}
-			ResultText->SetText(FText::FromString(Banner));
+			ResultText->SetText(Banner);
 			ResultText->SetVisibility(EVisibility::Visible);
 		}
 		else

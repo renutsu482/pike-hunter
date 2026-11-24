@@ -28,6 +28,7 @@ namespace InventoryWidgetPrivate
 		case EEquipmentCategory::Reel: return TEXT("Reel");
 		case EEquipmentCategory::Line: return TEXT("Line");
 		case EEquipmentCategory::Lure: return TEXT("Lure");
+		case EEquipmentCategory::Leader: return TEXT("Leader");
 		default: return TEXT("?");
 		}
 	}
@@ -70,6 +71,10 @@ namespace InventoryWidgetPrivate
 		if (!FMath::IsNearlyZero(Stats.SizeBias))
 		{
 			Lines.Add(FString::Printf(TEXT("Size bias %+.2f"), Stats.SizeBias));
+		}
+		if (!FMath::IsNearlyZero(Stats.ToothProof))
+		{
+			Lines.Add(FString::Printf(TEXT("Tooth proof: %.0f%%"), Stats.ToothProof * 100.f));
 		}
 
 		if (Lines.Num() == 0)
@@ -176,7 +181,7 @@ TSharedRef<SWidget> UInventoryWidget::RebuildWidget()
 	ProfileText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 18));
 
 	TabText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Rod | Reel | Line | Lure")))
+		.Text(FText::FromString(TEXT("Rod | Reel | Line | Lure | Leader")))
 		.ColorAndOpacity(FSlateColor(FLinearColor::White))
 		.Justification(ETextJustify::Center);
 	TabText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 16));

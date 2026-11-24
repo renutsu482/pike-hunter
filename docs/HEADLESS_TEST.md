@@ -39,12 +39,16 @@ Modlar:
 - `pike.fishing.autotest 28` = savaş yok; 5 tür + göl tabloları + doğal yem ilgisi/satın alma/kayıt → `SPECIES5 OK`
 - `pike.fishing.autotest 29` = savaş yok; carp/catfish saf mücadele sim (starter/pro, 200'er) → `FIGHTSIM OK`
 - `pike.fishing.autotest 30` = savaş yok; canlı `SelectSpeciesForBite` (boilie → carp çoğunluk; spoon dağılımı değişir) → `SPECIES5 LIVE OK`
-- Süre: mod 1–2, 8–17, 20–28, 30 için ~90 sn, mod 29 ~120 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 31` = savaş yok; saf simülasyon bite-off (pike/zander/diğer × leader_mono/fluoro/steel, 300'er) → `BITEOFF OK` (autotest'te bite-off yalnız bu modda açık; 1–30 risk 0)
+- `pike.fishing.autotest 32` = savaş yok; Leader katalog / MergeStats ToothProof / satın alma / v4→v5 migration → `LEADER OK` (slotu **silmeden** bırakır; `leader_steel` sahip+kuşanılmış)
+- `pike.fishing.autotest 33` = savaş yok; **ayrı süreçte**, mod 32'nin bıraktığı leader kalıcılığı → `LEADER PERSIST OK`
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–33 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather"`
-- Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30 örneklemde tohum artar); hava seçimi kendi `FRandomStream` (global `FMath::Rand` dokunulmaz)
-- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21 ve 23 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
-- Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç).
-- Kayıt sürümü: **4** (`LastLakeId`; v1–v3 yüklemede `lake_01`). Zaman/hava/aktivite kayda yazılmaz. 5 tür + doğal yemler `OwnedItems`/`EquippedItems` ile uyumlu (SaveVersion değişmez).
+- Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
+- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21, 23 ve 33 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
+- Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç). Bite-off autotest'te kapalı (mod 31 hariç).
+- Kayıt sürümü: **5** (Leader slot; v1–v4 yüklemede `leader_mono` eklenir, `EquippedItems` 5'e tamamlanır). Zaman/hava/aktivite kayda yazılmaz.
+- Ekipman: 5 kategori (Rod/Reel/Line/Lure/Leader). Mod 11 kategori başına Rod/Reel/Line/Leader=3, Lure=6 öğe bekler.
 - Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`
 
 ## Kayıt kalıcılığı (mod 9 → sonra ayrı süreçte mod 10)

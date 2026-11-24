@@ -1,5 +1,5 @@
 // Pike Hunter - versioned USaveGame for the player profile.
-// Bump SaveVersion when the layout changes (v2 = inventory, v3 = species, v4 = lake).
+// Bump SaveVersion when the layout changes (v2 = inventory, v3 = species, v4 = lake, v5 = leader).
 
 #pragma once
 
@@ -21,7 +21,7 @@ public:
 
 	/** Bump when adding/removing fields so LoadProfile can adapt. */
 	UPROPERTY(SaveGame)
-	int32 SaveVersion = 4;
+	int32 SaveVersion = 5;
 
 	UPROPERTY(SaveGame)
 	int32 Money = 0;
@@ -51,7 +51,7 @@ public:
 	UPROPERTY(SaveGame)
 	TArray<FName> OwnedItems;
 
-	/** Equipped ids by category order (Rod, Reel, Line, Lure). */
+	/** Equipped ids by category order (Rod, Reel, Line, Lure, Leader). */
 	UPROPERTY(SaveGame)
 	TArray<FName> EquippedItems;
 
@@ -65,7 +65,7 @@ public:
 	static constexpr int32 UserIndex = 0;
 
 	/** Highest SaveVersion this build understands. */
-	static constexpr int32 CurrentSaveVersion = 4;
+	static constexpr int32 CurrentSaveVersion = 5;
 
 	/** Slot used by pike.fishing.autotest so tests never touch the real Profile. */
 	static const FString AutoTestSlotName;

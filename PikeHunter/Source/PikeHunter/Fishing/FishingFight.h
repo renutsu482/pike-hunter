@@ -21,6 +21,8 @@ struct FFishingFightResult
 	EFishingState EndState = EFishingState::Fighting;
 	/** When EndState is FishLost: true = slack throw, false = line ran out. */
 	bool bLostToSlack = false;
+	/** Why LineBroken / FishLost ended (HUD). */
+	ELossReason LossReason = ELossReason::LineSnapped;
 };
 
 /**
@@ -40,11 +42,16 @@ struct FFightTackle
 	float BreakTimeSeconds = 0.6f;
 	float SlackTensionThreshold = 0.05f;
 	float SlackTimeSeconds = 2.5f;
+	/** From leader (0..1). */
+	float ToothProof = 0.f;
+	/** From species; 0 disables bite-off (autotest modes 1–30). */
+	float BiteOffRiskPerSec = 0.f;
 };
 
 /**
  * Server-side fight physics. Stateless regarding UE objects; fish/tackle are passed in.
  * Seed the RNG externally so tests can reproduce outcomes.
+ * Bite-off uses a separate FRandomStream so it never perturbs existing fight RNG.
  */
 struct FFishingFightSim
 {
@@ -58,9 +65,13 @@ struct FFishingFightSim
 	float FightTimeSeconds = 0.f;
 	float PullScale = 1.f;
 	FRandomStream Rng;
+	/** Separate from Rng so bite-off rolls never change existing fight outcomes. */
+	FRandomStream BiteOffRng;
+	float BiteOffSecondAccum = 0.f;
 	bool bFinished = false;
 	EFishingState ResultState = EFishingState::Fighting;
 	bool bLostToSlack = false;
+	ELossReason LossReason = ELossReason::LineSnapped;
 
 	/** Begin a fight. Distance is clamped to MaxLineLengthCm. PullScale multiplies fish pull. */
 	void Init(float InDistanceCm, int32 Seed, const UFishData& Fish, const FFightTackle& Tackle, float InPullScale = 1.f);

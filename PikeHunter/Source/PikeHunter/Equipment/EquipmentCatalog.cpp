@@ -196,6 +196,47 @@ UEquipmentCatalog::UEquipmentCatalog()
 			"Dead bait for big catfish and predators.");
 		Items.Add(Def);
 	}
+
+	FEquipmentStats LeaderMono;
+	LeaderMono.ToothProof = 0.f;
+	{
+		FEquipmentDef Def = MakeDef(
+			FName(TEXT("leader_mono")), TEXT("Mono Leader"),
+			TEXT("Basic mono leader. Pike teeth can cut it."),
+			EEquipmentCategory::Leader, 0, 1, LeaderMono);
+		Def.DisplayName = NSLOCTEXT("Equipment", "LeaderMonoName", "Mono Leader");
+		Def.Description = NSLOCTEXT("Equipment", "LeaderMonoDesc",
+			"Basic mono leader. Pike teeth can cut it.");
+		Items.Add(Def);
+	}
+
+	FEquipmentStats LeaderFluoro;
+	LeaderFluoro.ToothProof = 0.45f;
+	LeaderFluoro.BiteWaitMultiplier = 0.95f;
+	{
+		FEquipmentDef Def = MakeDef(
+			FName(TEXT("leader_fluoro")), TEXT("Fluorocarbon Leader"),
+			TEXT("Nearly invisible; some tooth resistance."),
+			EEquipmentCategory::Leader, 90, 3, LeaderFluoro);
+		Def.DisplayName = NSLOCTEXT("Equipment", "LeaderFluoroName", "Fluorocarbon Leader");
+		Def.Description = NSLOCTEXT("Equipment", "LeaderFluoroDesc",
+			"Nearly invisible; some tooth resistance.");
+		Items.Add(Def);
+	}
+
+	FEquipmentStats LeaderSteel;
+	LeaderSteel.ToothProof = 1.f;
+	LeaderSteel.BiteWaitMultiplier = 1.15f;
+	{
+		FEquipmentDef Def = MakeDef(
+			FName(TEXT("leader_steel")), TEXT("Steel Leader"),
+			TEXT("Wire leader stops bite-offs but spooks fish."),
+			EEquipmentCategory::Leader, 160, 5, LeaderSteel);
+		Def.DisplayName = NSLOCTEXT("Equipment", "LeaderSteelName", "Steel Leader");
+		Def.Description = NSLOCTEXT("Equipment", "LeaderSteelDesc",
+			"Wire leader stops bite-offs but spooks fish.");
+		Items.Add(Def);
+	}
 }
 
 const UEquipmentCatalog* UEquipmentCatalog::Get()

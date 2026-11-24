@@ -6,6 +6,9 @@
 void FFishingFightSim::Init(float InDistanceCm, int32 Seed, const UFishData& Fish, const FFightTackle& Tackle, float InPullScale)
 {
 	Rng.Initialize(Seed);
+	// Offset seed so bite-off never shares the main fight RNG stream.
+	BiteOffRng.Initialize(Seed + 7919);
+	BiteOffSecondAccum = 0.f;
 	DistanceCm = FMath::Clamp(InDistanceCm, 0.f, Tackle.MaxLineLengthCm);
 	Stamina = 1.f;
 	Tension = 0.f;
@@ -16,6 +19,7 @@ void FFishingFightSim::Init(float InDistanceCm, int32 Seed, const UFishData& Fis
 	bFinished = false;
 	ResultState = EFishingState::Fighting;
 	bLostToSlack = false;
+	LossReason = ELossReason::LineSnapped;
 	BeginPhase(EFishPhase::Resting, Fish);
 }
 
@@ -104,6 +108,7 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 		Result.bFinished = bFinished;
 		Result.EndState = ResultState;
 		Result.bLostToSlack = bLostToSlack;
+		Result.LossReason = LossReason;
 		return Result;
 	}
 
@@ -170,6 +175,37 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 	}
 	Stamina = FMath::Clamp(Stamina + StaminaDelta, 0.f, 1.f);
 
+	// Bite-off: once per full second of Running / HeadShake (own RNG; risk 0 = no rolls).
+	const bool bSurgingForBiteOff = (Phase == EFishPhase::Running || Phase == EFishPhase::HeadShake);
+	if (bSurgingForBiteOff && Tackle.BiteOffRiskPerSec > 0.f)
+	{
+		BiteOffSecondAccum += Dt;
+		while (BiteOffSecondAccum >= 1.f)
+		{
+			BiteOffSecondAccum -= 1.f;
+			float Chance = Tackle.BiteOffRiskPerSec * (1.f - FMath::Clamp(Tackle.ToothProof, 0.f, 1.f));
+			if (Phase == EFishPhase::HeadShake)
+			{
+				Chance *= 2.f;
+			}
+			if (Chance > 0.f && BiteOffRng.FRand() < Chance)
+			{
+				bFinished = true;
+				ResultState = EFishingState::LineBroken;
+				LossReason = ELossReason::BiteOff;
+				Result.bFinished = true;
+				Result.EndState = ResultState;
+				Result.LossReason = LossReason;
+				return Result;
+			}
+		}
+	}
+	else if (!bSurgingForBiteOff)
+	{
+		// Do not bank partial seconds across rests.
+		BiteOffSecondAccum = 0.f;
+	}
+
 	// Line break
 	if (Tension > Tackle.BreakTensionThreshold)
 	{
@@ -178,8 +214,10 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 		{
 			bFinished = true;
 			ResultState = EFishingState::LineBroken;
+			LossReason = ELossReason::LineSnapped;
 			Result.bFinished = true;
 			Result.EndState = ResultState;
+			Result.LossReason = LossReason;
 			return Result;
 		}
 	}
@@ -198,9 +236,11 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 			bFinished = true;
 			bLostToSlack = true;
 			ResultState = EFishingState::FishLost;
+			LossReason = ELossReason::FishThrewHook;
 			Result.bFinished = true;
 			Result.EndState = ResultState;
 			Result.bLostToSlack = true;
+			Result.LossReason = LossReason;
 			return Result;
 		}
 	}
@@ -215,9 +255,11 @@ FFishingFightResult FFishingFightSim::Step(float Dt, const FFishingFightInput& I
 		bFinished = true;
 		bLostToSlack = false;
 		ResultState = EFishingState::FishLost;
+		LossReason = ELossReason::LineSnapped;
 		Result.bFinished = true;
 		Result.EndState = ResultState;
 		Result.bLostToSlack = false;
+		Result.LossReason = LossReason;
 		return Result;
 	}
 

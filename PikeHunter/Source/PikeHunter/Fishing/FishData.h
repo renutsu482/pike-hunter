@@ -85,6 +85,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0", ClampMax="1.0"))
 	float PullStaminaFloor = 0.8f;
 
+	/**
+	 * Per-second chance during Running (×2 during HeadShake) to bite through the leader:
+	 * chance = BiteOffRiskPerSec * (1 - ToothProof). Pike/zander toothy; others 0.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0"))
+	float BiteOffRiskPerSec = 0.f;
+
 	/** Display name for the catch screen. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch")
 	FText SpeciesName = NSLOCTEXT("FishData", "NorthernPike", "Northern Pike");

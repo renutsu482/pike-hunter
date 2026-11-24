@@ -11,7 +11,8 @@ enum class EEquipmentCategory : uint8
 	Rod UMETA(DisplayName = "Rod"),
 	Reel UMETA(DisplayName = "Reel"),
 	Line UMETA(DisplayName = "Line"),
-	Lure UMETA(DisplayName = "Lure")
+	Lure UMETA(DisplayName = "Lure"),
+	Leader UMETA(DisplayName = "Leader")
 };
 
 /** Local Tab menu page (inventory / shop / map). Not replicated. */
@@ -39,7 +40,7 @@ enum class EShopResult : uint8
 };
 
 /** Number of equipment categories (matches EEquipmentCategory order). */
-static constexpr int32 EquipmentCategoryCount = 4;
+static constexpr int32 EquipmentCategoryCount = 5;
 
 /**
  * Per-item gameplay modifiers. Applied to cast / bite / fight via FEffectiveTackle.
@@ -80,6 +81,13 @@ struct FEquipmentStats
 	float SizeBias = 0.f;
 
 	/**
+	 * Resistance to toothy bite-offs (0..1). Only the Leader category contributes when merged.
+	 * 1 = steel leader (immune); 0 = mono (full species risk).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Stats", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float ToothProof = 0.f;
+
+	/**
 	 * Per-species bite attraction (lure). Missing key = 1.0.
 	 * Only the equipped lure's map is used when merging loadouts.
 	 */
@@ -88,8 +96,9 @@ struct FEquipmentStats
 };
 
 /**
- * Merged loadout modifiers from the four equipped categories.
+ * Merged loadout modifiers from the five equipped categories.
  * Multipliers start at 1; bonuses / SizeBias at 0; line fields 0 = use rod defaults.
+ * ToothProof comes only from the Leader slot.
  */
 USTRUCT(BlueprintType)
 struct FEffectiveTackle
@@ -124,6 +133,10 @@ struct FEffectiveTackle
 
 	UPROPERTY(BlueprintReadOnly, Category="Tackle")
 	float SizeBias = 0.f;
+
+	/** From Leader only (0..1). */
+	UPROPERTY(BlueprintReadOnly, Category="Tackle")
+	float ToothProof = 0.f;
 
 	/** Copied from the equipped lure (missing key = 1.0 when queried). */
 	UPROPERTY(BlueprintReadOnly, Category="Tackle")

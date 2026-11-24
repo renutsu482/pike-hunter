@@ -35,7 +35,7 @@ public:
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Equipment")
 	TArray<FName> OwnedItems;
 
-	/** One slot per category (Rod, Reel, Line, Lure). NAME_None = empty. */
+	/** One slot per category (Rod, Reel, Line, Lure, Leader). NAME_None = empty. */
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Equipment")
 	TArray<FName> EquippedItems;
 
@@ -46,15 +46,17 @@ public:
 	const UEquipmentCatalog* ResolveCatalog() const;
 
 	/**
-	 * Merge four catalog items into one effective loadout.
+	 * Merge five catalog items into one effective loadout.
 	 * Missing / unknown ids fall back to that category's starter. Null catalog → neutral.
+	 * ToothProof is taken only from the Leader item.
 	 */
 	static FEffectiveTackle MergeStats(
 		const UEquipmentCatalog* InCatalog,
 		FName RodId,
 		FName ReelId,
 		FName LineId,
-		FName LureId);
+		FName LureId,
+		FName LeaderId = NAME_None);
 
 	/** Equipped (or starter fallback) merged stats. Neutral if catalog missing. */
 	UFUNCTION(BlueprintPure, Category="Equipment")

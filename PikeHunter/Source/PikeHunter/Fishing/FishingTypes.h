@@ -57,6 +57,18 @@ enum class EFishRarity : uint8
 	Legendary
 };
 
+/** Why a fight ended in LineBroken / FishLost (HUD message). */
+UENUM(BlueprintType)
+enum class ELossReason : uint8
+{
+	/** Tension snapped the line (default LineBroken). */
+	LineSnapped UMETA(DisplayName = "Line Snapped"),
+	/** Toothy fish bit through the leader. */
+	BiteOff UMETA(DisplayName = "Bite Off"),
+	/** Slack during a surge threw the hook. */
+	FishThrewHook UMETA(DisplayName = "Fish Threw Hook")
+};
+
 	/** Snapshot of a landed fish shown on the catch screen (also persisted in trophies). */
 USTRUCT(BlueprintType)
 struct FCaughtFish

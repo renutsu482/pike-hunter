@@ -116,6 +116,14 @@ public:
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
 	bool bReelHeld = false;
 
+	/** Why the last LineBroken / FishLost ended (HUD banner). */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	ELossReason LastLossReason = ELossReason::LineSnapped;
+
+	/** Localized fight-loss banner (set on FinishFight; empty when not showing a loss). */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	FText LastFightResultBanner;
+
 	/** Last landed fish (shown on catch screen). */
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Catch")
 	FCaughtFish LastCatch;
@@ -176,7 +184,7 @@ protected:
 	void StartFight();
 
 	/** Server only. Applies a finished fight result (CatchScreen, LineBroken, or FishLost). */
-	void FinishFight(EFishingState EndState, bool bLostToSlack);
+	void FinishFight(EFishingState EndState, bool bLostToSlack, ELossReason LossReason = ELossReason::LineSnapped);
 
 	/** Server only. Builds LastCatch from SizeAlpha and fight duration. */
 	void BuildLastCatch(float FightSeconds);
@@ -228,6 +236,12 @@ protected:
 	 * Autotest modes keep activity off except 26 and 27.
 	 */
 	bool IsActivityEnabled() const;
+
+	/**
+	 * True when live fights apply species BiteOffRiskPerSec.
+	 * Autotest modes keep bite-off off except mode 31 (pure sim sets risk itself).
+	 */
+	bool IsBiteOffEnabled() const;
 
 	/** Bite-wait multiplier from current lake activity (1.0 if disabled / no clock). */
 	float GetActivityBiteWaitMultiplier() const;
@@ -335,6 +349,15 @@ protected:
 	/** Auto-test mode 30: live SelectSpeciesForBite with boilie vs spoon (no fight). */
 	void AutoTest_RunSpecies5Live();
 
+	/** Auto-test mode 31: pure fight sim bite-off rates by leader / species. */
+	void AutoTest_RunBiteOffSim();
+
+	/** Auto-test mode 32: leader catalog, MergeStats, shop, v4 migration (leaves steel equipped). */
+	void AutoTest_RunLeader();
+
+	/** Auto-test mode 33: load leader loadout left by mode 32 (separate process). */
+	void AutoTest_RunLeaderPersist();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -414,6 +437,7 @@ protected:
 	bool bAutoTestWeatherQueued = false;
 	bool bAutoTestActivityQueued = false;
 	bool bAutoTestSpecies5Queued = false;
+	bool bAutoTestLeaderQueued = false;
 	/** Advances SelectSpeciesForBite RNG seed during mode 30 sample loops. */
 	int32 AutoTestSpecies5LivePickIndex = 0;
 	float AutoTestLogAccumulator = 0.f;

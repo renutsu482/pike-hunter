@@ -198,15 +198,18 @@ void UInventoryComponent::ApplyFromSave(const TArray<FName>& InOwned, const TArr
 		EquippedItems[i] = InEquipped.IsValidIndex(i) ? InEquipped[i] : NAME_None;
 	}
 
-	// Ensure every category has something equipped when possible.
+	// Ensure every category has a valid equipped item (v4→v5 pads Leader; unknown id → starter).
 	const UEquipmentCatalog* Cat = ResolveCatalog();
 	if (Cat)
 	{
 		for (int32 i = 0; i < EquipmentCategoryCount; ++i)
 		{
-			if (EquippedItems[i].IsNone())
+			const EEquipmentCategory Category = static_cast<EEquipmentCategory>(i);
+			const FEquipmentDef* Def = Cat->Find(EquippedItems[i]);
+			const bool bValid = Def && Def->Category == Category;
+			if (!bValid)
 			{
-				const FName StarterId = Cat->GetStarterId(static_cast<EEquipmentCategory>(i));
+				const FName StarterId = Cat->GetStarterId(Category);
 				if (!StarterId.IsNone())
 				{
 					OwnedItems.AddUnique(StarterId);
@@ -249,7 +252,8 @@ FEffectiveTackle UInventoryComponent::MergeStats(
 	FName RodId,
 	FName ReelId,
 	FName LineId,
-	FName LureId)
+	FName LureId,
+	FName LeaderId)
 {
 	FEffectiveTackle Result;
 	if (!InCatalog)
@@ -260,7 +264,7 @@ FEffectiveTackle UInventoryComponent::MergeStats(
 	auto ResolveDef = [InCatalog](FName Id, EEquipmentCategory Category) -> const FEquipmentDef*
 	{
 		const FEquipmentDef* Def = InCatalog->Find(Id);
-		if (!Def)
+		if (!Def || Def->Category != Category)
 		{
 			Def = InCatalog->Find(InCatalog->GetStarterId(Category));
 		}
@@ -271,7 +275,8 @@ FEffectiveTackle UInventoryComponent::MergeStats(
 		ResolveDef(RodId, EEquipmentCategory::Rod),
 		ResolveDef(ReelId, EEquipmentCategory::Reel),
 		ResolveDef(LineId, EEquipmentCategory::Line),
-		ResolveDef(LureId, EEquipmentCategory::Lure)
+		ResolveDef(LureId, EEquipmentCategory::Lure),
+		ResolveDef(LeaderId, EEquipmentCategory::Leader)
 	};
 
 	for (const FEquipmentDef* Def : Defs)
@@ -306,6 +311,11 @@ FEffectiveTackle UInventoryComponent::MergeStats(
 		{
 			Result.SpeciesAttraction = S.SpeciesAttraction;
 		}
+
+		if (Def->Category == EEquipmentCategory::Leader)
+		{
+			Result.ToothProof = FMath::Clamp(S.ToothProof, 0.f, 1.f);
+		}
 	}
 
 	return Result;
@@ -334,7 +344,8 @@ FEffectiveTackle UInventoryComponent::GetEffectiveStats() const
 		ResolveId(EEquipmentCategory::Rod),
 		ResolveId(EEquipmentCategory::Reel),
 		ResolveId(EEquipmentCategory::Line),
-		ResolveId(EEquipmentCategory::Lure));
+		ResolveId(EEquipmentCategory::Lure),
+		ResolveId(EEquipmentCategory::Leader));
 }
 
 bool UInventoryComponent::GrantItem(FName ItemId, bool bAutosave)

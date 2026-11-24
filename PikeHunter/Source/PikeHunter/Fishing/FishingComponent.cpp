@@ -34,7 +34,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist"),
 	ECVF_Default);
 #endif
 
@@ -57,6 +57,8 @@ void UFishingComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(UFishingComponent, DragSetting);
 	DOREPLIFETIME(UFishingComponent, FightPhase);
 	DOREPLIFETIME(UFishingComponent, bReelHeld);
+	DOREPLIFETIME(UFishingComponent, LastLossReason);
+	DOREPLIFETIME(UFishingComponent, LastFightResultBanner);
 	DOREPLIFETIME(UFishingComponent, LastCatch);
 }
 
@@ -573,6 +575,10 @@ void UFishingComponent::StartFight()
 	PendingSizeAlpha = FMath::Pow(SizeRng.FRand(), SizeExponent);
 
 	const float PullScale = FMath::Lerp(Fish->PullScaleAtMinSize, Fish->PullScaleAtMaxSize, PendingSizeAlpha);
+
+	// Live bite-off: species risk when enabled; autotest modes 1–30 force 0.
+	ActiveFightTackle.BiteOffRiskPerSec = IsBiteOffEnabled() ? Fish->BiteOffRiskPerSec : 0.f;
+
 	FightSim.Init(DistanceCm, Seed, *Fish, ActiveFightTackle, PullScale);
 
 	DragSetting = RodData->InitialDrag;
@@ -583,21 +589,26 @@ void UFishingComponent::StartFight()
 		? FightSim.DistanceCm / ActiveFightTackle.MaxLineLengthCm
 		: 0.f;
 	FightPhase = FightSim.Phase;
+	LastLossReason = ELossReason::LineSnapped;
+	LastFightResultBanner = FText::GetEmpty();
 	FightStartServerTime = GetServerNow();
 
 	State = EFishingState::Fighting;
-	UE_LOG(LogPikeFishing, Log, TEXT("Tackle: drag %.1f kg, reel %.1f kg @ %.0f cm/s, line %.0f kg / %.0f cm"),
+	UE_LOG(LogPikeFishing, Log, TEXT("Tackle: drag %.1f kg, reel %.1f kg @ %.0f cm/s, line %.0f kg / %.0f cm, tooth %.0f%%"),
 		ActiveFightTackle.MaxDragKg,
 		ActiveFightTackle.ReelPowerKg,
 		ActiveFightTackle.ReelSpeedCmPerSec,
 		ActiveFightTackle.LineBreakKg,
-		ActiveFightTackle.MaxLineLengthCm);
+		ActiveFightTackle.MaxLineLengthCm,
+		ActiveFightTackle.ToothProof * 100.f);
 	UE_LOG(LogPikeFishing, Log, TEXT("Fight started: distance %.0f cm, size alpha %.2f"), FightSim.DistanceCm, PendingSizeAlpha);
 }
 
-void UFishingComponent::FinishFight(EFishingState EndState, bool bLostToSlack)
+void UFishingComponent::FinishFight(EFishingState EndState, bool bLostToSlack, ELossReason LossReason)
 {
 	const float FightSeconds = static_cast<float>(GetServerNow() - FightStartServerTime);
+	LastLossReason = LossReason;
+	LastFightResultBanner = FText::GetEmpty();
 
 	switch (EndState)
 	{
@@ -605,9 +616,23 @@ void UFishingComponent::FinishFight(EFishingState EndState, bool bLostToSlack)
 		UE_LOG(LogPikeFishing, Log, TEXT("Fight result: Landed (stamina %.2f, time %.1f s)"), FightSim.Stamina, FightSeconds);
 		break;
 	case EFishingState::LineBroken:
-		UE_LOG(LogPikeFishing, Log, TEXT("Fight result: LineBroken (tension %.2f, time %.1f s)"), FightSim.Tension, FightSeconds);
+		if (LossReason == ELossReason::BiteOff)
+		{
+			const UFishData* Fish = ResolveFishData();
+			const FName SpeciesId = Fish ? Fish->SpeciesId : FName(TEXT("fish"));
+			LastFightResultBanner = FText::Format(
+				NSLOCTEXT("FishingHUD", "BiteOff", "The {0} bit through your leader! Try a steel leader."),
+				FText::FromName(SpeciesId));
+			UE_LOG(LogPikeFishing, Log, TEXT("Fight result: LineBroken (bite-off, time %.1f s)"), FightSeconds);
+		}
+		else
+		{
+			LastFightResultBanner = NSLOCTEXT("FishingHUD", "LineBroke", "LINE BROKE!");
+			UE_LOG(LogPikeFishing, Log, TEXT("Fight result: LineBroken (tension %.2f, time %.1f s)"), FightSim.Tension, FightSeconds);
+		}
 		break;
 	case EFishingState::FishLost:
+		LastFightResultBanner = NSLOCTEXT("FishingHUD", "FishLost", "FISH LOST!");
 		UE_LOG(LogPikeFishing, Log, TEXT("Fight result: FishLost (%s)"), bLostToSlack ? TEXT("slack") : TEXT("line out"));
 		break;
 	default:
@@ -932,6 +957,18 @@ bool UFishingComponent::IsActivityEnabled() const
 	return true;
 }
 
+bool UFishingComponent::IsBiteOffEnabled() const
+{
+#if !UE_BUILD_SHIPPING
+	if (IsAutoTestActive())
+	{
+		// Mode 31 is pure sim and sets BiteOffRiskPerSec on the tackle itself.
+		return false;
+	}
+#endif
+	return true;
+}
+
 bool UFishingComponent::TryGetActivityClock(float& OutHours, FName& OutWeatherId) const
 {
 	const UTimeWeatherSubsystem* Sub = UTimeWeatherSubsystem::Get(GetWorld());
@@ -1102,6 +1139,8 @@ FFightTackle UFishingComponent::MakeFightTackle(const UFishingRodData& Rod, cons
 	Tackle.BreakTimeSeconds = Rod.BreakTimeSeconds;
 	Tackle.SlackTensionThreshold = Rod.SlackTensionThreshold;
 	Tackle.SlackTimeSeconds = Rod.SlackTimeSeconds;
+	Tackle.ToothProof = FMath::Clamp(Eff.ToothProof, 0.f, 1.f);
+	Tackle.BiteOffRiskPerSec = 0.f;
 	return Tackle;
 }
 
@@ -1567,21 +1606,25 @@ void UFishingComponent::AutoTest_RunInventory()
 	const FName StarterReel = Catalog->GetStarterId(EEquipmentCategory::Reel);
 	const FName StarterLine = Catalog->GetStarterId(EEquipmentCategory::Line);
 	const FName StarterLure = Catalog->GetStarterId(EEquipmentCategory::Lure);
+	const FName StarterLeader = Catalog->GetStarterId(EEquipmentCategory::Leader);
 
 	if (Inventory->GetEquipped(EEquipmentCategory::Rod) != StarterRod
 		|| Inventory->GetEquipped(EEquipmentCategory::Reel) != StarterReel
 		|| Inventory->GetEquipped(EEquipmentCategory::Line) != StarterLine
 		|| Inventory->GetEquipped(EEquipmentCategory::Lure) != StarterLure
+		|| Inventory->GetEquipped(EEquipmentCategory::Leader) != StarterLeader
 		|| !Inventory->OwnsItem(StarterRod)
 		|| !Inventory->OwnsItem(StarterReel)
 		|| !Inventory->OwnsItem(StarterLine)
-		|| !Inventory->OwnsItem(StarterLure))
+		|| !Inventory->OwnsItem(StarterLure)
+		|| !Inventory->OwnsItem(StarterLeader))
 	{
-		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL starter loadout rod=%s reel=%s line=%s lure=%s"),
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL starter loadout rod=%s reel=%s line=%s lure=%s leader=%s"),
 			*Inventory->GetEquipped(EEquipmentCategory::Rod).ToString(),
 			*Inventory->GetEquipped(EEquipmentCategory::Reel).ToString(),
 			*Inventory->GetEquipped(EEquipmentCategory::Line).ToString(),
-			*Inventory->GetEquipped(EEquipmentCategory::Lure).ToString());
+			*Inventory->GetEquipped(EEquipmentCategory::Lure).ToString(),
+			*Inventory->GetEquipped(EEquipmentCategory::Leader).ToString());
 		bOk = false;
 	}
 
@@ -1610,7 +1653,8 @@ void UFishingComponent::AutoTest_RunInventory()
 	if (Inventory->GetEquipped(EEquipmentCategory::Rod) != RodTrail
 		|| Inventory->GetEquipped(EEquipmentCategory::Reel) != StarterReel
 		|| Inventory->GetEquipped(EEquipmentCategory::Line) != StarterLine
-		|| Inventory->GetEquipped(EEquipmentCategory::Lure) != StarterLure)
+		|| Inventory->GetEquipped(EEquipmentCategory::Lure) != StarterLure
+		|| Inventory->GetEquipped(EEquipmentCategory::Leader) != StarterLeader)
 	{
 		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL other categories changed after equipping rod"));
 		bOk = false;
@@ -1670,15 +1714,17 @@ void UFishingComponent::AutoTest_RunInventory()
 				|| Inventory->GetEquipped(EEquipmentCategory::Reel) != StarterReel
 				|| Inventory->GetEquipped(EEquipmentCategory::Line) != StarterLine
 				|| Inventory->GetEquipped(EEquipmentCategory::Lure) != StarterLure
+				|| Inventory->GetEquipped(EEquipmentCategory::Leader) != StarterLeader
 				|| Inventory->OwnsItem(RodTrail)
 				|| Inventory->OwnsItem(ReelSmooth))
 			{
 				UE_LOG(LogPikeFishing, Error,
-					TEXT("AutoTest: MIGRATION FAIL equipped rod=%s reel=%s line=%s lure=%s ownedTrail=%d ownedSmooth=%d"),
+					TEXT("AutoTest: MIGRATION FAIL equipped rod=%s reel=%s line=%s lure=%s leader=%s ownedTrail=%d ownedSmooth=%d"),
 					*Inventory->GetEquipped(EEquipmentCategory::Rod).ToString(),
 					*Inventory->GetEquipped(EEquipmentCategory::Reel).ToString(),
 					*Inventory->GetEquipped(EEquipmentCategory::Line).ToString(),
 					*Inventory->GetEquipped(EEquipmentCategory::Lure).ToString(),
+					*Inventory->GetEquipped(EEquipmentCategory::Leader).ToString(),
 					Inventory->OwnsItem(RodTrail) ? 1 : 0,
 					Inventory->OwnsItem(ReelSmooth) ? 1 : 0);
 				bMigrationOk = false;
@@ -2128,7 +2174,7 @@ void UFishingComponent::AutoTest_RunTackleSim()
 	{
 		const FLoadout& Loadout = Loadouts[LoadoutIndex];
 		const FEffectiveTackle Eff = UInventoryComponent::MergeStats(
-			Catalog, Loadout.Rod, Loadout.Reel, Loadout.Line, Loadout.Lure);
+			Catalog, Loadout.Rod, Loadout.Reel, Loadout.Line, Loadout.Lure, FName(TEXT("leader_mono")));
 		const FFightTackle Tackle = MakeFightTackle(*RodData, Eff);
 
 		for (int32 FightIndex = 0; FightIndex < FightCount; ++FightIndex)
@@ -4026,7 +4072,7 @@ void UFishingComponent::AutoTest_RunSpecies5FightSim()
 	auto SimulateSpecies = [&](const UFishData& Fish, const FLoadout& Loadout, float& OutLandPct, float& OutAvgTime)
 	{
 		const FEffectiveTackle Eff = UInventoryComponent::MergeStats(
-			Catalog, Loadout.Rod, Loadout.Reel, Loadout.Line, Loadout.Lure);
+			Catalog, Loadout.Rod, Loadout.Reel, Loadout.Line, Loadout.Lure, FName(TEXT("leader_mono")));
 		const FFightTackle Tackle = MakeFightTackle(*RodData, Eff);
 
 		constexpr int32 FightCount = 200;
@@ -4278,6 +4324,406 @@ void UFishingComponent::AutoTest_RunSpecies5Live()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunBiteOffSim()
+{
+	const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+	const UEquipmentCatalog* Catalog = UEquipmentCatalog::Get();
+	const UFishData* Pike = SpeciesCat ? SpeciesCat->Find(FName(TEXT("pike"))) : nullptr;
+	const UFishData* Zander = SpeciesCat ? SpeciesCat->Find(FName(TEXT("zander"))) : nullptr;
+	const UFishData* Perch = SpeciesCat ? SpeciesCat->Find(FName(TEXT("perch"))) : nullptr;
+	const UFishData* Carp = SpeciesCat ? SpeciesCat->Find(FName(TEXT("carp"))) : nullptr;
+	const UFishData* Catfish = SpeciesCat ? SpeciesCat->Find(FName(TEXT("catfish"))) : nullptr;
+
+	if (!RodData || !Catalog || !Pike || !Zander || !Perch || !Carp || !Catfish)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BITEOFF FAIL missing rod/catalog/species"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	constexpr int32 FightCount = 300;
+	constexpr int32 BaseSeed = 1234;
+	constexpr float SimDt = 1.f / 30.f;
+	constexpr float MaxFightSeconds = 400.f;
+	constexpr float InitialDistanceCm = 5600.f;
+	const float InitialDrag = RodData->InitialDrag;
+	const float DragStep = RodData->DragStep;
+
+	auto BiteOffPct = [&](const UFishData& Fish, FName LeaderId) -> float
+	{
+		const FEffectiveTackle Eff = UInventoryComponent::MergeStats(
+			Catalog,
+			FName(TEXT("rod_starter")),
+			FName(TEXT("reel_starter")),
+			FName(TEXT("line_mono")),
+			FName(TEXT("lure_spoon")),
+			LeaderId);
+		FFightTackle Tackle = MakeFightTackle(*RodData, Eff);
+		Tackle.BiteOffRiskPerSec = Fish.BiteOffRiskPerSec;
+
+		int32 BiteOffs = 0;
+		for (int32 FightIndex = 0; FightIndex < FightCount; ++FightIndex)
+		{
+			const int32 Seed = BaseSeed + FightIndex;
+			FRandomStream SizeRng(Seed);
+			const float SizeSkew = FMath::Max(Fish.SizeSkew, KINDA_SMALL_NUMBER);
+			const float SizeExponent = FMath::Max(0.5f, SizeSkew * (1.f - Eff.SizeBias));
+			const float SizeAlpha = FMath::Pow(SizeRng.FRand(), SizeExponent);
+			const float PullScale = FMath::Lerp(Fish.PullScaleAtMinSize, Fish.PullScaleAtMaxSize, SizeAlpha);
+
+			FFishingFightSim Sim;
+			Sim.Init(InitialDistanceCm, Seed, Fish, Tackle, PullScale);
+
+			float Drag01 = InitialDrag;
+			bool bReeling = false;
+			FFishingFightResult StepResult;
+
+			while (!Sim.bFinished && Sim.FightTimeSeconds < MaxFightSeconds)
+			{
+				if (Sim.Phase == EFishPhase::HeadShake)
+				{
+					Drag01 = InitialDrag;
+				}
+				else
+				{
+					while (Drag01 + KINDA_SMALL_NUMBER < 0.7f)
+					{
+						Drag01 = FMath::Clamp(Drag01 + DragStep, 0.f, 1.f);
+					}
+				}
+
+				if (Sim.Tension > 0.8f)
+				{
+					bReeling = false;
+				}
+				else if (Sim.Tension < 0.6f)
+				{
+					bReeling = true;
+				}
+
+				FFishingFightInput Input;
+				Input.bReeling = bReeling;
+				Input.Drag01 = Drag01;
+				StepResult = Sim.Step(SimDt, Input, Tackle, Fish);
+			}
+
+			if (Sim.bFinished
+				&& StepResult.EndState == EFishingState::LineBroken
+				&& StepResult.LossReason == ELossReason::BiteOff)
+			{
+				++BiteOffs;
+			}
+		}
+
+		return 100.f * static_cast<float>(BiteOffs) / static_cast<float>(FightCount);
+	};
+
+	const FName LeaderMono(TEXT("leader_mono"));
+	const FName LeaderFluoro(TEXT("leader_fluoro"));
+	const FName LeaderSteel(TEXT("leader_steel"));
+
+	const float PikeMono = BiteOffPct(*Pike, LeaderMono);
+	const float PikeFluoro = BiteOffPct(*Pike, LeaderFluoro);
+	const float PikeSteel = BiteOffPct(*Pike, LeaderSteel);
+	const float ZanderMono = BiteOffPct(*Zander, LeaderMono);
+	const float PerchMono = BiteOffPct(*Perch, LeaderMono);
+	const float CarpMono = BiteOffPct(*Carp, LeaderMono);
+	const float CatMono = BiteOffPct(*Catfish, LeaderMono);
+	const float PerchSteel = BiteOffPct(*Perch, LeaderSteel);
+	const float CarpSteel = BiteOffPct(*Carp, LeaderSteel);
+	const float CatSteel = BiteOffPct(*Catfish, LeaderSteel);
+
+	UE_LOG(LogPikeFishing, Log,
+		TEXT("BITEOFF: pike mono=%.1f%% fluoro=%.1f%% steel=%.1f%%"),
+		PikeMono, PikeFluoro, PikeSteel);
+	UE_LOG(LogPikeFishing, Log,
+		TEXT("BITEOFF: zander mono=%.1f%%  perch/carp/cat mono=%.1f/%.1f/%.1f steel=%.1f/%.1f/%.1f"),
+		ZanderMono, PerchMono, CarpMono, CatMono, PerchSteel, CarpSteel, CatSteel);
+
+	bool bOk = true;
+	FString FailReason;
+
+	if (!(PikeMono >= 10.f && PikeMono <= 40.f))
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("pike mono %.1f%% not in 10-40"), PikeMono);
+	}
+	else if (!(PikeSteel <= 0.01f))
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("pike steel %.1f%% != 0"), PikeSteel);
+	}
+	else if (PikeMono > KINDA_SMALL_NUMBER)
+	{
+		const float FluoroRatio = PikeFluoro / PikeMono;
+		if (!(FluoroRatio >= 0.35f && FluoroRatio <= 0.75f))
+		{
+			bOk = false;
+			FailReason = FString::Printf(TEXT("pike fluoro/mono ratio %.2f not in 0.35-0.75 (fluoro=%.1f mono=%.1f)"),
+				FluoroRatio, PikeFluoro, PikeMono);
+		}
+	}
+
+	if (bOk && !(ZanderMono >= 3.f && ZanderMono <= 20.f))
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("zander mono %.1f%% not in 3-20"), ZanderMono);
+	}
+
+	if (bOk && (PerchMono > 0.01f || CarpMono > 0.01f || CatMono > 0.01f
+		|| PerchSteel > 0.01f || CarpSteel > 0.01f || CatSteel > 0.01f))
+	{
+		bOk = false;
+		FailReason = FString::Printf(
+			TEXT("non-toothy bite-off not zero perch/carp/cat mono=%.1f/%.1f/%.1f steel=%.1f/%.1f/%.1f"),
+			PerchMono, CarpMono, CatMono, PerchSteel, CarpSteel, CatSteel);
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: BITEOFF OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BITEOFF FAIL %s"), *FailReason);
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunLeader()
+{
+	UInventoryComponent* Inventory = GetOwner()
+		? GetOwner()->FindComponentByClass<UInventoryComponent>()
+		: nullptr;
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UEquipmentCatalog* Catalog = Inventory ? Inventory->ResolveCatalog() : UEquipmentCatalog::Get();
+
+	if (!Inventory || !Profile || !Catalog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL missing inventory/profile/catalog"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+
+	if (EquipmentCategoryCount != 5)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL EquipmentCategoryCount=%d (want 5)"),
+			EquipmentCategoryCount);
+		bOk = false;
+	}
+
+	for (int32 i = 0; i < EquipmentCategoryCount; ++i)
+	{
+		const EEquipmentCategory Category = static_cast<EEquipmentCategory>(i);
+		const TArray<const FEquipmentDef*> Items = Catalog->GetByCategory(Category);
+		const int32 Expected = (Category == EEquipmentCategory::Lure) ? 6 : 3;
+		if (Items.Num() != Expected)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL category %d count %d (expected %d)"),
+				i, Items.Num(), Expected);
+			bOk = false;
+		}
+	}
+
+	const FName LeaderMono(TEXT("leader_mono"));
+	const FName LeaderFluoro(TEXT("leader_fluoro"));
+	const FName LeaderSteel(TEXT("leader_steel"));
+	const FName BogusLeader(TEXT("leader_not_real"));
+
+	const FEffectiveTackle MonoEff = UInventoryComponent::MergeStats(
+		Catalog, FName(TEXT("rod_starter")), FName(TEXT("reel_starter")),
+		FName(TEXT("line_mono")), FName(TEXT("lure_spoon")), LeaderMono);
+	const FEffectiveTackle FluoroEff = UInventoryComponent::MergeStats(
+		Catalog, FName(TEXT("rod_starter")), FName(TEXT("reel_starter")),
+		FName(TEXT("line_mono")), FName(TEXT("lure_jerkbait")), LeaderFluoro);
+	const FEffectiveTackle SteelEff = UInventoryComponent::MergeStats(
+		Catalog, FName(TEXT("rod_starter")), FName(TEXT("reel_starter")),
+		FName(TEXT("line_mono")), FName(TEXT("lure_spoon")), LeaderSteel);
+	const FEffectiveTackle UnknownEff = UInventoryComponent::MergeStats(
+		Catalog, FName(TEXT("rod_starter")), FName(TEXT("reel_starter")),
+		FName(TEXT("line_mono")), FName(TEXT("lure_spoon")), BogusLeader);
+
+	if (!FMath::IsNearlyEqual(MonoEff.ToothProof, 0.f, 0.001f)
+		|| !FMath::IsNearlyEqual(FluoroEff.ToothProof, 0.45f, 0.001f)
+		|| !FMath::IsNearlyEqual(SteelEff.ToothProof, 1.f, 0.001f)
+		|| !FMath::IsNearlyEqual(UnknownEff.ToothProof, 0.f, 0.001f))
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: LEADER FAIL ToothProof mono=%.2f fluoro=%.2f steel=%.2f unknown=%.2f"),
+			MonoEff.ToothProof, FluoroEff.ToothProof, SteelEff.ToothProof, UnknownEff.ToothProof);
+		bOk = false;
+	}
+
+	// jerkbait 0.85 * fluoro 0.95 = 0.8075; spoon * steel 1.15 = 1.15
+	if (!FMath::IsNearlyEqual(FluoroEff.BiteWaitMultiplier, 0.85f * 0.95f, 0.001f)
+		|| !FMath::IsNearlyEqual(SteelEff.BiteWaitMultiplier, 1.15f, 0.001f))
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: LEADER FAIL BiteWaitMultiplier fluoro=%.3f steel=%.3f"),
+			FluoroEff.BiteWaitMultiplier, SteelEff.BiteWaitMultiplier);
+		bOk = false;
+	}
+
+	Profile->ResetProfileToDefaults();
+	Inventory->EnsureStarters();
+
+	if (Inventory->GetEquipped(EEquipmentCategory::Leader) != LeaderMono
+		|| !Inventory->OwnsItem(LeaderMono))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL starter leader not mono"));
+		bOk = false;
+	}
+
+	// Level/money for fluoro (Lv3, 90) and steel (Lv5, 160).
+	Profile->Xp = 10000;
+	Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+	Profile->AddMoneyForTest(500);
+
+	Inventory->Server_BuyItem(LeaderFluoro);
+	if (!Inventory->OwnsItem(LeaderFluoro) || !Inventory->EquipItem(LeaderFluoro))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL buy/equip fluoro"));
+		bOk = false;
+	}
+
+	Inventory->Server_BuyItem(LeaderSteel);
+	if (!Inventory->OwnsItem(LeaderSteel) || !Inventory->EquipItem(LeaderSteel))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL buy/equip steel"));
+		bOk = false;
+	}
+
+	// Unknown leader id on apply → starter.
+	{
+		TArray<FName> Owned = Inventory->OwnedItems;
+		TArray<FName> Equipped = Inventory->EquippedItems;
+		Equipped.SetNum(EquipmentCategoryCount);
+		Equipped[static_cast<int32>(EEquipmentCategory::Leader)] = BogusLeader;
+		Inventory->ApplyFromSave(Owned, Equipped);
+		if (Inventory->GetEquipped(EEquipmentCategory::Leader) != LeaderMono)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL unknown id -> starter got %s"),
+				*Inventory->GetEquipped(EEquipmentCategory::Leader).ToString());
+			bOk = false;
+		}
+	}
+
+	// v4 migration: 4 equipped slots → pad Leader with mono.
+	{
+		UPikeSaveGame* V4Save = Cast<UPikeSaveGame>(
+			UGameplayStatics::CreateSaveGameObject(UPikeSaveGame::StaticClass()));
+		if (!V4Save)
+		{
+			bOk = false;
+		}
+		else
+		{
+			V4Save->SaveVersion = 4;
+			V4Save->Money = Profile->GetMoney();
+			V4Save->Xp = Profile->Xp;
+			V4Save->OwnedItems = {
+				FName(TEXT("rod_starter")), FName(TEXT("reel_starter")),
+				FName(TEXT("line_mono")), FName(TEXT("lure_spoon"))
+			};
+			V4Save->EquippedItems = {
+				FName(TEXT("rod_starter")), FName(TEXT("reel_starter")),
+				FName(TEXT("line_mono")), FName(TEXT("lure_spoon"))
+			};
+			V4Save->LastLakeId = FName(TEXT("lake_01"));
+			const FString Slot = Profile->GetSaveSlotName();
+			if (!UGameplayStatics::SaveGameToSlot(V4Save, Slot, UPikeSaveGame::UserIndex)
+				|| !Profile->LoadProfile())
+			{
+				bOk = false;
+			}
+			else if (Inventory->EquippedItems.Num() != 5
+				|| Inventory->GetEquipped(EEquipmentCategory::Leader) != LeaderMono
+				|| !Inventory->OwnsItem(LeaderMono)
+				|| Inventory->GetEquipped(EEquipmentCategory::Rod) != FName(TEXT("rod_starter")))
+			{
+				UE_LOG(LogPikeFishing, Error,
+					TEXT("AutoTest: LEADER FAIL v4 migration equippedNum=%d leader=%s ownedMono=%d"),
+					Inventory->EquippedItems.Num(),
+					*Inventory->GetEquipped(EEquipmentCategory::Leader).ToString(),
+					Inventory->OwnsItem(LeaderMono) ? 1 : 0);
+				bOk = false;
+			}
+		}
+	}
+
+	// Leave steel owned+equipped for mode 33 (do not delete slot).
+	Inventory->EnsureStarters();
+	Inventory->GrantItem(LeaderSteel, false);
+	Inventory->EquipItem(LeaderSteel);
+	if (!Profile->SaveProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL final SaveProfile"));
+		bOk = false;
+	}
+
+	if (Inventory->GetEquipped(EEquipmentCategory::Leader) != LeaderSteel
+		|| !Inventory->OwnsItem(LeaderSteel))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL leave steel equipped"));
+		bOk = false;
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: LEADER OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunLeaderPersist()
+{
+	UInventoryComponent* Inventory = GetOwner()
+		? GetOwner()->FindComponentByClass<UInventoryComponent>()
+		: nullptr;
+
+	if (!Inventory)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER PERSIST FAIL missing inventory"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const FName LeaderSteel(TEXT("leader_steel"));
+	const bool bOk =
+		Inventory->OwnsItem(LeaderSteel)
+		&& Inventory->GetEquipped(EEquipmentCategory::Leader) == LeaderSteel
+		&& Inventory->EquippedItems.Num() == 5;
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: LEADER PERSIST OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: LEADER PERSIST FAIL leader=%s ownedSteel=%d equippedNum=%d"),
+			*Inventory->GetEquipped(EEquipmentCategory::Leader).ToString(),
+			Inventory->OwnsItem(LeaderSteel) ? 1 : 0,
+			Inventory->EquippedItems.Num());
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -4391,7 +4837,7 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 
 			if (StepResult.bFinished)
 			{
-				FinishFight(StepResult.EndState, StepResult.bLostToSlack);
+				FinishFight(StepResult.EndState, StepResult.bLostToSlack, StepResult.LossReason);
 			}
 		}
 	}
@@ -4585,6 +5031,33 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					AutoTest_RunSpecies5Live();
 				}
 			}
+			else if (AutoTestMode == 31)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestLeaderQueued)
+				{
+					bAutoTestLeaderQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running bite-off sim"));
+					AutoTest_RunBiteOffSim();
+				}
+			}
+			else if (AutoTestMode == 32)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestLeaderQueued)
+				{
+					bAutoTestLeaderQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running leader checks"));
+					AutoTest_RunLeader();
+				}
+			}
+			else if (AutoTestMode == 33)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestLeaderQueued)
+				{
+					bAutoTestLeaderQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running leader persist checks"));
+					AutoTest_RunLeaderPersist();
+				}
+			}
 			else
 			{
 				if (AutoTestMode == 17 && !bAutoTestTackleLivePrepared && !bAutoTestFinished)
@@ -4651,7 +5124,8 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 						FName(TEXT("rod_trail")),
 						FName(TEXT("reel_smooth")),
 						FName(TEXT("line_braid")),
-						FName(TEXT("lure_jerkbait")));
+						FName(TEXT("lure_jerkbait")),
+						FName(TEXT("leader_mono")));
 					const FFightTackle ExpectedTackle = MakeFightTackle(*RodData, MidEff);
 					const float ExpectedCastSpeed = RodData->MaxCastSpeed * MidEff.CastSpeedMultiplier;
 					const float ExpectedWindow = RodData->BiteWindowSeconds + MidEff.BiteWindowBonusSeconds;
