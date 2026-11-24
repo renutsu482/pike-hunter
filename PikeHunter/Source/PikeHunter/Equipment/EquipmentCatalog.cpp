@@ -107,6 +107,8 @@ UEquipmentCatalog::UEquipmentCatalog()
 	LureSpoon.SpeciesAttraction.Add(FName(TEXT("pike")), 1.0f);
 	LureSpoon.SpeciesAttraction.Add(FName(TEXT("perch")), 1.0f);
 	LureSpoon.SpeciesAttraction.Add(FName(TEXT("zander")), 0.5f);
+	LureSpoon.SpeciesAttraction.Add(FName(TEXT("carp")), 0.1f);
+	LureSpoon.SpeciesAttraction.Add(FName(TEXT("catfish")), 0.05f);
 	Items.Add(MakeDef(
 		FName(TEXT("lure_spoon")), TEXT("Spoon"),
 		TEXT("Classic spoon lure with no size bias."),
@@ -118,6 +120,8 @@ UEquipmentCatalog::UEquipmentCatalog()
 	LureJerkbait.SpeciesAttraction.Add(FName(TEXT("pike")), 1.4f);
 	LureJerkbait.SpeciesAttraction.Add(FName(TEXT("perch")), 0.6f);
 	LureJerkbait.SpeciesAttraction.Add(FName(TEXT("zander")), 1.0f);
+	LureJerkbait.SpeciesAttraction.Add(FName(TEXT("carp")), 0.1f);
+	LureJerkbait.SpeciesAttraction.Add(FName(TEXT("catfish")), 0.1f);
 	Items.Add(MakeDef(
 		FName(TEXT("lure_jerkbait")), TEXT("Jerkbait"),
 		TEXT("Attracts bites sooner and slightly larger fish."),
@@ -129,10 +133,69 @@ UEquipmentCatalog::UEquipmentCatalog()
 	LureSwimbait.SpeciesAttraction.Add(FName(TEXT("pike")), 1.2f);
 	LureSwimbait.SpeciesAttraction.Add(FName(TEXT("perch")), 0.2f);
 	LureSwimbait.SpeciesAttraction.Add(FName(TEXT("zander")), 2.0f);
+	LureSwimbait.SpeciesAttraction.Add(FName(TEXT("carp")), 0.1f);
+	LureSwimbait.SpeciesAttraction.Add(FName(TEXT("catfish")), 0.4f);
 	Items.Add(MakeDef(
 		FName(TEXT("lure_swimbait")), TEXT("Big Swimbait"),
 		TEXT("Slower wait but a strong bias toward bigger fish."),
 		EEquipmentCategory::Lure, 350, 5, LureSwimbait));
+
+	FEquipmentStats BaitWorm;
+	BaitWorm.BiteWaitMultiplier = 0.9f;
+	BaitWorm.SizeBias = 0.f;
+	BaitWorm.SpeciesAttraction.Add(FName(TEXT("perch")), 1.8f);
+	BaitWorm.SpeciesAttraction.Add(FName(TEXT("carp")), 1.3f);
+	BaitWorm.SpeciesAttraction.Add(FName(TEXT("zander")), 0.7f);
+	BaitWorm.SpeciesAttraction.Add(FName(TEXT("pike")), 0.15f);
+	BaitWorm.SpeciesAttraction.Add(FName(TEXT("catfish")), 0.4f);
+	{
+		FEquipmentDef Def = MakeDef(
+			FName(TEXT("bait_worm")), TEXT("Worm Rig"),
+			TEXT("Natural worm bait favored by perch and carp."),
+			EEquipmentCategory::Lure, 80, 2, BaitWorm);
+		Def.DisplayName = NSLOCTEXT("Equipment", "BaitWormName", "Worm Rig");
+		Def.Description = NSLOCTEXT("Equipment", "BaitWormDesc",
+			"Natural worm bait favored by perch and carp.");
+		Items.Add(Def);
+	}
+
+	FEquipmentStats BaitBoilie;
+	BaitBoilie.BiteWaitMultiplier = 1.25f;
+	BaitBoilie.SizeBias = 0.1f;
+	BaitBoilie.SpeciesAttraction.Add(FName(TEXT("carp")), 3.0f);
+	BaitBoilie.SpeciesAttraction.Add(FName(TEXT("perch")), 0.1f);
+	BaitBoilie.SpeciesAttraction.Add(FName(TEXT("pike")), 0.03f);
+	BaitBoilie.SpeciesAttraction.Add(FName(TEXT("zander")), 0.05f);
+	BaitBoilie.SpeciesAttraction.Add(FName(TEXT("catfish")), 0.4f);
+	{
+		FEquipmentDef Def = MakeDef(
+			FName(TEXT("bait_boilie")), TEXT("Carp Boilie"),
+			TEXT("Sweet boilie that carp love; bites come later."),
+			EEquipmentCategory::Lure, 140, 4, BaitBoilie);
+		Def.DisplayName = NSLOCTEXT("Equipment", "BaitBoilieName", "Carp Boilie");
+		Def.Description = NSLOCTEXT("Equipment", "BaitBoilieDesc",
+			"Sweet boilie that carp love; bites come later.");
+		Items.Add(Def);
+	}
+
+	FEquipmentStats BaitDeadfish;
+	BaitDeadfish.BiteWaitMultiplier = 1.1f;
+	BaitDeadfish.SizeBias = 0.15f;
+	BaitDeadfish.SpeciesAttraction.Add(FName(TEXT("catfish")), 3.0f);
+	BaitDeadfish.SpeciesAttraction.Add(FName(TEXT("pike")), 1.2f);
+	BaitDeadfish.SpeciesAttraction.Add(FName(TEXT("zander")), 1.4f);
+	BaitDeadfish.SpeciesAttraction.Add(FName(TEXT("carp")), 0.05f);
+	BaitDeadfish.SpeciesAttraction.Add(FName(TEXT("perch")), 0.1f);
+	{
+		FEquipmentDef Def = MakeDef(
+			FName(TEXT("bait_deadfish")), TEXT("Dead Bait"),
+			TEXT("Dead bait for big catfish and predators."),
+			EEquipmentCategory::Lure, 260, 6, BaitDeadfish);
+		Def.DisplayName = NSLOCTEXT("Equipment", "BaitDeadfishName", "Dead Bait");
+		Def.Description = NSLOCTEXT("Equipment", "BaitDeadfishDesc",
+			"Dead bait for big catfish and predators.");
+		Items.Add(Def);
+	}
 }
 
 const UEquipmentCatalog* UEquipmentCatalog::Get()

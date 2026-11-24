@@ -11,12 +11,13 @@ ULakeCatalog::ULakeCatalog()
 		Lake.LakeId = FName(TEXT("lake_01"));
 		Lake.DisplayName = NSLOCTEXT("LakeCatalog", "Lake01Name", "Green Lake");
 		Lake.Description = NSLOCTEXT("LakeCatalog", "Lake01Desc",
-			"A calm starter lake with pike, perch and zander.");
+			"A calm starter lake with pike, perch, zander and some carp.");
 		Lake.MapPath = TEXT("/Game/Lake/Lvl_Lake01");
 		Lake.MinLevel = 1;
 		Lake.Species.Add({FName(TEXT("pike")), 1.f});
 		Lake.Species.Add({FName(TEXT("perch")), 1.f});
 		Lake.Species.Add({FName(TEXT("zander")), 1.f});
+		Lake.Species.Add({FName(TEXT("carp")), 0.5f});
 		Lakes.Add(Lake);
 	}
 
@@ -25,12 +26,14 @@ ULakeCatalog::ULakeCatalog()
 		Lake.LakeId = FName(TEXT("lake_02"));
 		Lake.DisplayName = NSLOCTEXT("LakeCatalog", "Lake02Name", "Misty Lake");
 		Lake.Description = NSLOCTEXT("LakeCatalog", "Lake02Desc",
-			"Foggy waters where zander thrives and perch is scarcer.");
+			"Foggy waters where zander thrives; carp common, catfish rare.");
 		Lake.MapPath = TEXT("/Game/Lake/Lvl_Lake02");
 		Lake.MinLevel = 5;
 		Lake.Species.Add({FName(TEXT("pike")), 1.f});
 		Lake.Species.Add({FName(TEXT("perch")), 0.5f});
 		Lake.Species.Add({FName(TEXT("zander")), 1.5f});
+		Lake.Species.Add({FName(TEXT("carp")), 1.f});
+		Lake.Species.Add({FName(TEXT("catfish")), 0.25f});
 		Lakes.Add(Lake);
 	}
 
@@ -39,11 +42,13 @@ ULakeCatalog::ULakeCatalog()
 		Lake.LakeId = FName(TEXT("lake_03"));
 		Lake.DisplayName = NSLOCTEXT("LakeCatalog", "Lake03Name", "Deep Lake");
 		Lake.Description = NSLOCTEXT("LakeCatalog", "Lake03Desc",
-			"A deep lake for experienced anglers. No perch here.");
+			"A deep lake for experienced anglers. Catfish stronghold; no perch.");
 		Lake.MapPath = TEXT("/Game/Lake/Lvl_Lake03");
 		Lake.MinLevel = 10;
 		Lake.Species.Add({FName(TEXT("pike")), 1.5f});
 		Lake.Species.Add({FName(TEXT("zander")), 1.5f});
+		Lake.Species.Add({FName(TEXT("carp")), 0.8f});
+		Lake.Species.Add({FName(TEXT("catfish")), 1.2f});
 		Lakes.Add(Lake);
 	}
 }

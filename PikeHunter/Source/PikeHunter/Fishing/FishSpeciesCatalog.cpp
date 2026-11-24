@@ -71,6 +71,74 @@ UFishSpeciesCatalog::UFishSpeciesCatalog()
 	Zander->ActivityByWeather.Add(FName(TEXT("rain")), 1.2f);
 	Zander->ActivityByWeather.Add(FName(TEXT("fog")), 1.3f);
 	Species.Add(Zander);
+
+	UFishData* Carp = CreateDefaultSubobject<UFishData>(TEXT("Carp"));
+	Carp->SpeciesId = FName(TEXT("carp"));
+	Carp->BaseSpawnWeight = 1.f;
+	Carp->SpeciesName = NSLOCTEXT("FishData", "CommonCarp", "Common Carp");
+	Carp->MinLengthCm = 30.f;
+	Carp->MaxLengthCm = 110.f;
+	Carp->SizeSkew = 2.0f;
+	Carp->WeightCoefficient = 0.000020f;
+	Carp->PricePerKg = 12.f;
+	Carp->BaseXp = 24.f;
+	Carp->XpPerCm = 0.6f;
+	Carp->RestPullKg = 1.6f;
+	Carp->RunPullKg = 13.f;
+	Carp->HeadShakePullKg = 15.f;
+	Carp->RestDurationMin = 1.5f;
+	Carp->RestDurationMax = 3.f;
+	Carp->RunDurationMin = 3.f;
+	Carp->RunDurationMax = 5.f;
+	Carp->HeadShakeChancePerRun = 0.25f;
+	Carp->StaminaRecoverPerSecWhenSlack = 0.f;
+	// Tuned vs mode-29: long runs spool starter from mid-cast; high drain caps land times.
+	Carp->StaminaDrainRunPerSec = 0.16f;
+	Carp->StaminaDrainPerTensionPerSec = 0.2f;
+	Carp->PullStaminaFloor = 0.65f;
+	Carp->ActivityDay = 1.0f;
+	Carp->ActivityTwilight = 1.3f;
+	Carp->ActivityNight = 0.8f;
+	Carp->ActivityByWeather.Empty();
+	Carp->ActivityByWeather.Add(FName(TEXT("clear")), 1.1f);
+	Carp->ActivityByWeather.Add(FName(TEXT("cloudy")), 1.0f);
+	Carp->ActivityByWeather.Add(FName(TEXT("rain")), 0.9f);
+	Carp->ActivityByWeather.Add(FName(TEXT("fog")), 0.9f);
+	Species.Add(Carp);
+
+	UFishData* Catfish = CreateDefaultSubobject<UFishData>(TEXT("Catfish"));
+	Catfish->SpeciesId = FName(TEXT("catfish"));
+	Catfish->BaseSpawnWeight = 1.f;
+	Catfish->SpeciesName = NSLOCTEXT("FishData", "WelsCatfish", "Wels Catfish");
+	Catfish->MinLengthCm = 70.f;
+	Catfish->MaxLengthCm = 250.f;
+	Catfish->SizeSkew = 2.6f;
+	Catfish->WeightCoefficient = 0.0000040f;
+	Catfish->PricePerKg = 6.f;
+	Catfish->BaseXp = 40.f;
+	Catfish->XpPerCm = 0.5f;
+	Catfish->RestPullKg = 2.5f;
+	// Tuned vs mode-29: long runs spool starter from mid-cast; pro recovers; high drain for time.
+	Catfish->RunPullKg = 15.f;
+	Catfish->HeadShakePullKg = 17.f;
+	Catfish->RestDurationMin = 1.5f;
+	Catfish->RestDurationMax = 2.5f;
+	Catfish->RunDurationMin = 3.5f;
+	Catfish->RunDurationMax = 6.f;
+	Catfish->HeadShakeChancePerRun = 0.3f;
+	Catfish->StaminaRecoverPerSecWhenSlack = 0.f;
+	Catfish->StaminaDrainRunPerSec = 0.22f;
+	Catfish->StaminaDrainPerTensionPerSec = 0.25f;
+	Catfish->PullStaminaFloor = 0.6f;
+	Catfish->ActivityDay = 0.3f;
+	Catfish->ActivityTwilight = 1.2f;
+	Catfish->ActivityNight = 1.8f;
+	Catfish->ActivityByWeather.Empty();
+	Catfish->ActivityByWeather.Add(FName(TEXT("clear")), 0.9f);
+	Catfish->ActivityByWeather.Add(FName(TEXT("cloudy")), 1.0f);
+	Catfish->ActivityByWeather.Add(FName(TEXT("rain")), 1.3f);
+	Catfish->ActivityByWeather.Add(FName(TEXT("fog")), 1.1f);
+	Species.Add(Catfish);
 }
 
 const UFishSpeciesCatalog* UFishSpeciesCatalog::Get()

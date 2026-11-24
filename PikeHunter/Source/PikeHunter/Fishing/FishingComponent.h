@@ -326,6 +326,15 @@ protected:
 	/** Auto-test mode 27: live ScheduleBite wait mult + HUD rating under activity (no fight). */
 	void AutoTest_RunActivityLive();
 
+	/** Auto-test mode 28: carp/catfish catalog, lake tables, natural baits, save (no fight). */
+	void AutoTest_RunSpecies5();
+
+	/** Auto-test mode 29: pure fight sim for carp and catfish vs starter/pro tackle. */
+	void AutoTest_RunSpecies5FightSim();
+
+	/** Auto-test mode 30: live SelectSpeciesForBite with boilie vs spoon (no fight). */
+	void AutoTest_RunSpecies5Live();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -404,6 +413,9 @@ protected:
 	bool bAutoTestLakeQueued = false;
 	bool bAutoTestWeatherQueued = false;
 	bool bAutoTestActivityQueued = false;
+	bool bAutoTestSpecies5Queued = false;
+	/** Advances SelectSpeciesForBite RNG seed during mode 30 sample loops. */
+	int32 AutoTestSpecies5LivePickIndex = 0;
 	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;
 	FTimerHandle AutoTestHookTimerHandle;

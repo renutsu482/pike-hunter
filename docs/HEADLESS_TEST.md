@@ -36,12 +36,15 @@ Modlar:
 - `pike.fishing.autotest 25` = savaş yok; zaman/hava replikasyon bayrakları + saat sapma yumuşatma → `WEATHER NET OK`
 - `pike.fishing.autotest 26` = savaş yok; tür aktivite matematiği (saat/hava) + göl ortalaması + tür seçim payları → `ACTIVITY OK` (aktivite yalnızca bu modda ve 27'de açık; diğer modlar çarpan 1.0)
 - `pike.fishing.autotest 27` = savaş yok; canlı `ScheduleBite` aktivite bekleme çarpanı + HUD rating (12:00/clear vs 06:00/cloudy) → `ACTIVITY LIVE OK`
-- Süre: mod 1–2, 8–17, 20–27 için ~90 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 28` = savaş yok; 5 tür + göl tabloları + doğal yem ilgisi/satın alma/kayıt → `SPECIES5 OK`
+- `pike.fishing.autotest 29` = savaş yok; carp/catfish saf mücadele sim (starter/pro, 200'er) → `FIGHTSIM OK`
+- `pike.fishing.autotest 30` = savaş yok; canlı `SelectSpeciesForBite` (boilie → carp çoğunluk; spoon dağılımı değişir) → `SPECIES5 LIVE OK`
+- Süre: mod 1–2, 8–17, 20–28, 30 için ~90 sn, mod 29 ~120 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather"`
-- Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir); hava seçimi kendi `FRandomStream` (global `FMath::Rand` dokunulmaz)
+- Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30 örneklemde tohum artar); hava seçimi kendi `FRandomStream` (global `FMath::Rand` dokunulmaz)
 - Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21 ve 23 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
 - Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç).
-- Kayıt sürümü: **4** (`LastLakeId`; v1–v3 yüklemede `lake_01`). Zaman/hava/aktivite kayda yazılmaz.
+- Kayıt sürümü: **4** (`LastLakeId`; v1–v3 yüklemede `lake_01`). Zaman/hava/aktivite kayda yazılmaz. 5 tür + doğal yemler `OwnedItems`/`EquippedItems` ile uyumlu (SaveVersion değişmez).
 - Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`
 
 ## Kayıt kalıcılığı (mod 9 → sonra ayrı süreçte mod 10)
@@ -225,7 +228,7 @@ AutoTest: DONE
 
 ```
 AutoTest: running pacing checks
-AutoTest: pacing median coins=12.0 median xp=60.0 (mean coins=51.1 mean xp=78.6)
+AutoTest: pacing median coins=12.0 median xp=60.0 (mean coins=58.4 mean xp=79.3)
 AutoTest: pacing catches to afford 150 coins=8.3
 AutoTest: pacing catches to reach level 3=4.2
 AutoTest: pacing catches to reach level 6=28.9
@@ -234,7 +237,7 @@ AutoTest: PACING OK
 AutoTest: DONE
 ```
 
-(Son denge: turna `PricePerKg=10`, `BaseXp=25`, `XpPerCm=0.6`; perch `PricePerKg=28`, `BaseXp=20`, `XpPerCm=1.2`; zander `PricePerKg=18`, `BaseXp=28`, `XpPerCm=0.7`; `XpBase=70`. Tempo **starter spoon** ile tür karışımı + medyan; tür tohumu 4321, boy tohumu 1234.)
+(Son denge: turna/perch/zander aynı; carp/catfish spoon'da düşük çekim → medyan değişmedi, mean biraz yükseldi. Tempo **starter spoon** + 5 tür; tohum 4321/1234.)
 
 ## Beklenen günlük satırları (`autotest 18`)
 
@@ -270,14 +273,15 @@ AutoTest: DONE
 
 ```
 AutoTest: running species checks
-AutoTest: species lure_spoon pike=NN% perch=NN% zander=NN%
-AutoTest: species lure_jerkbait pike=NN% perch=NN% zander=NN%
-AutoTest: species lure_swimbait pike=NN% perch=NN% zander=NN%
+AutoTest: species lure_spoon pike=38% perch=38% zander=18%
+AutoTest: species lure_jerkbait pike=44% perch=19% zander=31%
+AutoTest: species lure_swimbait pike=31% perch=5% zander=51%
 AutoTest: SPECIES OK
 AutoTest: DONE
 ```
 
 Doğrulama: swimbait zander > spoon zander, spoon perch > swimbait perch, jerkbait pike payı en yüksek.
+(3.4a: carp/catfish yapay yemlere düşük çekim → pike/perch/zander yüzdeleri eski 40/40/20 bandından biraz düştü; sıralama aynı.)
 
 ## Beklenen günlük satırları (`autotest 21`)
 
@@ -302,8 +306,8 @@ AutoTest: DONE
 
 ```
 AutoTest: running lake checks
-AutoTest: lake filter spoon no-lake pike=NN% perch=NN% zander=NN%
-AutoTest: lake filter spoon lake_01 pike=NN% perch=NN% zander=NN%   # aynı yüzdeler
+AutoTest: lake filter spoon no-lake pike=38% perch=38% zander=18%
+AutoTest: lake filter spoon lake_01 pike=39% perch=39% zander=19%   # carp@0.5 ile artık birebir aynı değil
 AutoTest: LAKE: UnknownLake = UnknownLake
 AutoTest: LAKE: SameLake = SameLake
 AutoTest: LAKE: LevelTooLow = LevelTooLow
@@ -357,6 +361,39 @@ AutoTest: running activity live checks
 AutoTest: activity live noon clear waitX=N.NNN rating=N | dawn cloudy waitX=N.NNN rating=N
 Bite scheduled in X.X s (lure x1.00, activity xN.NN)
 AutoTest: ACTIVITY LIVE OK
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 28`)
+
+```
+AutoTest: running species5 checks
+AutoTest: SPECIES5 mix spoon carp@lake_01=2.3% boilie carp@lake_01=89.2% deadfish catfish@lake_03=47.0%
+AutoTest: SPECIES5 OK
+AutoTest: DONE
+```
+
+(Kontrol: spoon carp <10%, boilie carp >60%, deadfish catfish@lake_03 >40%, lake_03 perch=0; bait_worm/boilie/deadfish satın al+kuşan+kayıt.)
+
+## Beklenen günlük satırları (`autotest 29`)
+
+```
+AutoTest: running species5 fight sim
+FIGHTSIM: carp starter land=22% (avg 32.8 s) pro land=87% (avg 63.6 s)
+FIGHTSIM: catfish starter land=0% (avg 0.0 s) pro land=68% (avg 85.2 s)
+AutoTest: FIGHTSIM OK
+AutoTest: DONE
+```
+
+(Hedef: carp starter %20–85 / pro >%60 / süre 15–70 sn; catfish starter <%15 / pro >%35 / pro süre 25–120 sn. Çekiş/stamina moda göre ayarlandı.)
+
+## Beklenen günlük satırları (`autotest 30`)
+
+```
+AutoTest: running species5 live checks
+AutoTest: SPECIES5 LIVE boilie carp=179/200 top=carp (179)
+AutoTest: SPECIES5 LIVE spoon carp=5 pike=76 perch=78 / 200
+AutoTest: SPECIES5 LIVE OK
 AutoTest: DONE
 ```
 

@@ -183,7 +183,9 @@ TSharedRef<SWidget> UInventoryWidget::RebuildWidget()
 
 	ItemListBox = SNew(SVerticalBox);
 	ItemRowTexts.Reset();
-	for (int32 i = 0; i < 3; ++i)
+	// Six rows fit the Lure shop list; extras stay empty for Rod/Reel/Line/Map.
+	constexpr int32 VisibleItemRows = 6;
+	for (int32 i = 0; i < VisibleItemRows; ++i)
 	{
 		TSharedPtr<STextBlock> Row = SNew(STextBlock)
 			.Text(FText::GetEmpty())
@@ -508,6 +510,14 @@ void UInventoryWidget::RefreshTexts()
 		}
 		else
 		{
+			const int32 VisibleCount = ItemRowTexts.Num();
+			int32 FirstVisible = 0;
+			if (Items.Num() > VisibleCount)
+			{
+				// Keep the selected row inside the visible window.
+				FirstVisible = FMath::Clamp(ItemIndex - VisibleCount + 1, 0, Items.Num() - VisibleCount);
+			}
+
 			for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
 			{
 				if (!ItemRowTexts[i].IsValid())
@@ -515,16 +525,17 @@ void UInventoryWidget::RefreshTexts()
 					continue;
 				}
 
-				if (!Items.IsValidIndex(i) || !Items[i])
+				const int32 ItemListIndex = FirstVisible + i;
+				if (!Items.IsValidIndex(ItemListIndex) || !Items[ItemListIndex])
 				{
 					ItemRowTexts[i]->SetText(FText::GetEmpty());
 					continue;
 				}
 
-				const FEquipmentDef& Def = *Items[i];
+				const FEquipmentDef& Def = *Items[ItemListIndex];
 				const bool bOwned = Inv->OwnsItem(Def.Id);
 				const bool bEquipped = Inv->GetEquipped(Def.Category) == Def.Id;
-				const bool bSelected = (i == ItemIndex);
+				const bool bSelected = (ItemListIndex == ItemIndex);
 
 				FString Line = Def.DisplayName.ToString();
 				FLinearColor Color = FLinearColor(0.9f, 0.9f, 0.9f);

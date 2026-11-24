@@ -1043,7 +1043,13 @@ const UFishData* UFishingComponent::SelectSpeciesForBite()
 
 	const FEffectiveTackle Eff = GetActiveEffectiveTackle();
 #if !UE_BUILD_SHIPPING
-	const int32 Seed = IsAutoTestActive() ? 4321 : FMath::Rand();
+	int32 Seed = FMath::Rand();
+	if (IsAutoTestActive())
+	{
+		// Mode 30 samples many picks; advance the seed so each call differs.
+		const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
+		Seed = (Mode == 30) ? (4321 + AutoTestSpecies5LivePickIndex++) : 4321;
+	}
 #else
 	const int32 Seed = FMath::Rand();
 #endif
@@ -1543,15 +1549,16 @@ void UFishingComponent::AutoTest_RunInventory()
 
 	bool bOk = true;
 
-	// 4 categories × 3 items
+	// Rod/Reel/Line stay at 3 items; Lure has 6 (3 artificial + 3 natural baits).
 	for (int32 i = 0; i < EquipmentCategoryCount; ++i)
 	{
 		const EEquipmentCategory Category = static_cast<EEquipmentCategory>(i);
 		const TArray<const FEquipmentDef*> Items = Catalog->GetByCategory(Category);
-		if (Items.Num() != 3)
+		const int32 Expected = (Category == EEquipmentCategory::Lure) ? 6 : 3;
+		if (Items.Num() != Expected)
 		{
-			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL category %d count %d (expected 3)"),
-				i, Items.Num());
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL category %d count %d (expected %d)"),
+				i, Items.Num(), Expected);
 			bOk = false;
 		}
 	}
@@ -2831,7 +2838,7 @@ void UFishingComponent::AutoTest_RunLake()
 		bOk = false;
 	}
 
-	// --- Species filter (lake_01 must match mode-20 spoon percentages) ---
+	// --- Species filter (lake_01 adds carp@0.5 so it no longer matches no-lake spoon mix) ---
 	const FEquipmentDef* Spoon = EquipCat->Find(FName(TEXT("lure_spoon")));
 	TMap<FName, float> EmptyAttraction;
 	const TMap<FName, float>& SpoonAttr = Spoon ? Spoon->Stats.SpeciesAttraction : EmptyAttraction;
@@ -2848,9 +2855,15 @@ void UFishingComponent::AutoTest_RunLake()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: lake filter spoon lake_01 pike=%d%% perch=%d%% zander=%d%%"),
 		Lake01Pike, Lake01Perch, Lake01Zander);
 
-	if (SpoonPike != Lake01Pike || SpoonPerch != Lake01Perch || SpoonZander != Lake01Zander)
+	if (Lake01Pike <= 0 || Lake01Perch <= 0 || Lake01Zander <= 0)
 	{
-		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL lake_01 filter changed mode-20 spoon mix"));
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL lake_01 missing base species with spoon"));
+		bOk = false;
+	}
+	if (ULakeCatalog::GetSpeciesWeight(*Lake01, FName(TEXT("carp"))) <= KINDA_SMALL_NUMBER
+		|| ULakeCatalog::GetSpeciesWeight(*Lake01, FName(TEXT("catfish"))) > KINDA_SMALL_NUMBER)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL lake_01 expected carp>0 and no catfish"));
 		bOk = false;
 	}
 
@@ -3727,6 +3740,544 @@ void UFishingComponent::AutoTest_RunActivityLive()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunSpecies5()
+{
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	UInventoryComponent* Inventory = ResolveInventory();
+	const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+	const ULakeCatalog* Lakes = ULakeCatalog::Get();
+	const UEquipmentCatalog* EquipCat = UEquipmentCatalog::Get();
+	const UProgressionData* Prog = Profile ? Profile->ResolveProgressionData() : GetDefault<UProgressionData>();
+
+	if (!Profile || !Inventory || !SpeciesCat || !Lakes || !EquipCat || !Prog || !RodData)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL missing deps"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+
+	if (SpeciesCat->Species.Num() != 5)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL species count %d (want 5)"),
+			SpeciesCat->Species.Num());
+		bOk = false;
+	}
+
+	TSet<FName> SeenIds;
+	for (const TObjectPtr<UFishData>& Entry : SpeciesCat->Species)
+	{
+		if (!Entry || Entry->SpeciesId.IsNone() || SeenIds.Contains(Entry->SpeciesId))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL duplicate/empty SpeciesId"));
+			bOk = false;
+			break;
+		}
+		SeenIds.Add(Entry->SpeciesId);
+	}
+
+	const UFishData* Carp = SpeciesCat->Find(FName(TEXT("carp")));
+	const UFishData* Catfish = SpeciesCat->Find(FName(TEXT("catfish")));
+	if (!Carp || !Catfish)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL carp/catfish missing"));
+		bOk = false;
+	}
+
+	for (const FLakeDef& Lake : Lakes->Lakes)
+	{
+		bool bAnyPositive = false;
+		for (const FLakeSpeciesEntry& Entry : Lake.Species)
+		{
+			if (Entry.WeightMultiplier > 0.f)
+			{
+				bAnyPositive = true;
+				break;
+			}
+		}
+		if (!bAnyPositive)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL lake %s has no positive weight"),
+				*Lake.LakeId.ToString());
+			bOk = false;
+		}
+	}
+
+	const FLakeDef* Lake01 = Lakes->Find(FName(TEXT("lake_01")));
+	const FLakeDef* Lake03 = Lakes->Find(FName(TEXT("lake_03")));
+	const FEquipmentDef* Spoon = EquipCat->Find(FName(TEXT("lure_spoon")));
+	const FEquipmentDef* Boilie = EquipCat->Find(FName(TEXT("bait_boilie")));
+	const FEquipmentDef* Deadfish = EquipCat->Find(FName(TEXT("bait_deadfish")));
+	const FEquipmentDef* Worm = EquipCat->Find(FName(TEXT("bait_worm")));
+
+	if (!Lake01 || !Lake03 || !Spoon || !Boilie || !Deadfish || !Worm)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL lake/bait defs missing"));
+		bOk = false;
+	}
+	else
+	{
+		auto CountShare = [this](
+			const UFishSpeciesCatalog& Catalog,
+			const TMap<FName, float>& Attraction,
+			const FLakeDef* Lake,
+			FName SpeciesId,
+			int32 Samples,
+			int32 Seed) -> float
+		{
+			FRandomStream Rng(Seed);
+			int32 Hits = 0;
+			for (int32 i = 0; i < Samples; ++i)
+			{
+				const UFishData* Picked = PickWeightedSpecies(Catalog, Attraction, Rng, Lake);
+				if (Picked && Picked->SpeciesId == SpeciesId)
+				{
+					++Hits;
+				}
+			}
+			return static_cast<float>(Hits) / static_cast<float>(Samples);
+		};
+
+		constexpr int32 Samples = 4000;
+		constexpr int32 Seed = 4321;
+		const float SpoonCarp01 = CountShare(*SpeciesCat, Spoon->Stats.SpeciesAttraction, Lake01,
+			FName(TEXT("carp")), Samples, Seed);
+		const float BoilieCarp01 = CountShare(*SpeciesCat, Boilie->Stats.SpeciesAttraction, Lake01,
+			FName(TEXT("carp")), Samples, Seed);
+		const float DeadCat03 = CountShare(*SpeciesCat, Deadfish->Stats.SpeciesAttraction, Lake03,
+			FName(TEXT("catfish")), Samples, Seed);
+
+		int32 Lake03Perch = 0;
+		{
+			FRandomStream Rng(Seed);
+			for (int32 i = 0; i < Samples; ++i)
+			{
+				const UFishData* Picked = PickWeightedSpecies(
+					*SpeciesCat, Spoon->Stats.SpeciesAttraction, Rng, Lake03);
+				if (Picked && Picked->SpeciesId == FName(TEXT("perch")))
+				{
+					++Lake03Perch;
+				}
+			}
+		}
+
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("AutoTest: SPECIES5 mix spoon carp@lake_01=%.1f%% boilie carp@lake_01=%.1f%% deadfish catfish@lake_03=%.1f%%"),
+			SpoonCarp01 * 100.f, BoilieCarp01 * 100.f, DeadCat03 * 100.f);
+
+		if (!(SpoonCarp01 < 0.10f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL spoon carp share %.1f%% >= 10%%"),
+				SpoonCarp01 * 100.f);
+			bOk = false;
+		}
+		if (!(BoilieCarp01 > 0.60f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL boilie carp share %.1f%% <= 60%%"),
+				BoilieCarp01 * 100.f);
+			bOk = false;
+		}
+		if (!(DeadCat03 > 0.40f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL deadfish catfish share %.1f%% <= 40%%"),
+				DeadCat03 * 100.f);
+			bOk = false;
+		}
+		if (Lake03Perch != 0)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL lake_03 perch hits=%d"), Lake03Perch);
+			bOk = false;
+		}
+
+		// Buy / equip natural baits with level + money gates, then save/load.
+		Profile->ResetProfileToDefaults();
+		Inventory->EnsureStarters();
+
+		Inventory->Server_BuyItem(FName(TEXT("bait_worm")));
+		if (Inventory->OwnsItem(FName(TEXT("bait_worm"))))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL worm should need level 2"));
+			bOk = false;
+		}
+
+		const int32 XpForLevel2 = Prog->XpToNextLevel(1);
+		Profile->Xp = XpForLevel2;
+		Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+		Profile->AddMoneyForTest(FMath::Max(0, Worm->Price - Profile->GetMoney()));
+		Inventory->Server_BuyItem(FName(TEXT("bait_worm")));
+		if (!Inventory->OwnsItem(FName(TEXT("bait_worm")))
+			|| !Inventory->EquipItem(FName(TEXT("bait_worm"))))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL buy/equip bait_worm"));
+			bOk = false;
+		}
+
+		int32 XpNeed4 = 0;
+		for (int32 L = 1; L < Boilie->RequiredLevel; ++L)
+		{
+			XpNeed4 += Prog->XpToNextLevel(L);
+		}
+		Profile->Xp = FMath::Max(Profile->Xp, XpNeed4);
+		Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+		Profile->AddMoneyForTest(FMath::Max(0, Boilie->Price - Profile->GetMoney()));
+		Inventory->Server_BuyItem(FName(TEXT("bait_boilie")));
+		if (!Inventory->OwnsItem(FName(TEXT("bait_boilie")))
+			|| !Inventory->EquipItem(FName(TEXT("bait_boilie"))))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL buy/equip bait_boilie"));
+			bOk = false;
+		}
+
+		int32 XpNeed6 = 0;
+		for (int32 L = 1; L < Deadfish->RequiredLevel; ++L)
+		{
+			XpNeed6 += Prog->XpToNextLevel(L);
+		}
+		Profile->Xp = FMath::Max(Profile->Xp, XpNeed6);
+		Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+		Profile->AddMoneyForTest(FMath::Max(0, Deadfish->Price - Profile->GetMoney()));
+		Inventory->Server_BuyItem(FName(TEXT("bait_deadfish")));
+		if (!Inventory->OwnsItem(FName(TEXT("bait_deadfish")))
+			|| !Inventory->EquipItem(FName(TEXT("bait_deadfish"))))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL buy/equip bait_deadfish"));
+			bOk = false;
+		}
+
+		if (!Profile->SaveProfile())
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL SaveProfile"));
+			bOk = false;
+		}
+
+		const FName EquippedLure = Inventory->GetEquipped(EEquipmentCategory::Lure);
+		Inventory->OwnedItems.Reset();
+		Inventory->EquippedItems.Reset();
+		if (!Profile->LoadProfile())
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL LoadProfile"));
+			bOk = false;
+		}
+		else if (!Inventory->OwnsItem(FName(TEXT("bait_worm")))
+			|| !Inventory->OwnsItem(FName(TEXT("bait_boilie")))
+			|| !Inventory->OwnsItem(FName(TEXT("bait_deadfish")))
+			|| Inventory->GetEquipped(EEquipmentCategory::Lure) != EquippedLure)
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: SPECIES5 FAIL reload owned worm=%d boilie=%d dead=%d lure=%s (want %s)"),
+				Inventory->OwnsItem(FName(TEXT("bait_worm"))) ? 1 : 0,
+				Inventory->OwnsItem(FName(TEXT("bait_boilie"))) ? 1 : 0,
+				Inventory->OwnsItem(FName(TEXT("bait_deadfish"))) ? 1 : 0,
+				*Inventory->GetEquipped(EEquipmentCategory::Lure).ToString(),
+				*EquippedLure.ToString());
+			bOk = false;
+		}
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: SPECIES5 OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunSpecies5FightSim()
+{
+	const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+	const UEquipmentCatalog* Catalog = UEquipmentCatalog::Get();
+	const UFishData* Carp = SpeciesCat ? SpeciesCat->Find(FName(TEXT("carp"))) : nullptr;
+	const UFishData* Catfish = SpeciesCat ? SpeciesCat->Find(FName(TEXT("catfish"))) : nullptr;
+
+	if (!RodData || !Catalog || !Carp || !Catfish)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: FIGHTSIM FAIL missing rod/catalog/species"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	struct FLoadout
+	{
+		const TCHAR* Label;
+		FName Rod;
+		FName Reel;
+		FName Line;
+		FName Lure;
+	};
+
+	// Same lure on both loadouts so SizeBias does not invert difficulty; rod/reel/line still differ.
+	const FLoadout Starter = {
+		TEXT("starter"), FName(TEXT("rod_starter")), FName(TEXT("reel_starter")),
+		FName(TEXT("line_mono")), FName(TEXT("lure_spoon"))
+	};
+	const FLoadout Pro = {
+		TEXT("pro"), FName(TEXT("rod_pro")), FName(TEXT("reel_pro")),
+		FName(TEXT("line_fluoro")), FName(TEXT("lure_spoon"))
+	};
+
+	auto SimulateSpecies = [&](const UFishData& Fish, const FLoadout& Loadout, float& OutLandPct, float& OutAvgTime)
+	{
+		const FEffectiveTackle Eff = UInventoryComponent::MergeStats(
+			Catalog, Loadout.Rod, Loadout.Reel, Loadout.Line, Loadout.Lure);
+		const FFightTackle Tackle = MakeFightTackle(*RodData, Eff);
+
+		constexpr int32 FightCount = 200;
+		constexpr int32 BaseSeed = 1234;
+		constexpr float SimDt = 1.f / 30.f;
+		constexpr float MaxFightSeconds = 400.f;
+		// Mid cast: strong first run can still spool starter (5500); pro times stay in window.
+		constexpr float InitialDistanceCm = 2800.f;
+		const float InitialDrag = RodData->InitialDrag;
+		const float DragStep = RodData->DragStep;
+
+		int32 Landed = 0;
+		float TotalTime = 0.f;
+
+		for (int32 FightIndex = 0; FightIndex < FightCount; ++FightIndex)
+		{
+			const int32 Seed = BaseSeed + FightIndex;
+			FRandomStream SizeRng(Seed);
+			const float SizeSkew = FMath::Max(Fish.SizeSkew, KINDA_SMALL_NUMBER);
+			const float SizeExponent = FMath::Max(0.5f, SizeSkew * (1.f - Eff.SizeBias));
+			const float SizeAlpha = FMath::Pow(SizeRng.FRand(), SizeExponent);
+			const float PullScale = FMath::Lerp(Fish.PullScaleAtMinSize, Fish.PullScaleAtMaxSize, SizeAlpha);
+
+			FFishingFightSim Sim;
+			Sim.Init(InitialDistanceCm, Seed, Fish, Tackle, PullScale);
+
+			float Drag01 = InitialDrag;
+			bool bReeling = false;
+			FFishingFightResult StepResult;
+
+			while (!Sim.bFinished && Sim.FightTimeSeconds < MaxFightSeconds)
+			{
+				if (Sim.Phase == EFishPhase::HeadShake)
+				{
+					Drag01 = InitialDrag;
+				}
+				else
+				{
+					while (Drag01 + KINDA_SMALL_NUMBER < 0.7f)
+					{
+						Drag01 = FMath::Clamp(Drag01 + DragStep, 0.f, 1.f);
+					}
+				}
+
+				if (Sim.Tension > 0.8f)
+				{
+					bReeling = false;
+				}
+				else if (Sim.Tension < 0.6f)
+				{
+					bReeling = true;
+				}
+
+				FFishingFightInput Input;
+				Input.bReeling = bReeling;
+				Input.Drag01 = Drag01;
+				StepResult = Sim.Step(SimDt, Input, Tackle, Fish);
+			}
+
+			if (Sim.bFinished && StepResult.EndState == EFishingState::Landed)
+			{
+				++Landed;
+				TotalTime += Sim.FightTimeSeconds;
+			}
+		}
+
+		OutLandPct = 100.f * static_cast<float>(Landed) / static_cast<float>(FightCount);
+		OutAvgTime = Landed > 0 ? (TotalTime / static_cast<float>(Landed)) : 0.f;
+	};
+
+	float CarpStarterLand = 0.f, CarpStarterTime = 0.f;
+	float CarpProLand = 0.f, CarpProTime = 0.f;
+	float CatStarterLand = 0.f, CatStarterTime = 0.f;
+	float CatProLand = 0.f, CatProTime = 0.f;
+
+	SimulateSpecies(*Carp, Starter, CarpStarterLand, CarpStarterTime);
+	SimulateSpecies(*Carp, Pro, CarpProLand, CarpProTime);
+	SimulateSpecies(*Catfish, Starter, CatStarterLand, CatStarterTime);
+	SimulateSpecies(*Catfish, Pro, CatProLand, CatProTime);
+
+	UE_LOG(LogPikeFishing, Log,
+		TEXT("FIGHTSIM: carp starter land=%.0f%% (avg %.1f s) pro land=%.0f%% (avg %.1f s)"),
+		CarpStarterLand, CarpStarterTime, CarpProLand, CarpProTime);
+	UE_LOG(LogPikeFishing, Log,
+		TEXT("FIGHTSIM: catfish starter land=%.0f%% (avg %.1f s) pro land=%.0f%% (avg %.1f s)"),
+		CatStarterLand, CatStarterTime, CatProLand, CatProTime);
+
+	bool bOk = true;
+	FString FailReason;
+
+	if (!(CarpStarterLand >= 20.f && CarpStarterLand <= 85.f))
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("carp starter land %.0f%% not in 20-85"), CarpStarterLand);
+	}
+	else if (!(CarpProLand > 60.f))
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("carp pro land %.0f%% <= 60"), CarpProLand);
+	}
+	else if (!(CatStarterLand < 15.f))
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("catfish starter land %.0f%% >= 15"), CatStarterLand);
+	}
+	else if (!(CatProLand > 35.f))
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("catfish pro land %.0f%% <= 35"), CatProLand);
+	}
+	else if ((CarpStarterLand >= 20.f && (CarpStarterTime < 15.f || CarpStarterTime > 70.f))
+		|| (CarpProLand >= 20.f && (CarpProTime < 15.f || CarpProTime > 70.f)))
+	{
+		bOk = false;
+		FailReason = FString::Printf(TEXT("carp avg time starter=%.1f pro=%.1f not in 15-70"),
+			CarpStarterTime, CarpProTime);
+	}
+	else if (CatProLand >= 20.f && (CatProTime < 25.f || CatProTime > 120.f))
+	{
+		// Starter catfish lands are rare by design; only enforce duration on meaningful pro samples.
+		bOk = false;
+		FailReason = FString::Printf(TEXT("catfish pro avg time %.1f not in 25-120"), CatProTime);
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: FIGHTSIM OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: FIGHTSIM FAIL %s"), *FailReason);
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunSpecies5Live()
+{
+	UInventoryComponent* Inventory = ResolveInventory();
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UEquipmentCatalog* EquipCat = UEquipmentCatalog::Get();
+	const UProgressionData* Prog = Profile ? Profile->ResolveProgressionData() : GetDefault<UProgressionData>();
+	const FEquipmentDef* Boilie = EquipCat ? EquipCat->Find(FName(TEXT("bait_boilie"))) : nullptr;
+	const FEquipmentDef* Spoon = EquipCat ? EquipCat->Find(FName(TEXT("lure_spoon"))) : nullptr;
+
+	if (!Inventory || !Profile || !EquipCat || !Prog || !Boilie || !Spoon)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 LIVE FAIL missing deps"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+
+	Profile->ResetProfileToDefaults();
+	Inventory->EnsureStarters();
+	AutoTestSpecies5LivePickIndex = 0;
+
+	int32 XpNeed = 0;
+	for (int32 L = 1; L < Boilie->RequiredLevel; ++L)
+	{
+		XpNeed += Prog->XpToNextLevel(L);
+	}
+	Profile->Xp = XpNeed;
+	Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+	Profile->AddMoneyForTest(FMath::Max(0, Boilie->Price - Profile->GetMoney()));
+	Inventory->GrantItem(FName(TEXT("bait_boilie")), false);
+	if (!Inventory->EquipItem(FName(TEXT("bait_boilie"))))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 LIVE FAIL equip bait_boilie"));
+		bOk = false;
+	}
+
+	auto CountPicks = [this](int32 Samples) -> TMap<FName, int32>
+	{
+		TMap<FName, int32> Counts;
+		for (int32 i = 0; i < Samples; ++i)
+		{
+			const UFishData* Picked = SelectSpeciesForBite();
+			if (Picked)
+			{
+				Counts.FindOrAdd(Picked->SpeciesId)++;
+			}
+		}
+		return Counts;
+	};
+
+	constexpr int32 Samples = 200;
+	const TMap<FName, int32> BoilieCounts = CountPicks(Samples);
+	const int32 BoilieCarp = BoilieCounts.FindRef(FName(TEXT("carp")));
+	int32 BoilieTop = 0;
+	FName BoilieTopId = NAME_None;
+	for (const TPair<FName, int32>& Pair : BoilieCounts)
+	{
+		if (Pair.Value > BoilieTop)
+		{
+			BoilieTop = Pair.Value;
+			BoilieTopId = Pair.Key;
+		}
+	}
+
+	UE_LOG(LogPikeFishing, Log,
+		TEXT("AutoTest: SPECIES5 LIVE boilie carp=%d/%d top=%s (%d)"),
+		BoilieCarp, Samples, *BoilieTopId.ToString(), BoilieTop);
+
+	if (BoilieTopId != FName(TEXT("carp")))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 LIVE FAIL boilie top species is %s not carp"),
+			*BoilieTopId.ToString());
+		bOk = false;
+	}
+
+	if (!Inventory->EquipItem(FName(TEXT("lure_spoon"))))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 LIVE FAIL equip lure_spoon"));
+		bOk = false;
+	}
+
+	const TMap<FName, int32> SpoonCounts = CountPicks(Samples);
+	const int32 SpoonCarp = SpoonCounts.FindRef(FName(TEXT("carp")));
+	const int32 SpoonPike = SpoonCounts.FindRef(FName(TEXT("pike")));
+	const int32 SpoonPerch = SpoonCounts.FindRef(FName(TEXT("perch")));
+
+	UE_LOG(LogPikeFishing, Log,
+		TEXT("AutoTest: SPECIES5 LIVE spoon carp=%d pike=%d perch=%d / %d"),
+		SpoonCarp, SpoonPike, SpoonPerch, Samples);
+
+	// Distribution must change: spoon should not keep carp as the clear majority.
+	if (SpoonCarp >= BoilieCarp || (SpoonPike + SpoonPerch) <= SpoonCarp)
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: SPECIES5 LIVE FAIL spoon mix did not shift (carp %d vs boilie %d, pike+perch=%d)"),
+			SpoonCarp, BoilieCarp, SpoonPike + SpoonPerch);
+		bOk = false;
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: SPECIES5 LIVE OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SPECIES5 LIVE FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -4005,6 +4556,33 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestActivityQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running activity live checks"));
 					AutoTest_RunActivityLive();
+				}
+			}
+			else if (AutoTestMode == 28)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestSpecies5Queued)
+				{
+					bAutoTestSpecies5Queued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running species5 checks"));
+					AutoTest_RunSpecies5();
+				}
+			}
+			else if (AutoTestMode == 29)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestSpecies5Queued)
+				{
+					bAutoTestSpecies5Queued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running species5 fight sim"));
+					AutoTest_RunSpecies5FightSim();
+				}
+			}
+			else if (AutoTestMode == 30)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestSpecies5Queued)
+				{
+					bAutoTestSpecies5Queued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running species5 live checks"));
+					AutoTest_RunSpecies5Live();
 				}
 			}
 			else
