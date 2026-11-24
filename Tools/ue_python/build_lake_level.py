@@ -242,10 +242,17 @@ def main():
     if FOG_START_DISTANCE:
         fc.set_editor_property("start_distance", FOG_START_DISTANCE)
     if FOG_COLOR is not None:
-        try:
-            fc.set_editor_property("fog_inscattering_color", unreal.LinearColor(FOG_COLOR[0], FOG_COLOR[1], FOG_COLOR[2], 1.0))
-        except Exception as e:
-            log("fog colour not set: %s" % e)
+        done = False
+        for prop in ("fog_inscattering_luminance", "inscattering_color"):
+            try:
+                fc.set_editor_property(prop, unreal.LinearColor(FOG_COLOR[0], FOG_COLOR[1], FOG_COLOR[2], 1.0))
+                log("fog colour set via %s" % prop)
+                done = True
+                break
+            except Exception as e:
+                log("fog colour property %s not usable: %s" % (prop, e))
+        if not done:
+            log("fog colour left at the engine default")
     log("sun, sky atmosphere, sky light, fog placed")
 
     # --- player start on the south shore looking at the lake (+Y) ---

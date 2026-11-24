@@ -1,0 +1,162 @@
+# Pike Hunter - takes review screenshots (1280x720) of a lake level from several cameras so Claude can LOOK at the result.
+# Started by Tools/capture_lake_review.ps1 inside the normal editor window (rendering needs the GPU):
+#   UnrealEditor.exe PikeHunter.uproject <level> -ExecCmds="py capture_lake_review.py"   (env PIKE_LAKE = lake_01 | lake_02 | lake_03)
+# Spawns temporary cameras only, NEVER saves the level (the editor quits without saving).
+import importlib.util
+import math
+import os
+import unreal
+
+RES_X, RES_Y = 1280, 720
+WARMUP_TICKS = 30
+BASE = "D:/pike-hunter/Tools/ue_python/"
+KEY = os.environ.get("PIKE_LAKE", "lake_01")
+PREFIX = "review_%s_" % KEY
+
+
+def log(msg):
+    unreal.log("[capture_lake_review] " + str(msg))
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+terrain = load("build_lake_assets", BASE + "build_lake_assets.py")
+PLAYER_XY = (0.0, 2400.0)
+if KEY != "lake_01":
+    cfg = load("lake_configs", BASE + "lake_configs.py").VARIANTS[KEY]
+    terrain.HALF_SIZE = cfg["half_size"]
+    terrain.LAKE_CENTER = cfg["center"]
+    terrain.LAKE_RADII = cfg["radii"]
+    terrain.LAKE_DEPTH = cfg["depth"]
+    terrain.HILL_HEIGHT = cfg["hills"]
+    PLAYER_XY = cfg["player_xy"]
+CX, CY = terrain.LAKE_CENTER
+
+
+def ground_z(x, y):
+    z, _ = terrain.height_and_color(x, y)
+    return max(z, terrain.WATER_Z)
+
+
+def shore_point(angle_deg, r_target=1.06):
+    a = math.radians(angle_deg)
+    lo, hi = 0.0, 40000.0
+    for _ in range(40):
+        mid = (lo + hi) / 2.0
+        x, y = CX + math.cos(a) * mid, CY + math.sin(a) * mid
+        if terrain.lake_r(x, y) < r_target:
+            lo = mid
+        else:
+            hi = mid
+    return CX + math.cos(a) * lo, CY + math.sin(a) * lo
+
+
+def look_at(frm, to):
+    dx, dy, dz = to[0] - frm[0], to[1] - frm[1], to[2] - frm[2]
+    return math.degrees(math.atan2(dz, math.hypot(dx, dy))), math.degrees(math.atan2(dy, dx))
+
+
+def build_shots():
+    shots = []
+
+    def add(name, loc, pitch, yaw, fov=78.0):
+        shots.append(dict(name=name, loc=loc, pitch=pitch, yaw=yaw, fov=fov))
+
+    px, py = PLAYER_XY
+    add("player_view", (px, py, ground_z(px, py) + 170.0), -4.0, 90.0)
+    add("player_left", (px, py, ground_z(px, py) + 170.0), -3.0, 55.0)
+    add("player_right", (px, py, ground_z(px, py) + 170.0), -3.0, 125.0)
+    for name, ang in (("shore_sw", 225), ("shore_se", 315), ("shore_e", 355)):
+        sx, sy = shore_point(ang, 1.06)
+        ux, uy = sx - CX, sy - CY
+        n = math.hypot(ux, uy)
+        cx, cy = sx + ux / n * 700.0, sy + uy / n * 700.0
+        cz = ground_z(cx, cy) + 130.0
+        pitch, yaw = look_at((cx, cy, cz), (CX, CY, terrain.WATER_Z + 60.0))
+        add(name, (cx, cy, cz), pitch, yaw)
+    span = terrain.LAKE_RADII[1]
+    add("aerial_south", (CX, CY - span * 1.8, 2600.0 + span * 0.35), -24.0, 90.0, 70.0)
+    add("aerial_side", (CX - terrain.LAKE_RADII[0] * 1.6, CY - span * 0.6, 2200.0 + span * 0.25), -22.0, 40.0, 70.0)
+    add("water_low", (CX, CY - span * 0.5, terrain.WATER_Z + 40.0), 2.0, 90.0)
+    fx, fy = shore_point(270, 1.6)
+    add("forest_edge", (fx, fy, ground_z(fx, fy) + 170.0), -3.0, 90.0)
+    return shots
+
+
+class Runner:
+    def __init__(self):
+        self.shots = build_shots()
+        self.i = -1
+        self.cam = None
+        self.task = None
+        self.wait = 0
+        self.state = "setup"
+        self.eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        log("%d shots planned for %s" % (len(self.shots), KEY))
+        self.handle = unreal.register_slate_post_tick_callback(self.tick)
+
+    def cleanup_shot(self):
+        if self.cam:
+            self.eas.destroy_actor(self.cam)
+        self.cam = None
+
+    def setup_shot(self, s):
+        self.cam = self.eas.spawn_actor_from_class(unreal.CameraActor, unreal.Vector(*s["loc"]), unreal.Rotator(0, s["pitch"], s["yaw"]))
+        comp = self.cam.get_editor_property("camera_component")
+        comp.set_editor_property("field_of_view", s["fov"])
+        comp.set_editor_property("constrain_aspect_ratio", True)
+        comp.set_editor_property("aspect_ratio", RES_X / float(RES_Y))
+        self.cam.set_actor_rotation(unreal.Rotator(0, s["pitch"], s["yaw"]), False)   # (roll, pitch, yaw)
+
+    def tick(self, delta):
+        try:
+            self.step()
+        except Exception as e:
+            import traceback
+            log("ERROR: %s\n%s" % (e, traceback.format_exc()))
+            self.finish()
+
+    def step(self):
+        if self.state == "setup":
+            self.cleanup_shot()
+            self.i += 1
+            if self.i >= len(self.shots):
+                self.finish()
+                return
+            self.setup_shot(self.shots[self.i])
+            self.wait = WARMUP_TICKS
+            self.state = "warmup"
+        elif self.state == "warmup":
+            self.wait -= 1
+            if self.wait <= 0:
+                s = self.shots[self.i]
+                self.task = unreal.AutomationLibrary.take_high_res_screenshot(
+                    RES_X, RES_Y, "%s%02d_%s.png" % (PREFIX, self.i + 1, s["name"]), camera=self.cam, force_game_view=True)
+                log("shot %d/%d %s" % (self.i + 1, len(self.shots), s["name"]))
+                self.wait = 0
+                self.state = "shooting"
+        elif self.state == "shooting":
+            self.wait += 1
+            if (self.task is not None and self.task.is_task_done()) or self.wait > 600:
+                if self.wait > 600:
+                    log("timeout waiting for shot %d" % (self.i + 1))
+                self.wait = 5
+                self.state = "cooldown"
+        elif self.state == "cooldown":
+            self.wait -= 1
+            if self.wait <= 0:
+                self.state = "setup"
+
+    def finish(self):
+        unreal.unregister_slate_post_tick_callback(self.handle)
+        self.cleanup_shot()
+        log("DONE, quitting editor without saving")
+        unreal.SystemLibrary.quit_editor()
+
+
+runner = Runner()
