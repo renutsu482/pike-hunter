@@ -78,6 +78,16 @@ void UProfileHUDWidget::HandleProfileSaved()
 	}
 }
 
+void UProfileHUDWidget::ShowTransientMessage(const FText& Message)
+{
+	TransientMessageSecondsRemaining = 4.f;
+	if (TransientMessageText.IsValid())
+	{
+		TransientMessageText->SetText(Message);
+		TransientMessageText->SetVisibility(EVisibility::Visible);
+	}
+}
+
 TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 {
 	LevelText = SNew(STextBlock)
@@ -118,6 +128,13 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 		.Text(NSLOCTEXT("ProfileHUD", "ActivityDefault", "Bite activity: Normal"))
 		.ColorAndOpacity(FSlateColor(FLinearColor::White));
 	ActivityText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
+
+	TransientMessageText = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.92f, 0.45f)))
+		.Visibility(EVisibility::Collapsed)
+		.AutoWrapText(true);
+	TransientMessageText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 14));
 
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
@@ -161,6 +178,10 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
 					[
 						SavedText.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+					[
+						TransientMessageText.ToSharedRef()
 					]
 				]
 			]
@@ -207,6 +228,15 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		if (SavedSecondsRemaining <= 0.f && SavedText.IsValid())
 		{
 			SavedText->SetVisibility(EVisibility::Collapsed);
+		}
+	}
+
+	if (TransientMessageSecondsRemaining > 0.f)
+	{
+		TransientMessageSecondsRemaining -= InDeltaTime;
+		if (TransientMessageSecondsRemaining <= 0.f && TransientMessageText.IsValid())
+		{
+			TransientMessageText->SetVisibility(EVisibility::Collapsed);
 		}
 	}
 

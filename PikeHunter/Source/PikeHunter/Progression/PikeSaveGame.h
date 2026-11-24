@@ -1,5 +1,5 @@
 // Pike Hunter - versioned USaveGame for the player profile.
-// Bump SaveVersion when the layout changes (v2 = inventory, v3 = species, v4 = lake, v5 = leader).
+// Bump SaveVersion when the layout changes (v2 = inventory, v3 = species, v4 = lake, v5 = leader, v6 = quests).
 
 #pragma once
 
@@ -9,7 +9,7 @@
 #include "PikeSaveGame.generated.h"
 
 /**
- * Persisted player profile (money, XP, catches, trophies, inventory, last lake).
+ * Persisted player profile (money, XP, catches, trophies, inventory, last lake, quests).
  * Level is not stored; it is recomputed from XP on load.
  */
 UCLASS()
@@ -21,7 +21,7 @@ public:
 
 	/** Bump when adding/removing fields so LoadProfile can adapt. */
 	UPROPERTY(SaveGame)
-	int32 SaveVersion = 5;
+	int32 SaveVersion = 6;
 
 	UPROPERTY(SaveGame)
 	int32 Money = 0;
@@ -59,13 +59,33 @@ public:
 	UPROPERTY(SaveGame)
 	FName LastLakeId = FName(TEXT("lake_01"));
 
+	/** Quest progress counters (SaveVersion 6+; older saves → empty). */
+	UPROPERTY(SaveGame)
+	TMap<FName, int32> QuestProgress;
+
+	/** Permanently completed milestone quest ids (SaveVersion 6+). */
+	UPROPERTY(SaveGame)
+	TArray<FName> CompletedQuests;
+
+	/** Calendar day the daily set was picked for (SaveVersion 6+). */
+	UPROPERTY(SaveGame)
+	int32 DailyDay = 0;
+
+	/** Today's daily quest ids (SaveVersion 6+). */
+	UPROPERTY(SaveGame)
+	TArray<FName> DailyIds;
+
+	/** Daily quests completed today (SaveVersion 6+). */
+	UPROPERTY(SaveGame)
+	TArray<FName> DailyCompleted;
+
 	/** Default slot for the real player profile (never used by headless autotests). */
 	static const FString DefaultSlotName;
 
 	static constexpr int32 UserIndex = 0;
 
 	/** Highest SaveVersion this build understands. */
-	static constexpr int32 CurrentSaveVersion = 5;
+	static constexpr int32 CurrentSaveVersion = 6;
 
 	/** Slot used by pike.fishing.autotest so tests never touch the real Profile. */
 	static const FString AutoTestSlotName;

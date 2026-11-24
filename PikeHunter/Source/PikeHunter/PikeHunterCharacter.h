@@ -14,6 +14,7 @@ class UInputAction;
 class UFishingComponent;
 class UInventoryComponent;
 class UPlayerProfileComponent;
+class UQuestComponent;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -45,6 +46,10 @@ class APikeHunterCharacter : public ACharacter
 	/** Owned / equipped gear and Tab inventory menu (server authoritative loadout) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Equipment", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UInventoryComponent> InventoryComponent;
+
+	/** Milestone and daily quests (server authoritative) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Quests", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UQuestComponent> QuestComponent;
 
 protected:
 

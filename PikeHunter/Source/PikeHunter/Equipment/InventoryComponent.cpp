@@ -5,6 +5,7 @@
 #include "Equipment/InventoryWidget.h"
 #include "Fishing/FishingComponent.h"
 #include "Progression/PlayerProfileComponent.h"
+#include "Quests/QuestComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -610,7 +611,7 @@ void UInventoryComponent::MenuClose()
 
 TArray<const FEquipmentDef*> UInventoryComponent::GetMenuItems() const
 {
-	if (MenuPage == EMenuPage::Map)
+	if (MenuPage == EMenuPage::Map || MenuPage == EMenuPage::Quests)
 	{
 		return TArray<const FEquipmentDef*>();
 	}
@@ -652,6 +653,18 @@ TArray<const FLakeDef*> UInventoryComponent::GetMenuLakes() const
 	return Result;
 }
 
+TArray<FQuestProgressEntry> UInventoryComponent::GetMenuQuests() const
+{
+	if (const AActor* OwnerActor = GetOwner())
+	{
+		if (const UQuestComponent* Quests = OwnerActor->FindComponentByClass<UQuestComponent>())
+		{
+			return Quests->GetSelectableMenuEntries();
+		}
+	}
+	return TArray<FQuestProgressEntry>();
+}
+
 FText UInventoryComponent::GetLastMenuMessage() const
 {
 	if (LastMenuMessage.IsEmpty())
@@ -690,6 +703,14 @@ void UInventoryComponent::ClampSelection()
 		return;
 	}
 
+	if (MenuPage == EMenuPage::Quests)
+	{
+		const TArray<FQuestProgressEntry> Quests = GetMenuQuests();
+		const int32 MaxIndex = FMath::Max(Quests.Num() - 1, 0);
+		SelectedItemIndex = FMath::Clamp(SelectedItemIndex, 0, MaxIndex);
+		return;
+	}
+
 	const TArray<const FEquipmentDef*> Items = GetMenuItems();
 	const int32 MaxIndex = FMath::Max(Items.Num() - 1, 0);
 	SelectedItemIndex = FMath::Clamp(SelectedItemIndex, 0, MaxIndex);
@@ -709,6 +730,20 @@ void UInventoryComponent::MenuMove(int32 DeltaCategory, int32 DeltaItem)
 		{
 			const TArray<const FLakeDef*> Lakes = GetMenuLakes();
 			const int32 Count = FMath::Max(Lakes.Num(), 1);
+			SelectedItemIndex = (SelectedItemIndex + DeltaItem + Count) % Count;
+		}
+		MenuStatusMessage.Reset();
+		LastMenuMessage = FText::GetEmpty();
+		ClampSelection();
+		return;
+	}
+
+	if (MenuPage == EMenuPage::Quests)
+	{
+		if (DeltaItem != 0)
+		{
+			const TArray<FQuestProgressEntry> Quests = GetMenuQuests();
+			const int32 Count = FMath::Max(Quests.Num(), 1);
 			SelectedItemIndex = (SelectedItemIndex + DeltaItem + Count) % Count;
 		}
 		MenuStatusMessage.Reset();
@@ -738,6 +773,12 @@ void UInventoryComponent::MenuMove(int32 DeltaCategory, int32 DeltaItem)
 void UInventoryComponent::MenuConfirm()
 {
 	if (!bMenuOpen)
+	{
+		return;
+	}
+
+	// Quests: rewards are automatic; Enter does nothing.
+	if (MenuPage == EMenuPage::Quests)
 	{
 		return;
 	}

@@ -108,6 +108,15 @@ public:
 	/** Server: release fish for reduced XP. Autosaves. */
 	void ApplyRelease(const FCaughtFish& Fish, const UFishData& FishData);
 
+	/**
+	 * Server: add quest reward money/XP without recording a catch or re-entering quests.
+	 * Does not autosave (caller saves).
+	 */
+	void ApplyQuestReward(int32 RewardMoney, int32 RewardXp);
+
+	/** Local HUD: show a short transient message (~4 s) on the profile bar. */
+	void ShowHudMessage(const FText& Message);
+
 	/** Sale price in coins (C++ helper; not exposed to Blueprints — UHT disallows USTRUCT refs). */
 	static int32 ComputeSalePrice(const FCaughtFish& Fish, const UFishData& FishData);
 

@@ -358,6 +358,12 @@ protected:
 	/** Auto-test mode 33: load leader loadout left by mode 32 (separate process). */
 	void AutoTest_RunLeaderPersist();
 
+	/** Auto-test mode 34: quest catalog, daily pick, events, day roll, save v6, Quests menu (leaves slot). */
+	void AutoTest_RunQuest();
+
+	/** Auto-test mode 35: load quest state left by mode 34 (separate process). */
+	void AutoTest_RunQuestPersist();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -438,6 +444,7 @@ protected:
 	bool bAutoTestActivityQueued = false;
 	bool bAutoTestSpecies5Queued = false;
 	bool bAutoTestLeaderQueued = false;
+	bool bAutoTestQuestQueued = false;
 	/** Advances SelectSpeciesForBite RNG seed during mode 30 sample loops. */
 	int32 AutoTestSpecies5LivePickIndex = 0;
 	float AutoTestLogAccumulator = 0.f;

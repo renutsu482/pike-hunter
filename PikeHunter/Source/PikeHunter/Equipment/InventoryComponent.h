@@ -6,6 +6,7 @@
 #include "Components/ActorComponent.h"
 #include "Equipment/EquipmentTypes.h"
 #include "Lake/LakeCatalog.h"
+#include "Quests/QuestComponent.h"
 #include "InventoryComponent.generated.h"
 
 class UEquipmentCatalog;
@@ -106,7 +107,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
 	void ToggleMenu();
 
-	/** Cycle pages: +1 = next (Inventory→Shop→Map→…), -1 = previous. */
+	/** Cycle pages: +1 = next (Inventory→Shop→Map→Quests→…), -1 = previous. */
 	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
 	void CycleMenuPage(int32 Delta);
 
@@ -134,6 +135,9 @@ public:
 
 	/** Lakes listed on the Map page (catalog order). */
 	TArray<const FLakeDef*> GetMenuLakes() const;
+
+	/** Selectable quest rows on the Quests page (dailies then milestones). */
+	TArray<FQuestProgressEntry> GetMenuQuests() const;
 
 	/** Short-lived local status line (empty when expired). */
 	FText GetLastMenuMessage() const;

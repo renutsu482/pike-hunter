@@ -6,6 +6,7 @@
 #include "Progression/PikeSaveGame.h"
 #include "Progression/ProfileHUDWidget.h"
 #include "Progression/ProgressionData.h"
+#include "Quests/QuestComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -147,7 +148,8 @@ void UPlayerProfileComponent::BeginPlay()
 			&& AutoTestMode != 15
 			&& AutoTestMode != 21
 			&& AutoTestMode != 23
-			&& AutoTestMode != 33)
+			&& AutoTestMode != 33
+			&& AutoTestMode != 35)
 		{
 			DeleteSlot(GetSaveSlotName());
 		}
@@ -234,6 +236,14 @@ void UPlayerProfileComponent::ResetProfileToDefaults()
 	BestLengthBySpecies.Reset();
 	LastLakeId = FName(TEXT("lake_01"));
 	PreviousReplicatedLevel = 1;
+
+	if (AActor* OwnerActor = GetOwner())
+	{
+		if (UQuestComponent* Quests = OwnerActor->FindComponentByClass<UQuestComponent>())
+		{
+			Quests->ResetQuests();
+		}
+	}
 }
 
 bool UPlayerProfileComponent::TrySpend(int32 Amount)
@@ -303,6 +313,16 @@ bool UPlayerProfileComponent::SaveProfile()
 	if (UInventoryComponent* Inventory = OwnerActor->FindComponentByClass<UInventoryComponent>())
 	{
 		Inventory->CopyToSave(SaveObject->OwnedItems, SaveObject->EquippedItems);
+	}
+
+	if (UQuestComponent* Quests = OwnerActor->FindComponentByClass<UQuestComponent>())
+	{
+		Quests->CopyToSave(
+			SaveObject->QuestProgress,
+			SaveObject->CompletedQuests,
+			SaveObject->DailyDay,
+			SaveObject->DailyIds,
+			SaveObject->DailyCompleted);
 	}
 
 	const FString Slot = GetSaveSlotName();
@@ -398,6 +418,29 @@ bool UPlayerProfileComponent::LoadProfile()
 		else
 		{
 			Inventory->ApplyFromSave(Loaded->OwnedItems, Loaded->EquippedItems);
+		}
+	}
+
+	// v5 and older have no quest fields → empty progress; EnsureDaily picks today's set.
+	if (UQuestComponent* Quests = OwnerActor->FindComponentByClass<UQuestComponent>())
+	{
+		if (Loaded->SaveVersion >= 6)
+		{
+			Quests->ApplyFromSave(
+				Loaded->QuestProgress,
+				Loaded->CompletedQuests,
+				Loaded->DailyDay,
+				Loaded->DailyIds,
+				Loaded->DailyCompleted);
+		}
+		else
+		{
+			Quests->ApplyFromSave(
+				TMap<FName, int32>(),
+				TArray<FName>(),
+				0,
+				TArray<FName>(),
+				TArray<FName>());
 		}
 	}
 
@@ -537,6 +580,14 @@ void UPlayerProfileComponent::ApplySale(const FCaughtFish& Fish, const UFishData
 		Fish.bFirstOfSpecies ? 1 : 0,
 		Fish.bPersonalBest ? 1 : 0);
 
+	if (AActor* OwnerActor = GetOwner())
+	{
+		if (UQuestComponent* Quests = OwnerActor->FindComponentByClass<UQuestComponent>())
+		{
+			Quests->OnCatchDecided(Fish, ECatchDecision::Sell, Coins);
+		}
+	}
+
 	SaveProfile();
 }
 
@@ -589,6 +640,14 @@ bool UPlayerProfileComponent::ApplyTrophy(const FCaughtFish& Fish, const UFishDa
 		Fish.bFirstOfSpecies ? 1 : 0,
 		Fish.bPersonalBest ? 1 : 0);
 
+	if (AActor* OwnerActor = GetOwner())
+	{
+		if (UQuestComponent* Quests = OwnerActor->FindComponentByClass<UQuestComponent>())
+		{
+			Quests->OnCatchDecided(Fish, ECatchDecision::Trophy, 0);
+		}
+	}
+
 	SaveProfile();
 	return true;
 }
@@ -617,7 +676,41 @@ void UPlayerProfileComponent::ApplyRelease(const FCaughtFish& Fish, const UFishD
 		Fish.bFirstOfSpecies ? 1 : 0,
 		Fish.bPersonalBest ? 1 : 0);
 
+	if (AActor* OwnerActor = GetOwner())
+	{
+		if (UQuestComponent* Quests = OwnerActor->FindComponentByClass<UQuestComponent>())
+		{
+			Quests->OnCatchDecided(Fish, ECatchDecision::Release, 0);
+		}
+	}
+
 	SaveProfile();
+}
+
+void UPlayerProfileComponent::ApplyQuestReward(int32 RewardMoney, int32 RewardXp)
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return;
+	}
+
+	if (RewardMoney > 0)
+	{
+		Money += RewardMoney;
+	}
+	if (RewardXp > 0)
+	{
+		GrantXp(RewardXp);
+	}
+}
+
+void UPlayerProfileComponent::ShowHudMessage(const FText& Message)
+{
+	if (ProfileHUD)
+	{
+		ProfileHUD->ShowTransientMessage(Message);
+	}
 }
 
 void UPlayerProfileComponent::OnRep_Level()

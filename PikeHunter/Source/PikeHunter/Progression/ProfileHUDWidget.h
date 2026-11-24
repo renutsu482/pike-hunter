@@ -24,6 +24,9 @@ public:
 
 	void SetProfileComponent(UPlayerProfileComponent* InComponent);
 
+	/** Brief status line under the profile bar (~4 seconds). Never collapses the widget. */
+	void ShowTransientMessage(const FText& Message);
+
 protected:
 
 	virtual void NativeConstruct() override;
@@ -54,9 +57,11 @@ private:
 	TSharedPtr<STextBlock> SavedText;
 	TSharedPtr<STextBlock> TimeWeatherText;
 	TSharedPtr<STextBlock> ActivityText;
+	TSharedPtr<STextBlock> TransientMessageText;
 
 	float LevelUpSecondsRemaining = 0.f;
 	float SavedSecondsRemaining = 0.f;
+	float TransientMessageSecondsRemaining = 0.f;
 	float ActivityRefreshAccumulator = 0.f;
 	bool bBoundDelegates = false;
 };

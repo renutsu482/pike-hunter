@@ -5,10 +5,11 @@
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/FishData.h"
 #include "Fishing/FishActivity.h"
-#include "Fishing/FishData.h"
 #include "Fishing/FishSpeciesCatalog.h"
 #include "Lake/LakeCatalog.h"
 #include "Progression/PlayerProfileComponent.h"
+#include "Quests/QuestCatalog.h"
+#include "Quests/QuestComponent.h"
 #include "GameFramework/Actor.h"
 #include "Misc/PackageName.h"
 #include "Styling/CoreStyle.h"
@@ -188,8 +189,8 @@ TSharedRef<SWidget> UInventoryWidget::RebuildWidget()
 
 	ItemListBox = SNew(SVerticalBox);
 	ItemRowTexts.Reset();
-	// Six rows fit the Lure shop list; extras stay empty for Rod/Reel/Line/Map.
-	constexpr int32 VisibleItemRows = 6;
+	// Twelve rows: shop lure list + Quests (Daily/Milestones headers + entries).
+	constexpr int32 VisibleItemRows = 12;
 	for (int32 i = 0; i < VisibleItemRows; ++i)
 	{
 		TSharedPtr<STextBlock> Row = SNew(STextBlock)
@@ -322,6 +323,7 @@ void UInventoryWidget::RefreshTexts()
 	const EMenuPage Page = Inv->GetMenuPage();
 	const bool bShop = Page == EMenuPage::Shop;
 	const bool bMap = Page == EMenuPage::Map;
+	const bool bQuests = Page == EMenuPage::Quests;
 
 	int32 Coins = 0;
 	int32 Level = 1;
@@ -343,17 +345,21 @@ void UInventoryWidget::RefreshTexts()
 	if (PageTitleText.IsValid())
 	{
 		FString Title;
-		if (bMap)
+		if (bQuests)
 		{
-			Title = FString::Printf(TEXT("[MAP]   inventory   shop"));
+			Title = TEXT("inventory   shop   map   [QUESTS]");
+		}
+		else if (bMap)
+		{
+			Title = TEXT("inventory   shop   [MAP]   quests");
 		}
 		else if (bShop)
 		{
-			Title = TEXT("[SHOP]   inventory   map");
+			Title = TEXT("inventory   [SHOP]   map   quests");
 		}
 		else
 		{
-			Title = TEXT("[INVENTORY]   shop   map");
+			Title = TEXT("[INVENTORY]   shop   map   quests");
 		}
 		PageTitleText->SetText(FText::FromString(Title));
 	}
@@ -375,6 +381,11 @@ void UInventoryWidget::RefreshTexts()
 		if (bMap)
 		{
 			TabText->SetText(NSLOCTEXT("Inventory", "MapTabs", "Select a lake"));
+			TabText->SetVisibility(EVisibility::Visible);
+		}
+		else if (bQuests)
+		{
+			TabText->SetText(NSLOCTEXT("Inventory", "QuestTabs", "Daily and milestones"));
 			TabText->SetVisibility(EVisibility::Visible);
 		}
 		else
@@ -402,7 +413,171 @@ void UInventoryWidget::RefreshTexts()
 		}
 	}
 
-	if (bMap)
+	if (bQuests)
+	{
+		const UQuestComponent* QuestComp = nullptr;
+		if (const AActor* Owner = Inv->GetOwner())
+		{
+			QuestComp = Owner->FindComponentByClass<UQuestComponent>();
+		}
+		const UQuestCatalog* QuestCat = QuestComp ? QuestComp->ResolveCatalog() : UQuestCatalog::Get();
+		const TArray<FQuestProgressEntry> Dailies = QuestComp
+			? QuestComp->GetDailyMenuEntries()
+			: TArray<FQuestProgressEntry>();
+		const TArray<FQuestProgressEntry> Milestones = QuestComp
+			? QuestComp->GetMilestoneMenuEntries(10)
+			: TArray<FQuestProgressEntry>();
+		const TArray<FQuestProgressEntry> Selectable = Inv->GetMenuQuests();
+
+		struct FQuestDisplayRow
+		{
+			bool bHeader = false;
+			FString Text;
+			int32 SelectableIndex = INDEX_NONE;
+			FName QuestId = NAME_None;
+		};
+
+		TArray<FQuestDisplayRow> Display;
+		{
+			FQuestDisplayRow Header;
+			Header.bHeader = true;
+			Header.Text = TEXT("--- Daily ---");
+			Display.Add(Header);
+		}
+		for (int32 i = 0; i < Dailies.Num(); ++i)
+		{
+			const FQuestProgressEntry& E = Dailies[i];
+			const FQuestDef* Def = QuestCat ? QuestCat->Find(E.QuestId) : nullptr;
+			FQuestDisplayRow Row;
+			Row.SelectableIndex = Selectable.IndexOfByPredicate([&E](const FQuestProgressEntry& S)
+			{
+				return S.QuestId == E.QuestId;
+			});
+			Row.QuestId = E.QuestId;
+			const FString Title = Def ? Def->Title.ToString() : E.QuestId.ToString();
+			if (E.bCompleted)
+			{
+				Row.Text = FString::Printf(TEXT("%s  Done"), *Title);
+			}
+			else
+			{
+				Row.Text = FString::Printf(TEXT("%s  %d/%d"), *Title, E.Progress, E.Target);
+			}
+			Display.Add(Row);
+		}
+		{
+			FQuestDisplayRow Header;
+			Header.bHeader = true;
+			Header.Text = TEXT("--- Milestones ---");
+			Display.Add(Header);
+		}
+		for (const FQuestProgressEntry& E : Milestones)
+		{
+			const FQuestDef* Def = QuestCat ? QuestCat->Find(E.QuestId) : nullptr;
+			FQuestDisplayRow Row;
+			Row.SelectableIndex = Selectable.IndexOfByPredicate([&E](const FQuestProgressEntry& S)
+			{
+				return S.QuestId == E.QuestId;
+			});
+			Row.QuestId = E.QuestId;
+			const FString Title = Def ? Def->Title.ToString() : E.QuestId.ToString();
+			if (E.bCompleted)
+			{
+				Row.Text = FString::Printf(TEXT("%s  Done"), *Title);
+			}
+			else
+			{
+				Row.Text = FString::Printf(TEXT("%s  %d/%d"), *Title, E.Progress, E.Target);
+			}
+			Display.Add(Row);
+		}
+
+		int32 SelectedDisplay = 0;
+		for (int32 i = 0; i < Display.Num(); ++i)
+		{
+			if (Display[i].SelectableIndex == ItemIndex)
+			{
+				SelectedDisplay = i;
+				break;
+			}
+		}
+
+		const int32 VisibleCount = ItemRowTexts.Num();
+		int32 FirstVisible = 0;
+		if (Display.Num() > VisibleCount)
+		{
+			FirstVisible = FMath::Clamp(SelectedDisplay - VisibleCount + 1, 0, Display.Num() - VisibleCount);
+		}
+
+		for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+		{
+			if (!ItemRowTexts[i].IsValid())
+			{
+				continue;
+			}
+			const int32 Di = FirstVisible + i;
+			if (!Display.IsValidIndex(Di))
+			{
+				ItemRowTexts[i]->SetText(FText::GetEmpty());
+				continue;
+			}
+
+			const FQuestDisplayRow& Row = Display[Di];
+			FString Line = Row.Text;
+			FLinearColor Color = Row.bHeader
+				? FLinearColor(0.7f, 0.85f, 1.f)
+				: FLinearColor(0.9f, 0.9f, 0.9f);
+
+			if (!Row.bHeader && Row.SelectableIndex == ItemIndex)
+			{
+				Line = FString::Printf(TEXT("> %s"), *Line);
+				Color = FLinearColor(1.f, 0.95f, 0.55f);
+			}
+			else if (!Row.bHeader)
+			{
+				const FQuestProgressEntry* Sel = Selectable.IsValidIndex(Row.SelectableIndex)
+					? &Selectable[Row.SelectableIndex]
+					: nullptr;
+				if (Sel && Sel->bCompleted)
+				{
+					Color = FLinearColor(0.55f, 0.85f, 0.55f);
+				}
+			}
+
+			ItemRowTexts[i]->SetText(FText::FromString(Line));
+			ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(Color));
+		}
+
+		const FQuestProgressEntry* Selected = Selectable.IsValidIndex(ItemIndex)
+			? &Selectable[ItemIndex]
+			: nullptr;
+		const FQuestDef* SelectedDef = (Selected && QuestCat) ? QuestCat->Find(Selected->QuestId) : nullptr;
+
+		if (DetailTitleText.IsValid())
+		{
+			DetailTitleText->SetText(SelectedDef ? SelectedDef->Title : FText::GetEmpty());
+		}
+		if (DetailDescText.IsValid())
+		{
+			DetailDescText->SetText(SelectedDef ? SelectedDef->Description : FText::GetEmpty());
+		}
+		if (DetailStatsText.IsValid())
+		{
+			if (SelectedDef)
+			{
+				DetailStatsText->SetText(FText::Format(
+					NSLOCTEXT("Inventory", "QuestDetail", "Reward: {0} coins, {1} xp\nRequired level: {2}"),
+					FText::AsNumber(SelectedDef->RewardMoney),
+					FText::AsNumber(SelectedDef->RewardXp),
+					FText::AsNumber(SelectedDef->MinLevel)));
+			}
+			else
+			{
+				DetailStatsText->SetText(FText::GetEmpty());
+			}
+		}
+	}
+	else if (bMap)
 	{
 		const TArray<const FLakeDef*> Lakes = Inv->GetMenuLakes();
 		for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
@@ -610,7 +785,11 @@ void UInventoryWidget::RefreshTexts()
 
 	if (HintText.IsValid())
 	{
-		if (bMap)
+		if (bQuests)
+		{
+			HintText->SetText(NSLOCTEXT("Inventory", "QuestHint", "Rewards are automatic"));
+		}
+		else if (bMap)
 		{
 			HintText->SetText(NSLOCTEXT("Inventory", "MapHint", "Enter/A: travel"));
 		}

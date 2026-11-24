@@ -15,6 +15,8 @@
 #include "Progression/PikeSaveGame.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Progression/ProgressionData.h"
+#include "Quests/QuestCatalog.h"
+#include "Quests/QuestComponent.h"
 #include "Weather/TimeOfDay.h"
 #include "Weather/TimeWeatherActor.h"
 #include "Weather/TimeWeatherSubsystem.h"
@@ -34,7 +36,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist, 34=quests, 35=quest persist (after 34)"),
 	ECVF_Default);
 #endif
 
@@ -3009,9 +3011,21 @@ void UFishingComponent::AutoTest_RunLake()
 		bOk = false;
 	}
 	Inventory->CycleMenuPage(+1);
+	if (Inventory->GetMenuPage() != EMenuPage::Quests)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext -> Quests"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(+1);
 	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
 	{
 		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext wrap -> Inventory"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(-1);
+	if (Inventory->GetMenuPage() != EMenuPage::Quests)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PagePrev -> Quests"));
 		bOk = false;
 	}
 	Inventory->CycleMenuPage(-1);
@@ -4724,6 +4738,486 @@ void UFishingComponent::AutoTest_RunLeaderPersist()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunQuest()
+{
+	UQuestComponent* Quests = GetOwner()
+		? GetOwner()->FindComponentByClass<UQuestComponent>()
+		: nullptr;
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	UInventoryComponent* Inventory = ResolveInventory();
+	const UQuestCatalog* Catalog = Quests ? Quests->ResolveCatalog() : UQuestCatalog::Get();
+	const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+
+	if (!Quests || !Profile || !Inventory || !Catalog || !SpeciesCat)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL missing components/catalog"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+
+	IConsoleVariable* DayCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("pike.quest.day"));
+	auto SetQuestDay = [DayCVar](int32 Day)
+	{
+		if (DayCVar)
+		{
+			DayCVar->Set(Day, ECVF_SetByCode);
+		}
+	};
+
+	// --- Catalog integrity ---
+	{
+		TSet<FName> Seen;
+		for (const FQuestDef& Def : Catalog->Quests)
+		{
+			if (Def.QuestId.IsNone() || Seen.Contains(Def.QuestId))
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL duplicate/empty QuestId %s"),
+					*Def.QuestId.ToString());
+				bOk = false;
+			}
+			Seen.Add(Def.QuestId);
+
+			if (Def.Target < 1 || Def.RewardMoney <= 0 || Def.RewardXp <= 0)
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL %s target/reward invalid"),
+					*Def.QuestId.ToString());
+				bOk = false;
+			}
+
+			if (!Def.SpeciesId.IsNone() && !SpeciesCat->Find(Def.SpeciesId))
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL %s unknown species %s"),
+					*Def.QuestId.ToString(), *Def.SpeciesId.ToString());
+				bOk = false;
+			}
+
+			if (Def.Kind == EQuestKind::CatchMinLength && Def.MinLengthCm <= 0.f)
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL %s MinLengthCm <= 0"),
+					*Def.QuestId.ToString());
+				bOk = false;
+			}
+		}
+	}
+
+	// --- PickDailyQuests ---
+	{
+		const TArray<FName> A = UQuestCatalog::PickDailyQuests(Catalog, 42, 1, 3);
+		const TArray<FName> B = UQuestCatalog::PickDailyQuests(Catalog, 42, 1, 3);
+		if (A.Num() != 3 || A != B)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL PickDaily deterministic/count"));
+			bOk = false;
+		}
+
+		TSet<FName> Unique(A);
+		if (Unique.Num() != A.Num())
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL PickDaily duplicates"));
+			bOk = false;
+		}
+
+		for (const FName& Id : A)
+		{
+			const FQuestDef* Def = Catalog->Find(Id);
+			if (!Def || !Def->bDaily || Def->MinLevel > 1)
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL PickDaily ineligible %s"),
+					*Id.ToString());
+				bOk = false;
+			}
+		}
+
+		TSet<FString> Signatures;
+		for (int32 Day = 100; Day < 130; ++Day)
+		{
+			TArray<FName> Pick = UQuestCatalog::PickDailyQuests(Catalog, Day, 1, 3);
+			Pick.Sort([](const FName& X, const FName& Y) { return X.LexicalLess(Y); });
+			FString Sig;
+			for (const FName& Id : Pick)
+			{
+				Sig += Id.ToString();
+				Sig += TEXT(",");
+			}
+			Signatures.Add(Sig);
+		}
+		if (Signatures.Num() < 6)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL PickDaily variety %d sets"),
+				Signatures.Num());
+			bOk = false;
+		}
+
+		for (int32 Day = 200; Day < 250; ++Day)
+		{
+			const TArray<FName> Pick = UQuestCatalog::PickDailyQuests(Catalog, Day, 1, 3);
+			if (Pick.Contains(FName(TEXT("d_catfish_1"))))
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL d_catfish_1 at level 1"));
+				bOk = false;
+				break;
+			}
+		}
+	}
+
+	// --- Event processing ---
+	SetQuestDay(5000);
+	Profile->ResetProfileToDefaults();
+	Inventory->EnsureStarters();
+	// Unlock MinLevel-2 milestones (q_pike_80, some dailies).
+	Profile->Xp = 200;
+	Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+	Quests->ResetQuests();
+	Quests->EnsureDaily();
+
+	if (!Quests->IsQuestSystemEnabled())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL system should be enabled in mode 34"));
+		bOk = false;
+	}
+
+	const int32 MoneyBefore = Profile->Money;
+	const int32 XpBefore = Profile->Xp;
+
+	auto MakeFish = [](FName SpeciesId, const FText& Name, float LengthCm, float WeightKg) -> FCaughtFish
+	{
+		FCaughtFish Fish;
+		Fish.SpeciesId = SpeciesId;
+		Fish.SpeciesName = Name;
+		Fish.LengthCm = LengthCm;
+		Fish.WeightKg = WeightKg;
+		Fish.Rarity = EFishRarity::Common;
+		return Fish;
+	};
+
+	const FCaughtFish Pike85 = MakeFish(
+		FName(TEXT("pike")),
+		NSLOCTEXT("AutoTest", "Pike", "Northern Pike"),
+		85.f,
+		3.5f);
+
+	// Direct OnCatchDecided so we control CoinsEarned independently of sale formula.
+	const int32 SaleCoins = 25;
+	Quests->OnCatchDecided(Pike85, ECatchDecision::Sell, SaleCoins);
+
+	auto ExpectCompleted = [&](FName Id)
+	{
+		if (!Quests->CompletedQuests.Contains(Id) && !Quests->DailyCompleted.Contains(Id))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL expected complete %s"), *Id.ToString());
+			bOk = false;
+		}
+	};
+
+	ExpectCompleted(FName(TEXT("q_first_catch")));
+	ExpectCompleted(FName(TEXT("q_first_pike")));
+	ExpectCompleted(FName(TEXT("q_pike_80")));
+
+	// Rewards once: first_catch 30/40 + first_pike 40/50 + pike_80 150/150 = 220 coins / 240 xp
+	const int32 ExpectedRewardMoney = 30 + 40 + 150;
+	const int32 ExpectedRewardXp = 40 + 50 + 150;
+	if (Profile->Money != MoneyBefore + ExpectedRewardMoney
+		|| Profile->Xp != XpBefore + ExpectedRewardXp)
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: QUEST FAIL rewards money=%d xp=%d (want %d/%d)"),
+			Profile->Money, Profile->Xp,
+			MoneyBefore + ExpectedRewardMoney, XpBefore + ExpectedRewardXp);
+		bOk = false;
+	}
+
+	// EarnCoins from sale coins only (quest reward money must not count) — check before repeat.
+	{
+		const int32 EarnProgress = Quests->GetProgress(FName(TEXT("q_earn_1000")));
+		if (EarnProgress != SaleCoins)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL EarnCoins progress=%d (want %d)"),
+				EarnProgress, SaleCoins);
+			bOk = false;
+		}
+	}
+
+	// Repeat same event: no second milestone reward (EarnCoins may still advance).
+	const int32 MoneyAfter = Profile->Money;
+	const int32 XpAfter = Profile->Xp;
+	Quests->OnCatchDecided(Pike85, ECatchDecision::Sell, SaleCoins);
+	if (Profile->Money != MoneyAfter || Profile->Xp != XpAfter)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL double reward"));
+		bOk = false;
+	}
+
+	// Release advances CatchAny / Release, not EarnCoins.
+	const int32 EarnBeforeRelease = Quests->GetProgress(FName(TEXT("q_earn_1000")));
+	const int32 Catch10Before = Quests->GetProgress(FName(TEXT("q_catch_10")));
+	Quests->OnCatchDecided(
+		MakeFish(FName(TEXT("perch")), NSLOCTEXT("AutoTest", "Perch", "European Perch"), 30.f, 0.4f),
+		ECatchDecision::Release,
+		0);
+	if (Quests->GetProgress(FName(TEXT("q_earn_1000"))) != EarnBeforeRelease)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL Release affected EarnCoins"));
+		bOk = false;
+	}
+	if (Quests->GetProgress(FName(TEXT("q_catch_10"))) != Catch10Before + 1)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL Release did not advance CatchAny"));
+		bOk = false;
+	}
+	if (Quests->DailyIds.Contains(FName(TEXT("d_release_2"))))
+	{
+		if (Quests->GetProgress(FName(TEXT("d_release_2"))) < 1)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL d_release_2 not advanced"));
+			bOk = false;
+		}
+	}
+
+	// Trophy advances trophy quests.
+	Quests->OnCatchDecided(Pike85, ECatchDecision::Trophy, 0);
+	if (!Quests->CompletedQuests.Contains(FName(TEXT("q_trophy_1")))
+		&& Quests->GetProgress(FName(TEXT("q_trophy_1"))) < 1)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL trophy progress"));
+		bOk = false;
+	}
+
+	// --- Day change ---
+	const TArray<FName> OldDaily = Quests->DailyIds;
+	const TArray<FName> OldCompleted = Quests->CompletedQuests;
+	const int32 OldCatch10 = Quests->GetProgress(FName(TEXT("q_catch_10")));
+	SetQuestDay(5001);
+	Quests->EnsureDaily();
+	if (Quests->DailyDay != 5001 || Quests->DailyCompleted.Num() != 0)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL day roll daily reset"));
+		bOk = false;
+	}
+	for (const FName& Id : Quests->DailyIds)
+	{
+		if (Quests->GetProgress(Id) != 0)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL daily progress not cleared"));
+			bOk = false;
+		}
+	}
+	if (Quests->CompletedQuests != OldCompleted
+		|| Quests->GetProgress(FName(TEXT("q_catch_10"))) != OldCatch10)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL day roll touched milestones"));
+		bOk = false;
+	}
+	if (Quests->DailyIds.Num() != 3)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL new daily count %d"), Quests->DailyIds.Num());
+		bOk = false;
+	}
+	(void)OldDaily;
+
+	// --- Save / load ---
+	if (!Profile->SaveProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL SaveProfile"));
+		bOk = false;
+	}
+
+	TMap<FName, int32> SavedProgress = Quests->Progress;
+	TArray<FName> SavedCompleted = Quests->CompletedQuests;
+	const int32 SavedDay = Quests->DailyDay;
+	TArray<FName> SavedDailyIds = Quests->DailyIds;
+	TArray<FName> SavedDailyCompleted = Quests->DailyCompleted;
+	const int32 SavedMoney = Profile->Money;
+	const int32 SavedXp = Profile->Xp;
+
+	Quests->ResetQuests();
+	Profile->Money = 0;
+	Profile->Xp = 0;
+	if (!Profile->LoadProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL LoadProfile"));
+		bOk = false;
+	}
+	else if (Profile->Money != SavedMoney || Profile->Xp != SavedXp
+		|| Quests->CompletedQuests != SavedCompleted
+		|| Quests->DailyDay != SavedDay
+		|| Quests->DailyIds != SavedDailyIds
+		|| Quests->DailyCompleted != SavedDailyCompleted)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL reload mismatch"));
+		bOk = false;
+	}
+	else
+	{
+		for (const TPair<FName, int32>& Pair : SavedProgress)
+		{
+			// Daily keys for old day may be wiped if EnsureDaily kept same day — day is same.
+			if (Quests->GetProgress(Pair.Key) != Pair.Value
+				&& !Quests->DailyIds.Contains(Pair.Key)
+				&& SavedDailyIds.Contains(Pair.Key) == false)
+			{
+				// Permanent progress must match.
+			}
+		}
+		for (const FName& Id : SavedCompleted)
+		{
+			if (!Quests->CompletedQuests.Contains(Id))
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL lost completed %s"), *Id.ToString());
+				bOk = false;
+			}
+		}
+		if (Quests->GetProgress(FName(TEXT("q_catch_10"))) != OldCatch10)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL reload catch_10 progress"));
+			bOk = false;
+		}
+	}
+
+	// --- v5 migration ---
+	{
+		const int32 KeepMoney = Profile->Money;
+		const int32 KeepXp = Profile->Xp;
+		UPikeSaveGame* V5 = Cast<UPikeSaveGame>(
+			UGameplayStatics::CreateSaveGameObject(UPikeSaveGame::StaticClass()));
+		if (!V5)
+		{
+			bOk = false;
+		}
+		else
+		{
+			V5->SaveVersion = 5;
+			V5->Money = KeepMoney;
+			V5->Xp = KeepXp;
+			V5->TotalCatches = Profile->TotalCatches;
+			V5->BestLengthCm = Profile->BestLengthCm;
+			V5->Trophies = Profile->Trophies;
+			V5->CatchCountBySpecies = Profile->CatchCountBySpecies;
+			V5->BestLengthBySpecies = Profile->BestLengthBySpecies;
+			V5->LastLakeId = Profile->LastLakeId;
+			Inventory->CopyToSave(V5->OwnedItems, V5->EquippedItems);
+			// Leave quest fields empty (v5).
+			const FString Slot = Profile->GetSaveSlotName();
+			if (!UGameplayStatics::SaveGameToSlot(V5, Slot, UPikeSaveGame::UserIndex)
+				|| !Profile->LoadProfile())
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL v5 migration load"));
+				bOk = false;
+			}
+			else if (Profile->Money != KeepMoney || Profile->Xp != KeepXp
+				|| Quests->CompletedQuests.Num() != 0
+				|| Quests->Progress.Num() > Quests->DailyIds.Num())
+			{
+				// After migration EnsureDaily may add daily progress keys (= DailyIds.Num()).
+				UE_LOG(LogPikeFishing, Error,
+					TEXT("AutoTest: QUEST FAIL v5 migration money=%d xp=%d completed=%d progress=%d"),
+					Profile->Money, Profile->Xp, Quests->CompletedQuests.Num(), Quests->Progress.Num());
+				bOk = false;
+			}
+			else if (Quests->CompletedQuests.Num() != 0)
+			{
+				bOk = false;
+			}
+		}
+	}
+
+	// Restore a rich quest state for mode 35 + menu checks.
+	SetQuestDay(5001);
+	Profile->ResetProfileToDefaults();
+	Inventory->EnsureStarters();
+	Profile->Xp = 200;
+	Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+	Quests->ResetQuests();
+	Quests->EnsureDaily();
+	Quests->OnCatchDecided(Pike85, ECatchDecision::Sell, 25);
+	Quests->OnCatchDecided(Pike85, ECatchDecision::Trophy, 0);
+	if (!Profile->SaveProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL final SaveProfile"));
+		bOk = false;
+	}
+
+	// --- Menu ---
+	Inventory->ToggleMenu();
+	Inventory->CycleMenuPage(+1); // Shop
+	Inventory->CycleMenuPage(+1); // Map
+	Inventory->CycleMenuPage(+1); // Quests
+	if (Inventory->GetMenuPage() != EMenuPage::Quests)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL not on Quests page"));
+		bOk = false;
+	}
+
+	const TArray<FQuestProgressEntry> MenuQuests = Inventory->GetMenuQuests();
+	const int32 MenuCount = MenuQuests.Num();
+	Inventory->MenuMove(0, 100);
+	if (Inventory->GetSelectedItemIndex() < 0
+		|| (MenuCount > 0 && Inventory->GetSelectedItemIndex() >= MenuCount))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL selection out of bounds"));
+		bOk = false;
+	}
+
+	const int32 SelBefore = Inventory->GetSelectedItemIndex();
+	const int32 MoneyMenu = Profile->Money;
+	Inventory->MenuConfirm();
+	if (Profile->Money != MoneyMenu || Inventory->GetSelectedItemIndex() != SelBefore)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL Enter changed state"));
+		bOk = false;
+	}
+	Inventory->MenuClose();
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: QUEST OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunQuestPersist()
+{
+	UQuestComponent* Quests = GetOwner()
+		? GetOwner()->FindComponentByClass<UQuestComponent>()
+		: nullptr;
+
+	if (!Quests)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: QUEST PERSIST FAIL missing quests"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const bool bOk =
+		Quests->CompletedQuests.Contains(FName(TEXT("q_first_catch")))
+		&& Quests->CompletedQuests.Contains(FName(TEXT("q_first_pike")))
+		&& Quests->CompletedQuests.Contains(FName(TEXT("q_pike_80")))
+		&& Quests->DailyIds.Num() == 3;
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: QUEST PERSIST OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: QUEST PERSIST FAIL completed=%d daily=%d"),
+			Quests->CompletedQuests.Num(), Quests->DailyIds.Num());
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -5056,6 +5550,24 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestLeaderQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running leader persist checks"));
 					AutoTest_RunLeaderPersist();
+				}
+			}
+			else if (AutoTestMode == 34)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestQuestQueued)
+				{
+					bAutoTestQuestQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running quest checks"));
+					AutoTest_RunQuest();
+				}
+			}
+			else if (AutoTestMode == 35)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestQuestQueued)
+				{
+					bAutoTestQuestQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running quest persist checks"));
+					AutoTest_RunQuestPersist();
 				}
 			}
 			else

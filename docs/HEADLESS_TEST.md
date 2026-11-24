@@ -42,14 +42,16 @@ Modlar:
 - `pike.fishing.autotest 31` = savaş yok; saf simülasyon bite-off (pike/zander/diğer × leader_mono/fluoro/steel, 300'er) → `BITEOFF OK` (autotest'te bite-off yalnız bu modda açık; 1–30 risk 0)
 - `pike.fishing.autotest 32` = savaş yok; Leader katalog / MergeStats ToothProof / satın alma / v4→v5 migration → `LEADER OK` (slotu **silmeden** bırakır; `leader_steel` sahip+kuşanılmış)
 - `pike.fishing.autotest 33` = savaş yok; **ayrı süreçte**, mod 32'nin bıraktığı leader kalıcılığı → `LEADER PERSIST OK`
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–33 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
-- Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather"`
+- `pike.fishing.autotest 34` = savaş yok; görev kataloğu / günlük seçim / olay / gün değişimi / v5→v6 / Quests menü → `QUEST OK` (slotu **silmeden** bırakır; quest sistemi yalnız 34–35'te açık)
+- `pike.fishing.autotest 35` = savaş yok; **ayrı süreçte**, mod 34'ün bıraktığı görev durumu → `QUEST PERSIST OK`
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–35 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
-- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21, 23 ve 33 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
-- Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç). Bite-off autotest'te kapalı (mod 31 hariç).
-- Kayıt sürümü: **5** (Leader slot; v1–v4 yüklemede `leader_mono` eklenir, `EquippedItems` 5'e tamamlanır). Zaman/hava/aktivite kayda yazılmaz.
-- Ekipman: 5 kategori (Rod/Reel/Line/Lure/Leader). Mod 11 kategori başına Rod/Reel/Line/Leader=3, Lure=6 öğe bekler.
-- Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`
+- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21, 23, 33 ve 35 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
+- Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç). Bite-off autotest'te kapalı (mod 31 hariç). Görevler autotest'te kapalı (mod 34–35 hariç).
+- Kayıt sürümü: **6** (görevler; v1–v5 yüklemede quest durumu boş, para/XP/envanter korunur; Leader v5 davranışı aynı). Zaman/hava/aktivite kayda yazılmaz.
+- Ekipman: 5 kategori (Rod/Reel/Line/Lure/Leader). Mod 11 kategori başına Rod/Reel/Line/Leader=3, Lure=6 öğe bekler. Tab sayfaları: Inventory → Shop → Map → Quests.
+- Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`, `pike.quest.day` (>0 ise görev gün numarası)
 
 ## Kayıt kalıcılığı (mod 9 → sonra ayrı süreçte mod 10)
 
@@ -472,5 +474,16 @@ Fight result: LineBroken (...)
 AutoTest: DONE
 ```
 
+## Görev kalıcılığı (mod 34 → sonra ayrı süreçte mod 35)
+
+```powershell
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 34"
+# DONE → QUEST OK
+
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 35"
+# DONE → QUEST PERSIST OK
+```
+
 Not: `-ExecCmds="pike.fishing.autotest N"` bu projede dünya yüklenmeden önce CVar'ı set ediyor; ekstra `-ini` gerekmedi.
 Hata ayıklama: `pike.save.reset` gerçek `Profile` slotunu siler ve oyun sürerken profili başlangıç değerlerine döndürür (shipping dışı).
+Debug: `pike.quest.day N` görev gün numarasını sabitler (shipping dışı).

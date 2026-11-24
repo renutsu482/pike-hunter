@@ -12,6 +12,7 @@
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/FishingComponent.h"
 #include "Progression/PlayerProfileComponent.h"
+#include "Quests/QuestComponent.h"
 
 APikeHunterCharacter::APikeHunterCharacter()
 {
@@ -54,6 +55,9 @@ APikeHunterCharacter::APikeHunterCharacter()
 
 	// Equipment inventory / Tab menu
 	InventoryComponent = CreateDefaultSubobject<UInventoryComponent>(TEXT("InventoryComponent"));
+
+	// Milestone / daily quests
+	QuestComponent = CreateDefaultSubobject<UQuestComponent>(TEXT("QuestComponent"));
 }
 
 bool APikeHunterCharacter::IsInventoryMenuOpen() const
