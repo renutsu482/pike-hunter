@@ -58,6 +58,24 @@ Modlar:
 - Ekipman: 5 kategori (Rod/Reel/Line/Lure/Leader). Mod 11 kategori başına Rod/Reel/Line/Leader=3, Lure=6 öğe bekler. Tab sayfaları: Inventory → Shop → Map → Quests → Journal → Trophies.
 - Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`, `pike.quest.day` (>0 ise görev gün numarası)
 
+## Kalıcılık çiftleri art arda koşulmalı
+
+Kalıcılık çiftleri **art arda** koşulmalı (22→23, 34→35, …). Araya başka mod girerse `AutoTest_Profile` slotu silinir ve ikinci mod yanlış hata verir.
+
+Çiftler (her biri ayrı süreç, birinci sonra hemen ikinci):
+
+| Birinci (yazar) | İkinci (okur) | Beklenen |
+| --- | --- | --- |
+| 9 | 10 | `SAVELOAD OK` → `PERSIST OK` |
+| 11 | 12 | `INVENTORY OK` → `INVENTORY PERSIST OK` |
+| 14 | 15 | `SHOP OK` → `SHOP PERSIST OK` |
+| 20 | 21 | `SPECIES OK` → `SPECIES PERSIST OK` |
+| 22 | 23 | `LAKE OK` → `LAKE PERSIST OK` |
+| 32 | 33 | `LEADER OK` → `LEADER PERSIST OK` |
+| 34 | 35 | `QUEST OK` → `QUEST PERSIST OK` |
+
+Not: Autotest açıkken BeginPlay `LastLakeId`'yi mevcut haritadan senkronlamaz; mod 37 `SyncLastLakeIdFromWorld()`'ü kendisi çağırır.
+
 ## Kayıt kalıcılığı (mod 9 → sonra ayrı süreçte mod 10)
 
 Sırayla **iki ayrı süreç** çalıştır (editör kapalı):

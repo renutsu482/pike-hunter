@@ -166,7 +166,14 @@ void UPlayerProfileComponent::BeginPlay()
 		// Prefer traveling to the saved lake before syncing LastLakeId to the current map.
 		if (!TryStartupLakeTravel())
 		{
-			SyncLastLakeIdFromWorld();
+#if !UE_BUILD_SHIPPING
+			// Autotest needs the raw saved LastLakeId (e.g. mode 23). Syncing from the
+			// current map would overwrite lake_02 with lake_01. Mode 37 calls Sync explicitly.
+			if (PlayerProfilePrivate::GetAutoTestMode() <= 0)
+#endif
+			{
+				SyncLastLakeIdFromWorld();
+			}
 		}
 	}
 
