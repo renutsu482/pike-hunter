@@ -3,6 +3,7 @@
 #include "Weather/TimeWeatherActor.h"
 #include "Weather/TimeOfDay.h"
 #include "Weather/WeatherCatalog.h"
+#include "Lake/LakeCatalog.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -12,6 +13,7 @@
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Net/UnrealNetwork.h"
 
 DEFINE_LOG_CATEGORY(LogPikeWeather);
@@ -100,7 +102,44 @@ void ATimeWeatherActor::BeginPlay()
 
 	if (HasAuthority())
 	{
-		WeatherId = FName(TEXT("clear"));
+		// Default clear. Misty Lake (lake_02) starts foggy outside autotest.
+		// Autotest keeps clear for older modes; mode 38 (Lake02 map test) allows fog.
+		FName StartWeather = FName(TEXT("clear"));
+		int32 AutoTestMode = 0;
+#if !UE_BUILD_SHIPPING
+		if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("pike.fishing.autotest")))
+		{
+			AutoTestMode = CVar->GetInt();
+		}
+		if (AutoTestMode <= 0)
+		{
+			const FString Cmd = FCommandLine::Get();
+			const FString Key = TEXT("pike.fishing.autotest");
+			const int32 Idx = Cmd.Find(Key, ESearchCase::IgnoreCase);
+			if (Idx != INDEX_NONE)
+			{
+				FString Number = Cmd.Mid(Idx + Key.Len()).TrimStart();
+				if (Number.StartsWith(TEXT("=")))
+				{
+					Number.RightChopInline(1);
+				}
+				AutoTestMode = FCString::Atoi(*Number);
+			}
+		}
+#endif
+		const bool bAllowLakeStartWeather = (AutoTestMode == 0 || AutoTestMode == 38);
+		if (bAllowLakeStartWeather)
+		{
+			if (const FLakeDef* Lake = ULakeCatalog::GetCurrent(GetWorld()))
+			{
+				if (Lake->LakeId == FName(TEXT("lake_02")))
+				{
+					StartWeather = FName(TEXT("fog"));
+				}
+			}
+		}
+
+		WeatherId = StartWeather;
 		NextWeatherId = NAME_None;
 		WeatherBlend = 0.f;
 		bWeatherBlending = false;
@@ -208,7 +247,8 @@ void ATimeWeatherActor::RollWeatherDuration(FRandomStream& Rng)
 void ATimeWeatherActor::BeginWeatherTransition(FRandomStream& Rng)
 {
 	const UWeatherCatalog* Catalog = UWeatherCatalog::Get();
-	NextWeatherId = UWeatherCatalog::PickNext(Catalog, WeatherId, Rng);
+	const FLakeDef* Lake = ULakeCatalog::GetCurrent(GetWorld());
+	NextWeatherId = UWeatherCatalog::PickNext(Catalog, WeatherId, Lake, Rng);
 	if (NextWeatherId.IsNone() || NextWeatherId == WeatherId)
 	{
 		// Still advance a fresh duration so we do not spin every tick.

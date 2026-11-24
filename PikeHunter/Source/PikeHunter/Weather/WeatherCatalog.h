@@ -6,6 +6,8 @@
 #include "Engine/DataAsset.h"
 #include "WeatherCatalog.generated.h"
 
+struct FLakeDef;
+
 USTRUCT(BlueprintType)
 struct FWeatherDef
 {
@@ -75,4 +77,10 @@ public:
 	 * If all weights are 0 (or only Previous remains), returns the first entry's id.
 	 */
 	static FName PickNext(const UWeatherCatalog* Catalog, FName Previous, FRandomStream& Rng);
+
+	/**
+	 * Same as PickNext, but scales each weather weight by Lake->WeatherWeightMultipliers
+	 * (missing key = 1.0). Lake == nullptr behaves identically to the 3-arg overload.
+	 */
+	static FName PickNext(const UWeatherCatalog* Catalog, FName Previous, const FLakeDef* Lake, FRandomStream& Rng);
 };

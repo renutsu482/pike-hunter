@@ -43,6 +43,13 @@ struct FLakeDef
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lake")
 	TArray<FLakeSpeciesEntry> Species;
+
+	/**
+	 * Multipliers on weather catalog weights when picking next weather.
+	 * Missing entries count as 1.0 (no change).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lake")
+	TMap<FName, float> WeatherWeightMultipliers;
 };
 
 /** Server-validated travel result (Busy is set by the caller while fishing). */

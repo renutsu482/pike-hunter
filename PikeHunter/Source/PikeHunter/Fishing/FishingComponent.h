@@ -367,6 +367,15 @@ protected:
 	/** Auto-test mode 36: Journal/Trophies pages, SpeciesRecords, trophy sell (no fight). */
 	void AutoTest_RunJournal();
 
+	/** Auto-test mode 37: per-lake weather weights + LastLakeId sync (any lake map). */
+	void AutoTest_RunLakeWeather();
+
+	/** Auto-test mode 38: Misty Lake (Lvl_Lake02) only; SKIP on wrong/missing map. */
+	void AutoTest_RunLake02();
+
+	/** Auto-test mode 39: Deep Lake (Lvl_Lake03) only; SKIP on wrong/missing map. */
+	void AutoTest_RunLake03();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -449,7 +458,8 @@ protected:
 	bool bAutoTestLeaderQueued = false;
 	bool bAutoTestQuestQueued = false;
 	bool bAutoTestJournalQueued = false;
-	/** Advances SelectSpeciesForBite RNG seed during mode 30 sample loops. */
+	bool bAutoTestLakeWeatherQueued = false;
+	/** Advances SelectSpeciesForBite RNG seed during mode 30/38/39 sample loops. */
 	int32 AutoTestSpecies5LivePickIndex = 0;
 	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;

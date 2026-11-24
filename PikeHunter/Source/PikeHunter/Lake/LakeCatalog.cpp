@@ -34,6 +34,9 @@ ULakeCatalog::ULakeCatalog()
 		Lake.Species.Add({FName(TEXT("zander")), 1.5f});
 		Lake.Species.Add({FName(TEXT("carp")), 1.f});
 		Lake.Species.Add({FName(TEXT("catfish")), 0.25f});
+		Lake.WeatherWeightMultipliers.Add(FName(TEXT("fog")), 4.f);
+		Lake.WeatherWeightMultipliers.Add(FName(TEXT("clear")), 0.6f);
+		Lake.WeatherWeightMultipliers.Add(FName(TEXT("cloudy")), 1.2f);
 		Lakes.Add(Lake);
 	}
 
@@ -49,6 +52,9 @@ ULakeCatalog::ULakeCatalog()
 		Lake.Species.Add({FName(TEXT("zander")), 1.5f});
 		Lake.Species.Add({FName(TEXT("carp")), 0.8f});
 		Lake.Species.Add({FName(TEXT("catfish")), 1.2f});
+		Lake.WeatherWeightMultipliers.Add(FName(TEXT("clear")), 1.3f);
+		Lake.WeatherWeightMultipliers.Add(FName(TEXT("rain")), 0.8f);
+		Lake.WeatherWeightMultipliers.Add(FName(TEXT("fog")), 0.4f);
 		Lakes.Add(Lake);
 	}
 }

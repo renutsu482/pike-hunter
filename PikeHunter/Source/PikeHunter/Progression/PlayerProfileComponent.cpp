@@ -4,6 +4,7 @@
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/FishData.h"
 #include "Fishing/FishSpeciesCatalog.h"
+#include "Lake/LakeCatalog.h"
 #include "Progression/PikeSaveGame.h"
 #include "Progression/ProfileHUDWidget.h"
 #include "Progression/ProgressionData.h"
@@ -16,11 +17,15 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
 
 DEFINE_LOG_CATEGORY(LogPikeProfile);
 DEFINE_LOG_CATEGORY(LogPikeSave);
+
+/** Process-lifetime guard so startup lake travel runs at most once. */
+static bool GbStartupLakeTravelDone = false;
 
 namespace PlayerProfilePrivate
 {
@@ -157,6 +162,12 @@ void UPlayerProfileComponent::BeginPlay()
 		}
 #endif
 		LoadProfile();
+
+		// Prefer traveling to the saved lake before syncing LastLakeId to the current map.
+		if (!TryStartupLakeTravel())
+		{
+			SyncLastLakeIdFromWorld();
+		}
 	}
 
 	PreviousReplicatedLevel = Level;
@@ -344,6 +355,102 @@ bool UPlayerProfileComponent::SaveProfile()
 	}
 
 	return bOk;
+}
+
+void UPlayerProfileComponent::SyncLastLakeIdFromWorld()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return;
+	}
+
+	const FLakeDef* Current = ULakeCatalog::GetCurrent(GetWorld());
+	if (!Current || Current->LakeId.IsNone())
+	{
+		return;
+	}
+
+	if (LastLakeId == Current->LakeId)
+	{
+		return;
+	}
+
+	UE_LOG(LogPikeSave, Log, TEXT("Save: sync LastLakeId %s -> %s (current map)"),
+		*LastLakeId.ToString(),
+		*Current->LakeId.ToString());
+	LastLakeId = Current->LakeId;
+	SaveProfile();
+}
+
+bool UPlayerProfileComponent::TryStartupLakeTravel()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return false;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	const ENetMode NetMode = World->GetNetMode();
+	if (NetMode == NM_Client || NetMode == NM_DedicatedServer)
+	{
+		return false;
+	}
+
+	if (PlayerProfilePrivate::GetAutoTestMode() > 0)
+	{
+		return false;
+	}
+
+	if (GbStartupLakeTravelDone)
+	{
+		return false;
+	}
+	GbStartupLakeTravelDone = true;
+
+	const ULakeCatalog* Lakes = ULakeCatalog::Get();
+	const FLakeDef* Target = Lakes ? Lakes->Find(LastLakeId) : nullptr;
+	if (!Target)
+	{
+		UE_LOG(LogPikeSave, Log, TEXT("Startup lake travel: skipped (unknown LastLakeId %s)"),
+			*LastLakeId.ToString());
+		return false;
+	}
+
+	const FLakeDef* Current = ULakeCatalog::GetCurrent(World);
+	const FName CurrentId = Current ? Current->LakeId : NAME_None;
+	const bool bMapExists = FPackageName::DoesPackageExist(Target->MapPath);
+	const ELakeTravelResult Result = ULakeCatalog::ValidateTravel(
+		Lakes, LastLakeId, Level, CurrentId, bMapExists);
+
+	if (Result != ELakeTravelResult::Ok)
+	{
+		UE_LOG(LogPikeSave, Log, TEXT("Startup lake travel: skipped %s (result %d, level=%d mapExists=%d)"),
+			*LastLakeId.ToString(),
+			static_cast<int32>(Result),
+			Level,
+			bMapExists ? 1 : 0);
+		return false;
+	}
+
+	UInventoryComponent* Inventory = OwnerActor->FindComponentByClass<UInventoryComponent>();
+	if (!Inventory)
+	{
+		UE_LOG(LogPikeSave, Warning, TEXT("Startup lake travel: skipped (no inventory)"));
+		return false;
+	}
+
+	UE_LOG(LogPikeSave, Log, TEXT("Startup lake travel: to %s (%s)"),
+		*LastLakeId.ToString(),
+		*Target->MapPath);
+	Inventory->TravelToLake(LastLakeId);
+	return true;
 }
 
 bool UPlayerProfileComponent::LoadProfile()

@@ -7,6 +7,7 @@
 #include "Fishing/FishSpeciesCatalog.h"
 #include "Fishing/FishingHUDWidget.h"
 #include "Fishing/FishingRodData.h"
+#include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/EquipmentTypes.h"
@@ -27,16 +28,18 @@
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerStart.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
+#include "Misc/PackageName.h"
 #include "Net/UnrealNetwork.h"
 
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist, 34=quests, 35=quest persist (after 34)"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist, 34=quests, 35=quest persist (after 34), 36=journal/trophies, 37=lake weather weights, 38=lake02 map, 39=lake03 map"),
 	ECVF_Default);
 #endif
 
@@ -1087,7 +1090,9 @@ const UFishData* UFishingComponent::SelectSpeciesForBite()
 	{
 		// Mode 30 samples many picks; advance the seed so each call differs.
 		const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
-		Seed = (Mode == 30) ? (4321 + AutoTestSpecies5LivePickIndex++) : 4321;
+		Seed = (Mode == 30 || Mode == 38 || Mode == 39)
+			? (4321 + AutoTestSpecies5LivePickIndex++)
+			: 4321;
 	}
 #else
 	const int32 Seed = FMath::Rand();
@@ -5538,6 +5543,431 @@ void UFishingComponent::AutoTest_RunJournal()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunLakeWeather()
+{
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UWeatherCatalog* WeatherCat = UWeatherCatalog::Get();
+	const ULakeCatalog* Lakes = ULakeCatalog::Get();
+	const FLakeDef* Lake01 = Lakes ? Lakes->Find(FName(TEXT("lake_01"))) : nullptr;
+	const FLakeDef* Lake02 = Lakes ? Lakes->Find(FName(TEXT("lake_02"))) : nullptr;
+	const FLakeDef* Lake03 = Lakes ? Lakes->Find(FName(TEXT("lake_03"))) : nullptr;
+
+	if (!Profile || !WeatherCat || !Lakes || !Lake01 || !Lake02 || !Lake03)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKEWEATHER FAIL missing deps"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+
+	auto CountWeather = [WeatherCat](const FLakeDef* Lake, int32 SampleCount, int32 Seed, TMap<FName, int32>& OutCounts, bool& bSameAsPrev)
+	{
+		OutCounts.Reset();
+		bSameAsPrev = false;
+		FRandomStream Rng(Seed);
+		FName Prev = FName(TEXT("clear"));
+		for (int32 i = 0; i < SampleCount; ++i)
+		{
+			const FName Picked = UWeatherCatalog::PickNext(WeatherCat, Prev, Lake, Rng);
+			if (Picked == Prev)
+			{
+				bSameAsPrev = true;
+			}
+			OutCounts.FindOrAdd(Picked)++;
+			Prev = Picked;
+		}
+	};
+
+	constexpr int32 Samples = 4000;
+	constexpr int32 Seed = 7777;
+
+	TMap<FName, int32> Counts02;
+	bool bSame02 = false;
+	CountWeather(Lake02, Samples, Seed, Counts02, bSame02);
+	const int32 Fog02 = Counts02.FindRef(FName(TEXT("fog")));
+	const int32 Clear02 = Counts02.FindRef(FName(TEXT("clear")));
+	int32 Max02 = 0;
+	FName Top02 = NAME_None;
+	for (const TPair<FName, int32>& Pair : Counts02)
+	{
+		if (Pair.Value > Max02)
+		{
+			Max02 = Pair.Value;
+			Top02 = Pair.Key;
+		}
+	}
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: LAKEWEATHER lake_02 fog=%d clear=%d top=%s"),
+		Fog02, Clear02, *Top02.ToString());
+	if (bSame02 || Top02 != FName(TEXT("fog")) || Fog02 <= Clear02)
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: LAKEWEATHER FAIL lake_02 fog not dominant (samePrev=%d fog=%d clear=%d top=%s)"),
+			bSame02 ? 1 : 0, Fog02, Clear02, *Top02.ToString());
+		bOk = false;
+	}
+
+	TMap<FName, int32> Counts03;
+	bool bSame03 = false;
+	CountWeather(Lake03, Samples, Seed, Counts03, bSame03);
+	int32 Min03 = Samples;
+	FName Bottom03 = NAME_None;
+	int32 Max03 = 0;
+	FName Top03 = NAME_None;
+	for (const TPair<FName, int32>& Pair : Counts03)
+	{
+		if (Pair.Value < Min03)
+		{
+			Min03 = Pair.Value;
+			Bottom03 = Pair.Key;
+		}
+		if (Pair.Value > Max03)
+		{
+			Max03 = Pair.Value;
+			Top03 = Pair.Key;
+		}
+	}
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: LAKEWEATHER lake_03 fog=%d clear=%d top=%s bottom=%s"),
+		Counts03.FindRef(FName(TEXT("fog"))),
+		Counts03.FindRef(FName(TEXT("clear"))),
+		*Top03.ToString(),
+		*Bottom03.ToString());
+	if (bSame03 || Top03 != FName(TEXT("clear")) || Bottom03 != FName(TEXT("fog")))
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: LAKEWEATHER FAIL lake_03 clear/fog ranks (samePrev=%d top=%s bottom=%s)"),
+			bSame03 ? 1 : 0, *Top03.ToString(), *Bottom03.ToString());
+		bOk = false;
+	}
+
+	{
+		FRandomStream RngA(Seed);
+		FRandomStream RngB(Seed);
+		FName PrevA = FName(TEXT("rain"));
+		FName PrevB = FName(TEXT("rain"));
+		bool bMatch = true;
+		bool bSame01 = false;
+		for (int32 i = 0; i < Samples; ++i)
+		{
+			const FName WithLake = UWeatherCatalog::PickNext(WeatherCat, PrevA, Lake01, RngA);
+			const FName Baseline = UWeatherCatalog::PickNext(WeatherCat, PrevB, RngB);
+			if (WithLake != Baseline)
+			{
+				bMatch = false;
+				break;
+			}
+			if (WithLake == PrevA)
+			{
+				bSame01 = true;
+			}
+			PrevA = WithLake;
+			PrevB = Baseline;
+		}
+		if (!bMatch || bSame01)
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: LAKEWEATHER FAIL lake_01 vs baseline (match=%d samePrev=%d)"),
+				bMatch ? 1 : 0, bSame01 ? 1 : 0);
+			bOk = false;
+		}
+	}
+
+	{
+		const FLakeDef* CurrentLake = ULakeCatalog::GetCurrent(GetWorld());
+		if (!CurrentLake)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKEWEATHER FAIL GetCurrent null"));
+			bOk = false;
+		}
+		else
+		{
+			const FName Before = Profile->LastLakeId;
+			const FName Wrong = (CurrentLake->LakeId == FName(TEXT("lake_01")))
+				? FName(TEXT("lake_02"))
+				: FName(TEXT("lake_01"));
+			Profile->LastLakeId = Wrong;
+			Profile->SyncLastLakeIdFromWorld();
+			if (Profile->LastLakeId != CurrentLake->LakeId)
+			{
+				UE_LOG(LogPikeFishing, Error,
+					TEXT("AutoTest: LAKEWEATHER FAIL SyncLastLakeId want %s got %s"),
+					*CurrentLake->LakeId.ToString(),
+					*Profile->LastLakeId.ToString());
+				bOk = false;
+			}
+			if (Before != Profile->LastLakeId)
+			{
+				Profile->LastLakeId = Before;
+				Profile->SaveProfile();
+			}
+		}
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: LAKEWEATHER OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKEWEATHER FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunLake02()
+{
+	const ULakeCatalog* Lakes = ULakeCatalog::Get();
+	const FLakeDef* Lake02 = Lakes ? Lakes->Find(FName(TEXT("lake_02"))) : nullptr;
+	const bool bMapExists = Lake02 && FPackageName::DoesPackageExist(Lake02->MapPath);
+	const FLakeDef* Current = ULakeCatalog::GetCurrent(GetWorld());
+
+	if (!bMapExists)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("AutoTest: LAKE02 SKIP (map missing)"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	if (!Current || Current->LakeId != FName(TEXT("lake_02")))
+	{
+		UE_LOG(LogPikeFishing, Warning,
+			TEXT("AutoTest: LAKE02 SKIP (wrong map, need Lvl_Lake02; current=%s)"),
+			Current ? *Current->LakeId.ToString() : TEXT("null"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	UInventoryComponent* Inventory = ResolveInventory();
+	const UEquipmentCatalog* EquipCat = UEquipmentCatalog::Get();
+	UWorld* World = GetWorld();
+	APawn* Pawn = Cast<APawn>(GetOwner());
+
+	if (!Profile || !Inventory || !EquipCat || !World || !Pawn)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE02 FAIL missing deps"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+
+	ATimeWeatherActor* WeatherActor = nullptr;
+	for (TActorIterator<ATimeWeatherActor> It(World); It; ++It)
+	{
+		WeatherActor = *It;
+		break;
+	}
+	if (!WeatherActor || WeatherActor->GetWeatherId() != FName(TEXT("fog")))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE02 FAIL start weather want fog got %s (actor=%d)"),
+			WeatherActor ? *WeatherActor->GetWeatherId().ToString() : TEXT("none"),
+			WeatherActor ? 1 : 0);
+		bOk = false;
+	}
+
+	Profile->ResetProfileToDefaults();
+	Inventory->EnsureStarters();
+	if (!Inventory->EquipItem(FName(TEXT("lure_spoon"))))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE02 FAIL equip lure_spoon"));
+		bOk = false;
+	}
+
+	AutoTestSpecies5LivePickIndex = 0;
+	constexpr int32 Samples = 2000;
+	TMap<FName, int32> Counts;
+	for (int32 i = 0; i < Samples; ++i)
+	{
+		if (const UFishData* Picked = SelectSpeciesForBite())
+		{
+			Counts.FindOrAdd(Picked->SpeciesId)++;
+		}
+	}
+	const int32 Carp = Counts.FindRef(FName(TEXT("carp")));
+	const int32 Perch = Counts.FindRef(FName(TEXT("perch")));
+	const int32 Zander = Counts.FindRef(FName(TEXT("zander")));
+	const int32 Pike = Counts.FindRef(FName(TEXT("pike")));
+	const int32 Catfish = Counts.FindRef(FName(TEXT("catfish")));
+	const float CatPct = 100.f * static_cast<float>(Catfish) / static_cast<float>(Samples);
+	UE_LOG(LogPikeFishing, Log,
+		TEXT("AutoTest: LAKE02 spoon carp=%d perch=%d zander=%d pike=%d catfish=%d (%.1f%%) / %d"),
+		Carp, Perch, Zander, Pike, Catfish, CatPct, Samples);
+	if (Carp <= 0 || Perch <= 0 || Zander <= 0 || Pike <= 0 || Catfish <= 0 || CatPct >= 15.f)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE02 FAIL species mix"));
+		bOk = false;
+	}
+
+	bool bNearPlayerStart = false;
+	for (TActorIterator<APlayerStart> It(World); It; ++It)
+	{
+		if (FVector::DistSquared(Pawn->GetActorLocation(), It->GetActorLocation()) <= FMath::Square(2000.f))
+		{
+			bNearPlayerStart = true;
+			break;
+		}
+	}
+	if (!bNearPlayerStart)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE02 FAIL not near PlayerStart"));
+		bOk = false;
+	}
+
+	int32 WaterCount = 0;
+	for (TActorIterator<AFishingWater> It(World); It; ++It)
+	{
+		++WaterCount;
+	}
+	if (WaterCount < 1)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE02 FAIL no FishingWater"));
+		bOk = false;
+	}
+
+	if (GetState() != EFishingState::Idle)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE02 FAIL not Idle for cast"));
+		bOk = false;
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: LAKE02 OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE02 FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunLake03()
+{
+	const ULakeCatalog* Lakes = ULakeCatalog::Get();
+	const FLakeDef* Lake03 = Lakes ? Lakes->Find(FName(TEXT("lake_03"))) : nullptr;
+	const bool bMapExists = Lake03 && FPackageName::DoesPackageExist(Lake03->MapPath);
+	const FLakeDef* Current = ULakeCatalog::GetCurrent(GetWorld());
+
+	if (!bMapExists)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("AutoTest: LAKE03 SKIP (map missing)"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	if (!Current || Current->LakeId != FName(TEXT("lake_03")))
+	{
+		UE_LOG(LogPikeFishing, Warning,
+			TEXT("AutoTest: LAKE03 SKIP (wrong map, need Lvl_Lake03; current=%s)"),
+			Current ? *Current->LakeId.ToString() : TEXT("null"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	UInventoryComponent* Inventory = ResolveInventory();
+	const UEquipmentCatalog* EquipCat = UEquipmentCatalog::Get();
+	const UProgressionData* Prog = Profile ? Profile->ResolveProgressionData() : GetDefault<UProgressionData>();
+	const FEquipmentDef* Deadfish = EquipCat ? EquipCat->Find(FName(TEXT("bait_deadfish"))) : nullptr;
+	UWorld* World = GetWorld();
+
+	if (!Profile || !Inventory || !EquipCat || !Prog || !Deadfish || !World)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE03 FAIL missing deps"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+
+	ATimeWeatherActor* WeatherActor = nullptr;
+	for (TActorIterator<ATimeWeatherActor> It(World); It; ++It)
+	{
+		WeatherActor = *It;
+		break;
+	}
+	if (!WeatherActor || WeatherActor->GetWeatherId() != FName(TEXT("clear")))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE03 FAIL start weather want clear got %s"),
+			WeatherActor ? *WeatherActor->GetWeatherId().ToString() : TEXT("none"));
+		bOk = false;
+	}
+
+	Profile->ResetProfileToDefaults();
+	Inventory->EnsureStarters();
+	int32 XpNeed = 0;
+	for (int32 L = 1; L < Deadfish->RequiredLevel; ++L)
+	{
+		XpNeed += Prog->XpToNextLevel(L);
+	}
+	Profile->Xp = XpNeed;
+	Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+	Profile->AddMoneyForTest(FMath::Max(0, Deadfish->Price - Profile->GetMoney()));
+	Inventory->GrantItem(FName(TEXT("bait_deadfish")), false);
+	if (!Inventory->EquipItem(FName(TEXT("bait_deadfish"))))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE03 FAIL equip bait_deadfish"));
+		bOk = false;
+	}
+
+	AutoTestSpecies5LivePickIndex = 0;
+	constexpr int32 Samples = 2000;
+	TMap<FName, int32> Counts;
+	for (int32 i = 0; i < Samples; ++i)
+	{
+		if (const UFishData* Picked = SelectSpeciesForBite())
+		{
+			Counts.FindOrAdd(Picked->SpeciesId)++;
+		}
+	}
+	const int32 Perch = Counts.FindRef(FName(TEXT("perch")));
+	const int32 Catfish = Counts.FindRef(FName(TEXT("catfish")));
+	const float CatPct = 100.f * static_cast<float>(Catfish) / static_cast<float>(Samples);
+	UE_LOG(LogPikeFishing, Log,
+		TEXT("AutoTest: LAKE03 deadfish perch=%d catfish=%d (%.1f%%) / %d"),
+		Perch, Catfish, CatPct, Samples);
+	if (Perch != 0 || CatPct <= 35.f)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE03 FAIL species mix"));
+		bOk = false;
+	}
+
+	int32 WaterCount = 0;
+	for (TActorIterator<AFishingWater> It(World); It; ++It)
+	{
+		++WaterCount;
+	}
+	if (WaterCount < 1)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE03 FAIL no FishingWater"));
+		bOk = false;
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: LAKE03 OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE03 FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -5897,6 +6327,33 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestJournalQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running journal/trophies checks"));
 					AutoTest_RunJournal();
+				}
+			}
+			else if (AutoTestMode == 37)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestLakeWeatherQueued)
+				{
+					bAutoTestLakeWeatherQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running lake weather checks"));
+					AutoTest_RunLakeWeather();
+				}
+			}
+			else if (AutoTestMode == 38)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestLakeWeatherQueued)
+				{
+					bAutoTestLakeWeatherQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running lake02 checks"));
+					AutoTest_RunLake02();
+				}
+			}
+			else if (AutoTestMode == 39)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestLakeWeatherQueued)
+				{
+					bAutoTestLakeWeatherQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running lake03 checks"));
+					AutoTest_RunLake03();
 				}
 			}
 			else

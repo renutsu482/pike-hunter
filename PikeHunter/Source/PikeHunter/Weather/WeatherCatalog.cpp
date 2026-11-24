@@ -1,6 +1,7 @@
 // Pike Hunter - default weather catalog.
 
 #include "Weather/WeatherCatalog.h"
+#include "Lake/LakeCatalog.h"
 
 namespace WeatherCatalogPrivate
 {
@@ -83,17 +84,39 @@ const FWeatherDef* UWeatherCatalog::Find(FName Id) const
 
 FName UWeatherCatalog::PickNext(const UWeatherCatalog* Catalog, FName Previous, FRandomStream& Rng)
 {
+	return PickNext(Catalog, Previous, nullptr, Rng);
+}
+
+FName UWeatherCatalog::PickNext(const UWeatherCatalog* Catalog, FName Previous, const FLakeDef* Lake, FRandomStream& Rng)
+{
 	if (!Catalog || Catalog->Weathers.Num() == 0)
 	{
 		return NAME_None;
 	}
 
+	auto EffectiveWeight = [Lake](const FWeatherDef& Entry) -> float
+	{
+		if (Entry.Weight <= 0.f)
+		{
+			return 0.f;
+		}
+		float Mult = 1.f;
+		if (Lake)
+		{
+			if (const float* Found = Lake->WeatherWeightMultipliers.Find(Entry.WeatherId))
+			{
+				Mult = *Found;
+			}
+		}
+		return Entry.Weight * Mult;
+	};
+
 	float TotalWeight = 0.f;
 	for (const FWeatherDef& Entry : Catalog->Weathers)
 	{
-		if (Entry.WeatherId != Previous && Entry.Weight > 0.f)
+		if (Entry.WeatherId != Previous)
 		{
-			TotalWeight += Entry.Weight;
+			TotalWeight += EffectiveWeight(Entry);
 		}
 	}
 
@@ -105,11 +128,16 @@ FName UWeatherCatalog::PickNext(const UWeatherCatalog* Catalog, FName Previous, 
 	float Roll = Rng.FRandRange(0.f, TotalWeight);
 	for (const FWeatherDef& Entry : Catalog->Weathers)
 	{
-		if (Entry.WeatherId == Previous || Entry.Weight <= 0.f)
+		if (Entry.WeatherId == Previous)
 		{
 			continue;
 		}
-		Roll -= Entry.Weight;
+		const float W = EffectiveWeight(Entry);
+		if (W <= 0.f)
+		{
+			continue;
+		}
+		Roll -= W;
 		if (Roll <= 0.f)
 		{
 			return Entry.WeatherId;
@@ -120,7 +148,7 @@ FName UWeatherCatalog::PickNext(const UWeatherCatalog* Catalog, FName Previous, 
 	for (int32 i = Catalog->Weathers.Num() - 1; i >= 0; --i)
 	{
 		const FWeatherDef& Entry = Catalog->Weathers[i];
-		if (Entry.WeatherId != Previous && Entry.Weight > 0.f)
+		if (Entry.WeatherId != Previous && EffectiveWeight(Entry) > 0.f)
 		{
 			return Entry.WeatherId;
 		}

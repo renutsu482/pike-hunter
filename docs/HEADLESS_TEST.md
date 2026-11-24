@@ -45,9 +45,13 @@ Modlar:
 - `pike.fishing.autotest 34` = savaş yok; görev kataloğu / günlük seçim / olay / gün değişimi / v5→v6 / Quests menü → `QUEST OK` (slotu **silmeden** bırakır; quest sistemi yalnız 34–35'te açık)
 - `pike.fishing.autotest 35` = savaş yok; **ayrı süreçte**, mod 34'ün bıraktığı görev durumu → `QUEST PERSIST OK`
 - `pike.fishing.autotest 36` = savaş yok; Journal/Trophies sayfaları, `SpeciesRecords` replike dizi, trofe satışı (çift Enter onayı) → `JOURNAL OK`
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–36 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 37` = savaş yok; göle özel hava ağırlıkları (`PickNext(lake)`) + `LastLakeId` senkronu → `LAKEWEATHER OK` (her haritada)
+- `pike.fishing.autotest 38` = savaş yok; **yalnız `Lvl_Lake02`** (yanlış harita veya harita yoksa `LAKE02 SKIP`, başarısız sayılmaz) → `GetCurrent=lake_02`, başlangıç hava `fog`, spoon tür karışımı, PlayerStart + `FishingWater` → `LAKE02 OK`
+- `pike.fishing.autotest 39` = savaş yok; **yalnız `Lvl_Lake03`** (yanlış/yoksa `LAKE03 SKIP`) → `GetCurrent=lake_03`, perch yok, `bait_deadfish` ile catfish > %35, hava `clear`, `FishingWater` → `LAKE03 OK`
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–39 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest"`
-- Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
+- Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30/38/39 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
+- Harita seçimi: `Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02` (mod 39 için `Lvl_Lake03`)
 - Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21, 23, 33 ve 35 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
 - Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç). Bite-off autotest'te kapalı (mod 31 hariç). Görevler autotest'te kapalı (mod 34–35 hariç).
 - Kayıt sürümü: **6** (görevler; v1–v5 yüklemede quest durumu boş, para/XP/envanter korunur; Leader v5 davranışı aynı). Zaman/hava/aktivite kayda yazılmaz. `SpeciesRecords` kayda yazılmaz (TMap'lerden yüklemede yeniden üretilir).
@@ -493,6 +497,27 @@ AutoTest: DONE
 ```
 
 Beklenen: boş `SpeciesRecords` → pike+perch yakalama → 2 kayıt / rekor boy; kaydet-yükle sonrası yeniden üretim; günlük satır biçimi ve göl listeleri; trofe ağırlık sıralaması; `SellTrophy` para (`floor*0.6`, min 1) XP/`TotalCatches` değişmez; çift Enter satışı; sayfa değişince onay iptali; Q/E 6 sayfa döngüsü.
+
+## Göl hava ağırlıkları (mod 37) + harita testleri (mod 38 / 39)
+
+```powershell
+# Her haritada geçer (ör. Lake01)
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 37"
+# DONE → LAKEWEATHER OK
+
+# Misty Lake — yanlış haritada SKIP
+Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02
+# veya:
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake02 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 38"
+# DONE → LAKE02 OK (Lvl_Lake01'de: LAKE02 SKIP)
+
+# Deep Lake
+Tools\run_autotests.ps1 -Modes 39 -Map /Game/Lake/Lvl_Lake03
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake03 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 39"
+# DONE → LAKE03 OK (Lvl_Lake01'de: LAKE03 SKIP)
+```
+
+Beklenen (37): lake_02'de fog en yüksek ve clear'dan büyük; lake_03'te fog en düşük / clear en yüksek; lake_01 dağılımı eski `PickNext` ile aynı; önceki hava tekrarlanmaz; `SyncLastLakeIdFromWorld` → `LastLakeId == GetCurrent`.
 
 Not: `-ExecCmds="pike.fishing.autotest N"` bu projede dünya yüklenmeden önce CVar'ı set ediyor; ekstra `-ini` gerekmedi.
 Hata ayıklama: `pike.save.reset` gerçek `Profile` slotunu siler ve oyun sürerken profili başlangıç değerlerine döndürür (shipping dışı).

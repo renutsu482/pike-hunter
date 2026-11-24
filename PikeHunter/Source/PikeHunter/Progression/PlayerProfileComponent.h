@@ -189,6 +189,19 @@ public:
 	 */
 	bool LoadProfile();
 
+	/**
+	 * Server: if the current map is a known lake and LastLakeId differs, update and save.
+	 * No-op when not on a lake map or when the value is already correct.
+	 */
+	void SyncLastLakeIdFromWorld();
+
+	/**
+	 * Server (standalone / listen host only): once per process, ServerTravel to LastLakeId
+	 * when its map exists and the player meets MinLevel. Disabled during autotest.
+	 * Returns true if a travel was started.
+	 */
+	bool TryStartupLakeTravel();
+
 	/** Active slot: AutoTest_Profile when pike.fishing.autotest > 0, else Profile. */
 	FString GetSaveSlotName() const;
 
