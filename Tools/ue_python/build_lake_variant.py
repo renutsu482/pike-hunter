@@ -52,6 +52,7 @@ def main():
     lvl.FOREST_SEED = cfg["forest_seed"]
     lvl.ROCK_SEED = cfg["rock_seed"]
     lvl.TREE_GRID = cfg["tree_grid"]
+    lvl.SHORE_CLEAR_R = cfg.get("shore_clear_r", lvl.SHORE_CLEAR_R)
     lvl.main()
     log("done: %s" % key)
 
