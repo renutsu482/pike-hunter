@@ -216,11 +216,13 @@ def main():
     lc.set_editor_property("use_temperature", True)
     lc.set_editor_property("temperature", 5600.0)
     lc.set_editor_property("atmosphere_sun_light", True)
+    lc.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)   # time-of-day rotates the sun at runtime
     sky_atm = spawn(unreal.SkyAtmosphere, (0.0, 0.0, 500.0))
     sky_atm.set_actor_label("SkyAtmosphere")
     sky_light = spawn(unreal.SkyLight, (0.0, 0.0, 600.0))
     sky_light.set_actor_label("SkyLight")
     sl = sky_light.get_editor_property("light_component")
+    sl.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
     sl.set_editor_property("real_time_capture", True)
     sl.set_editor_property("intensity", 1.0)
     fog = spawn(unreal.ExponentialHeightFog, (0.0, 0.0, 0.0))
