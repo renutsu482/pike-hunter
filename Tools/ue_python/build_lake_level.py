@@ -13,6 +13,15 @@ _spec.loader.exec_module(terrain)
 
 PLAYER_XY = (0.0, 2400.0)
 WATER_SCALE = (1.8, 1.5, 1.0)     # BP_FishingWater box is 5000 x 5000 x 150 half-extent by default
+# Per-lake knobs (build_lake_variant.py overrides these for Misty Lake / Deep Lake).
+TERRAIN_MESH = "SM_LakeTerrain"
+SUN_ROT = (-30.0, 320.0, 0.0)       # (pitch, yaw, roll); time-of-day overrides pitch at runtime
+SUN_INTENSITY = 6.0
+SKY_LIGHT_INTENSITY = 1.0
+FOG_DENSITY = 0.005
+FOG_FALLOFF = 0.2
+FOG_COLOR = None                    # (r, g, b) linear inscattering colour, None = engine default
+FOG_START_DISTANCE = 0.0
 
 
 def log(msg):
@@ -185,7 +194,7 @@ def main():
         raise RuntimeError("could not create or load level")
 
     # --- terrain ---
-    terrain_mesh = unreal.EditorAssetLibrary.load_asset("/Game/Lake/SM_LakeTerrain")
+    terrain_mesh = unreal.EditorAssetLibrary.load_asset("/Game/Lake/" + TERRAIN_MESH)
     a = spawn(unreal.StaticMeshActor, (0.0, 0.0, 0.0))
     a.set_actor_label("LakeTerrain")
     comp = a.get_editor_property("static_mesh_component")
@@ -194,7 +203,7 @@ def main():
     terrain_mat = unreal.EditorAssetLibrary.load_asset("/Game/Lake/M_LakeTerrain_Simple")
     terrain_mesh.set_material(0, terrain_mat)
     comp.set_material(0, terrain_mat)
-    unreal.EditorAssetLibrary.save_asset("/Game/Lake/SM_LakeTerrain")
+    unreal.EditorAssetLibrary.save_asset("/Game/Lake/" + TERRAIN_MESH)
     log("terrain actor placed, material slot 0 = %s" % comp.get_material(0).get_name())
 
     # --- water (BP_FishingWater = gameplay volume + visible surface) ---
@@ -209,10 +218,10 @@ def main():
     log("water placed, surface z = %.1f" % terrain.WATER_Z)
 
     # --- sun, sky, fog (values taken from the template level, evening angle) ---
-    sun = spawn(unreal.DirectionalLight, (0.0, 0.0, 800.0), rot=(-30.0, 320.0, 0.0))   # sun ahead-left of the player (looking +Y): side light, no backlight glare
+    sun = spawn(unreal.DirectionalLight, (0.0, 0.0, 800.0), rot=SUN_ROT)   # sun ahead-left of the player (looking +Y): side light, no backlight glare
     sun.set_actor_label("Sun")
     lc = sun.get_editor_property("light_component")
-    lc.set_editor_property("intensity", 6.0)
+    lc.set_editor_property("intensity", SUN_INTENSITY)
     lc.set_editor_property("use_temperature", True)
     lc.set_editor_property("temperature", 5600.0)
     lc.set_editor_property("atmosphere_sun_light", True)
@@ -224,12 +233,19 @@ def main():
     sl = sky_light.get_editor_property("light_component")
     sl.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
     sl.set_editor_property("real_time_capture", True)
-    sl.set_editor_property("intensity", 1.0)
+    sl.set_editor_property("intensity", SKY_LIGHT_INTENSITY)
     fog = spawn(unreal.ExponentialHeightFog, (0.0, 0.0, 0.0))
     fog.set_actor_label("HeightFog")
     fc = fog.get_editor_property("component")
-    fc.set_editor_property("fog_density", 0.005)
-    fc.set_editor_property("fog_height_falloff", 0.2)
+    fc.set_editor_property("fog_density", FOG_DENSITY)
+    fc.set_editor_property("fog_height_falloff", FOG_FALLOFF)
+    if FOG_START_DISTANCE:
+        fc.set_editor_property("start_distance", FOG_START_DISTANCE)
+    if FOG_COLOR is not None:
+        try:
+            fc.set_editor_property("fog_inscattering_color", unreal.LinearColor(FOG_COLOR[0], FOG_COLOR[1], FOG_COLOR[2], 1.0))
+        except Exception as e:
+            log("fog colour not set: %s" % e)
     log("sun, sky atmosphere, sky light, fog placed")
 
     # --- player start on the south shore looking at the lake (+Y) ---
@@ -249,9 +265,10 @@ def main():
     log("level saved: %s" % LEVEL_PATH)
 
 
-try:
-    main()
-except Exception as e:
-    import traceback
-    log("FAILED: %s" % e)
-    log(traceback.format_exc())
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        import traceback
+        log("FAILED: %s" % e)
+        log(traceback.format_exc())
