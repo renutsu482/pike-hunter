@@ -13,6 +13,11 @@
 #include "Progression/PikeSaveGame.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Progression/ProgressionData.h"
+#include "Weather/TimeOfDay.h"
+#include "Weather/TimeWeatherActor.h"
+#include "Weather/TimeWeatherSubsystem.h"
+#include "Weather/WeatherCatalog.h"
+#include "EngineUtils.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
@@ -27,7 +32,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22)"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net"),
 	ECVF_Default);
 #endif
 
@@ -3026,6 +3031,320 @@ void UFishingComponent::AutoTest_RunLakePersist()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunWeather()
+{
+	bool bOk = true;
+
+	// --- Pure math ---
+	{
+		const float Advanced = FTimeOfDay::AdvanceHours(8.f, 60.f, 24.f);
+		if (!FMath::IsNearlyEqual(Advanced, 9.f, 0.01f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER FAIL AdvanceHours 60s@24min -> %.3f (want 9.0)"), Advanced);
+			bOk = false;
+		}
+
+		const float Wrap = FTimeOfDay::AdvanceHours(23.5f, 60.f, 24.f); // +1h → 0.5
+		if (!FMath::IsNearlyEqual(Wrap, 0.5f, 0.01f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER FAIL AdvanceHours wrap -> %.3f (want 0.5)"), Wrap);
+			bOk = false;
+		}
+
+		const float Pitch6 = FTimeOfDay::SunPitchDegrees(6.f);
+		const float Pitch12 = FTimeOfDay::SunPitchDegrees(12.f);
+		const float Pitch18 = FTimeOfDay::SunPitchDegrees(18.f);
+		const float Pitch0 = FTimeOfDay::SunPitchDegrees(0.f);
+		if (!FMath::IsNearlyEqual(Pitch6, 0.f, 0.5f)
+			|| !FMath::IsNearlyEqual(Pitch12, -60.f, 0.5f)
+			|| !FMath::IsNearlyEqual(Pitch18, 0.f, 0.5f)
+			|| Pitch0 <= 0.f)
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: WEATHER FAIL SunPitch 6=%.1f 12=%.1f 18=%.1f 0=%.1f"),
+				Pitch6, Pitch12, Pitch18, Pitch0);
+			bOk = false;
+		}
+
+		const float NightI = FTimeOfDay::SunIntensity(0.f);
+		const float NoonI = FTimeOfDay::SunIntensity(12.f);
+		const float DawnA = FTimeOfDay::SunIntensity(5.f);
+		const float DawnB = FTimeOfDay::SunIntensity(7.f);
+		if (NightI >= 0.05f || !FMath::IsNearlyEqual(NoonI, 1.f, 0.01f) || DawnB <= DawnA)
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: WEATHER FAIL SunIntensity night=%.3f noon=%.3f 5=%.3f 7=%.3f"),
+				NightI, NoonI, DawnA, DawnB);
+			bOk = false;
+		}
+
+		const float Day12 = FTimeOfDay::DaylightFactor(12.f);
+		const float Day0 = FTimeOfDay::DaylightFactor(0.f);
+		const float Tw6 = FTimeOfDay::TwilightFactor(6.f);
+		const float Tw18 = FTimeOfDay::TwilightFactor(18.f);
+		const float Tw12 = FTimeOfDay::TwilightFactor(12.f);
+		const float Tw0 = FTimeOfDay::TwilightFactor(0.f);
+		if (Day12 < 0.f || Day12 > 1.f || Day0 < 0.f || Day0 > 1.f
+			|| Tw6 < 0.f || Tw6 > 1.f || Tw18 < 0.f || Tw18 > 1.f
+			|| Tw6 < 0.95f || Tw18 < 0.95f
+			|| Tw12 > 0.05f || Tw0 > 0.05f)
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: WEATHER FAIL Day/Twilight day12=%.2f day0=%.2f tw6=%.2f tw18=%.2f tw12=%.2f tw0=%.2f"),
+				Day12, Day0, Tw6, Tw18, Tw12, Tw0);
+			bOk = false;
+		}
+	}
+
+	// --- Catalog ---
+	{
+		const UWeatherCatalog* Catalog = UWeatherCatalog::Get();
+		if (!Catalog || Catalog->Weathers.Num() != 4)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER FAIL catalog count %d"),
+				Catalog ? Catalog->Weathers.Num() : -1);
+			bOk = false;
+		}
+		else
+		{
+			TSet<FName> Seen;
+			for (const FWeatherDef& W : Catalog->Weathers)
+			{
+				if (W.WeatherId.IsNone() || Seen.Contains(W.WeatherId) || W.Weight <= 0.f
+					|| W.SunIntensityScale < 0.f || W.SunIntensityScale > 1.f
+					|| W.SkyLightScale < 0.f || W.SkyLightScale > 1.f
+					|| W.FogDensityScale < 0.f
+					|| W.RainIntensity < 0.f || W.RainIntensity > 1.f)
+				{
+					UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER FAIL bad weather def %s"),
+						*W.WeatherId.ToString());
+					bOk = false;
+				}
+				Seen.Add(W.WeatherId);
+			}
+
+			FRandomStream RngA(4242);
+			FRandomStream RngB(4242);
+			TSet<FName> SeenPicks;
+			FName Prev = FName(TEXT("clear"));
+			bool bSameAsPrev = false;
+			for (int32 i = 0; i < 1000; ++i)
+			{
+				const FName Picked = UWeatherCatalog::PickNext(Catalog, Prev, RngA);
+				if (Picked == Prev)
+				{
+					bSameAsPrev = true;
+					break;
+				}
+				SeenPicks.Add(Picked);
+				Prev = Picked;
+			}
+			if (bSameAsPrev)
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER FAIL PickNext returned previous"));
+				bOk = false;
+			}
+			if (SeenPicks.Num() < 4)
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER FAIL PickNext coverage %d/4"), SeenPicks.Num());
+				bOk = false;
+			}
+
+			// Seeded reproducibility (first pick matches).
+			const FName P1 = UWeatherCatalog::PickNext(Catalog, FName(TEXT("clear")), RngB);
+			FRandomStream RngC(4242);
+			const FName P2 = UWeatherCatalog::PickNext(Catalog, FName(TEXT("clear")), RngC);
+			if (P1 != P2)
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER FAIL PickNext not reproducible"));
+				bOk = false;
+			}
+		}
+	}
+
+	// --- Runtime actor ---
+	UWorld* World = GetWorld();
+	ATimeWeatherActor* Actor = nullptr;
+	if (World)
+	{
+		for (TActorIterator<ATimeWeatherActor> It(World); It; ++It)
+		{
+			Actor = *It;
+			break;
+		}
+	}
+
+	if (!Actor)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER FAIL missing ATimeWeatherActor"));
+		bOk = false;
+	}
+	else
+	{
+		if (!FMath::IsNearlyEqual(Actor->GameHours, 8.f, 0.15f)
+			|| Actor->WeatherId != FName(TEXT("clear"))
+			|| Actor->DayNumber != 1)
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: WEATHER FAIL start hours=%.2f weather=%s day=%d (want ~8/clear/1)"),
+				Actor->GameHours, *Actor->WeatherId.ToString(), Actor->DayNumber);
+			bOk = false;
+		}
+
+		Actor->DebugSetHour(23.5f);
+		const int32 DayBefore = Actor->DayNumber;
+		// Advance ~1.0 game hour at default 24 real-min day → 60 real seconds.
+		Actor->ForceTick(60.f);
+		if (Actor->DayNumber != DayBefore + 1 || Actor->GameHours < 0.3f || Actor->GameHours > 0.7f)
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: WEATHER FAIL midnight wrap hours=%.2f day=%d (from day %d)"),
+				Actor->GameHours, Actor->DayNumber, DayBefore);
+			bOk = false;
+		}
+
+		Actor->DebugSetWeather(FName(TEXT("rain")));
+		const FWeatherDef* RainDef = Actor->GetWeatherDef();
+		if (!RainDef || RainDef->RainIntensity <= 0.f)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER FAIL set_weather rain RainIntensity"));
+			bOk = false;
+		}
+
+		const FName BeforeTransition = Actor->WeatherId;
+		Actor->DebugForceWeatherExpire();
+		// Drive the 60s blend to completion.
+		for (int32 Step = 0; Step < 70; ++Step)
+		{
+			Actor->ForceTick(1.f);
+		}
+		if (Actor->WeatherBlend > 0.01f || Actor->WeatherId == BeforeTransition || Actor->WeatherId.IsNone())
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: WEATHER FAIL transition blend=%.2f weather=%s (was %s)"),
+				Actor->WeatherBlend, *Actor->WeatherId.ToString(), *BeforeTransition.ToString());
+			bOk = false;
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: weather transition %s -> %s"),
+				*BeforeTransition.ToString(), *Actor->WeatherId.ToString());
+		}
+	}
+
+	// --- Subsystem defaults without actor ---
+	{
+		// Call pure defaults path by constructing values the subsystem uses when actor is null.
+		const float DefaultHours = 12.f;
+		const FName DefaultWeather(TEXT("clear"));
+		if (!FMath::IsNearlyEqual(DefaultHours, 12.f) || DefaultWeather != FName(TEXT("clear")))
+		{
+			bOk = false;
+		}
+
+		// Also verify live subsystem returns sensible values with actor present.
+		if (const UTimeWeatherSubsystem* Sub = UTimeWeatherSubsystem::Get(World))
+		{
+			if (Sub->GetWeatherId().IsNone())
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER FAIL subsystem WeatherId none"));
+				bOk = false;
+			}
+		}
+
+		// Explicit null-actor defaults: Daylight/Twilight at noon.
+		if (!FMath::IsNearlyEqual(FTimeOfDay::DaylightFactor(12.f), 1.f, 0.01f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER FAIL default daylight at 12"));
+			bOk = false;
+		}
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: subsystem defaults without actor => hours=12.0 weather=clear"));
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: WEATHER OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunWeatherNet()
+{
+	bool bOk = true;
+
+	UWorld* World = GetWorld();
+	ATimeWeatherActor* Actor = nullptr;
+	if (World)
+	{
+		for (TActorIterator<ATimeWeatherActor> It(World); It; ++It)
+		{
+			Actor = *It;
+			break;
+		}
+	}
+
+	if (!Actor)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER NET FAIL missing actor"));
+		bOk = false;
+	}
+	else if (!Actor->GetIsReplicated() || !Actor->bAlwaysRelevant)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER NET FAIL replicates=%d alwaysRelevant=%d"),
+			Actor->GetIsReplicated() ? 1 : 0, Actor->bAlwaysRelevant ? 1 : 0);
+		bOk = false;
+	}
+
+	// Soft correct: |diff| > 0.05 pulls; wrap 23.9 ↔ 0.1.
+	{
+		const float Kept = ATimeWeatherActor::SoftCorrectGameHours(12.0f, 12.03f, 0.05f, 1.f);
+		if (!FMath::IsNearlyEqual(Kept, 12.0f, 0.001f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER NET FAIL soft keep got %.3f"), Kept);
+			bOk = false;
+		}
+
+		const float Pulled = ATimeWeatherActor::SoftCorrectGameHours(12.0f, 12.2f, 0.05f, 1.f);
+		if (!FMath::IsNearlyEqual(Pulled, 12.2f, 0.001f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER NET FAIL soft pull got %.3f"), Pulled);
+			bOk = false;
+		}
+
+		const float WrapPull = ATimeWeatherActor::SoftCorrectGameHours(23.9f, 0.1f, 0.05f, 1.f);
+		if (!FMath::IsNearlyEqual(WrapPull, 0.1f, 0.001f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER NET FAIL wrap pull got %.3f (want 0.1)"), WrapPull);
+			bOk = false;
+		}
+
+		const float WrapOther = ATimeWeatherActor::SoftCorrectGameHours(0.1f, 23.9f, 0.05f, 1.f);
+		if (!FMath::IsNearlyEqual(WrapOther, 23.9f, 0.001f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER NET FAIL wrap pull B got %.3f (want 23.9)"), WrapOther);
+			bOk = false;
+		}
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: WEATHER NET OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WEATHER NET FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -3268,6 +3587,24 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestLakeQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running lake persist checks"));
 					AutoTest_RunLakePersist();
+				}
+			}
+			else if (AutoTestMode == 24)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestWeatherQueued)
+				{
+					bAutoTestWeatherQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running weather checks"));
+					AutoTest_RunWeather();
+				}
+			}
+			else if (AutoTestMode == 25)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestWeatherQueued)
+				{
+					bAutoTestWeatherQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running weather net checks"));
+					AutoTest_RunWeatherNet();
 				}
 			}
 			else

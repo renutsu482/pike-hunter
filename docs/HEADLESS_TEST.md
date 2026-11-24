@@ -32,12 +32,15 @@ Modlar:
 - `pike.fishing.autotest 21` = savaş yok; **ayrı süreçte**, mod 20'nin bıraktığı tür istatistikleri → `SPECIES PERSIST OK`
 - `pike.fishing.autotest 22` = savaş yok; göl kataloğu / tür süzme / ValidateTravel / Map menü / LastLakeId → `LAKE OK` (slotu **silmeden** bırakır; `LastLakeId=lake_02`)
 - `pike.fishing.autotest 23` = savaş yok; **ayrı süreçte**, mod 22'nin bıraktığı `LastLakeId` → `LAKE PERSIST OK`
-- Süre: mod 1–2, 8–17, 20–23 için ~90 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
-- Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory"`
-- Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir)
+- `pike.fishing.autotest 24` = savaş yok; gün/gece matematiği + hava kataloğu + `ATimeWeatherActor` çalışma zamanı → `WEATHER OK`
+- `pike.fishing.autotest 25` = savaş yok; zaman/hava replikasyon bayrakları + saat sapma yumuşatma → `WEATHER NET OK`
+- Süre: mod 1–2, 8–17, 20–25 için ~90 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather"`
+- Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir); hava seçimi kendi `FRandomStream` (global `FMath::Rand` dokunulmaz)
 - Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21 ve 23 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
 - Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`).
-- Kayıt sürümü: **4** (`LastLakeId`; v1–v3 yüklemede `lake_01`).
+- Kayıt sürümü: **4** (`LastLakeId`; v1–v3 yüklemede `lake_01`). Zaman/hava kayda yazılmaz.
+- Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`
 
 ## Kayıt kalıcılığı (mod 9 → sonra ayrı süreçte mod 10)
 
@@ -314,6 +317,24 @@ AutoTest: DONE
 Save: loaded slot 'AutoTest_Profile' ...
 AutoTest: running lake persist checks
 AutoTest: LAKE PERSIST OK
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 24`)
+
+```
+AutoTest: running weather checks
+AutoTest: weather transition rain -> cloudy   # örnek; PickNext öncekiyle aynı olmaz
+AutoTest: subsystem defaults without actor => hours=12.0 weather=clear
+AutoTest: WEATHER OK
+AutoTest: DONE
+```
+
+## Beklenen günlük satırları (`autotest 25`)
+
+```
+AutoTest: running weather net checks
+AutoTest: WEATHER NET OK
 AutoTest: DONE
 ```
 

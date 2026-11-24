@@ -289,6 +289,12 @@ protected:
 	/** Auto-test mode 23: load LastLakeId left by mode 22 (separate process). */
 	void AutoTest_RunLakePersist();
 
+	/** Auto-test mode 24: time/weather math, catalog, runtime actor (no fight). */
+	void AutoTest_RunWeather();
+
+	/** Auto-test mode 25: time/weather replication flags + soft clock correct (no fight). */
+	void AutoTest_RunWeatherNet();
+
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
@@ -363,6 +369,7 @@ protected:
 	bool bAutoTestTackleLivePrepared = false;
 	bool bAutoTestSpeciesQueued = false;
 	bool bAutoTestLakeQueued = false;
+	bool bAutoTestWeatherQueued = false;
 	float AutoTestLogAccumulator = 0.f;
 	FTimerHandle AutoTestReleaseTimerHandle;
 	FTimerHandle AutoTestHookTimerHandle;

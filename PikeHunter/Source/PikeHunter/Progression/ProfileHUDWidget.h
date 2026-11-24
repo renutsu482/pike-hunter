@@ -52,6 +52,7 @@ private:
 	TSharedPtr<STextBlock> CoinsText;
 	TSharedPtr<STextBlock> LevelUpText;
 	TSharedPtr<STextBlock> SavedText;
+	TSharedPtr<STextBlock> TimeWeatherText;
 
 	float LevelUpSecondsRemaining = 0.f;
 	float SavedSecondsRemaining = 0.f;

@@ -2,6 +2,8 @@
 
 #include "Progression/ProfileHUDWidget.h"
 #include "Progression/PlayerProfileComponent.h"
+#include "Weather/TimeWeatherSubsystem.h"
+#include "Weather/WeatherCatalog.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -105,6 +107,11 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 		.Visibility(EVisibility::Collapsed);
 	SavedText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
 
+	TimeWeatherText = SNew(STextBlock)
+		.Text(NSLOCTEXT("ProfileHUD", "TimeWeatherDefault", "Day 1  08:00  Clear"))
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.95f, 1.f)));
+	TimeWeatherText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 13));
+
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
 		.VAlign(VAlign_Top)
@@ -149,6 +156,19 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 						SavedText.ToSharedRef()
 					]
 				]
+			]
+		]
+		+ SOverlay::Slot()
+		.VAlign(VAlign_Top)
+		.HAlign(HAlign_Right)
+		.Padding(FMargin(0.f, 24.f, 24.f, 0.f))
+		[
+			SNew(SBorder)
+			.Padding(FMargin(10.f, 6.f))
+			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.45f))
+			.Visibility(EVisibility::HitTestInvisible)
+			[
+				TimeWeatherText.ToSharedRef()
 			]
 		];
 }
@@ -210,5 +230,26 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	if (CoinsText.IsValid())
 	{
 		CoinsText->SetText(FText::FromString(FString::Printf(TEXT("Coins: %d"), Profile->Money)));
+	}
+
+	if (TimeWeatherText.IsValid())
+	{
+		const UTimeWeatherSubsystem* TimeWeather = UTimeWeatherSubsystem::Get(GetWorld());
+		const int32 Day = TimeWeather ? TimeWeather->GetDayNumber() : 1;
+		const float Hours = TimeWeather ? TimeWeather->GetGameHours() : 12.f;
+		const int32 Hour = FMath::Clamp(FMath::FloorToInt(Hours), 0, 23);
+		const int32 Minute = FMath::Clamp(FMath::FloorToInt(FMath::Frac(Hours) * 60.f), 0, 59);
+
+		FString WeatherName = TEXT("Clear");
+		if (TimeWeather)
+		{
+			if (const FWeatherDef* Def = TimeWeather->GetWeatherDef())
+			{
+				WeatherName = Def->DisplayName.ToString();
+			}
+		}
+
+		TimeWeatherText->SetText(FText::FromString(FString::Printf(
+			TEXT("Day %d  %02d:%02d  %s"), Day, Hour, Minute, *WeatherName)));
 	}
 }
