@@ -67,6 +67,33 @@ def build_shots():
     def add(name, loc, pitch, yaw, fov=78.0):
         shots.append(dict(name=name, loc=loc, pitch=pitch, yaw=yaw, fov=fov))
 
+    if os.environ.get("PIKE_ASSET_SHOTS"):
+        # fishing visuals (step 5.6): temporary actors (never saved) lined up in front of the player start
+        eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        px, py = PLAYER_XY
+        gz = ground_z(px, py + 600.0)
+
+        def put(path, loc, yaw=0.0, scale=1.0):
+            m = unreal.EditorAssetLibrary.load_asset(path)
+            if not m:
+                log("missing " + path)
+                return
+            a = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(*loc), unreal.Rotator(0.0, 0.0, yaw))
+            a.get_editor_property("static_mesh_component").set_editor_property("static_mesh", m)
+            a.set_actor_scale3d(unreal.Vector(scale, scale, scale))
+
+        names = ["Pike", "Perch", "Zander", "Carp", "Catfish"]
+        for i, n in enumerate(names):
+            put("/Game/Fishing/Visuals/SM_Fish_" + n, (px - 330.0 + i * 165.0, py + 520.0, gz + 120.0), 0.0, 1.35)
+        for i, n in enumerate(names):
+            add("fish_" + n.lower(), (px - 330.0 + i * 165.0 + 20.0, py + 300.0, gz + 135.0), -2.0, 90.0, 40.0)
+        put("/Game/Fishing/Visuals/SM_Rod", (px - 150.0, py + 520.0, gz + 330.0), 0.0, 1.0)
+        add("rod", (px + 20.0, py + 280.0, gz + 360.0), -3.0, 90.0, 70.0)
+        put("/Game/Fishing/Visuals/SM_Lure_Spoon", (px + 330.0, py + 460.0, gz + 300.0), 0.0, 3.0)
+        put("/Game/Fishing/Visuals/SM_Lure_Float", (px + 420.0, py + 460.0, gz + 300.0), 0.0, 3.0)
+        put("/Game/Characters/Angler/SM_Angler_Cap", (px + 520.0, py + 460.0, gz + 300.0), 90.0, 3.0)
+        add("lure_cap", (px + 425.0, py + 330.0, gz + 305.0), -1.0, 90.0, 50.0)
+        return shots
     # boat dock (step 4.2): one shot from the land side, one from the water side, one from above
     for act in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
         if act.get_actor_label() == "BoatDock":
