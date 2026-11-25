@@ -2,12 +2,15 @@
 
 #include "Equipment/InventoryWidget.h"
 #include "Boats/BoatCatalog.h"
+#include "Engine/GameInstance.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/FishData.h"
 #include "Fishing/FishActivity.h"
 #include "Fishing/FishSpeciesCatalog.h"
+#include "GameFramework/GameModeBase.h"
 #include "Lake/LakeCatalog.h"
+#include "Net/PikeSessionSubsystem.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Progression/ProgressionData.h"
 #include "Quests/QuestCatalog.h"
@@ -205,13 +208,49 @@ namespace InventoryWidgetPrivate
 				? FString::Printf(TEXT("[%s]"), Label)
 				: FString(Label);
 		};
-		return FString::Printf(TEXT("%s  %s  %s  %s  %s  %s"),
+		return FString::Printf(TEXT("%s  %s  %s  %s  %s  %s  %s"),
 			*Mark(EMenuPage::Inventory, TEXT("inv")),
 			*Mark(EMenuPage::Shop, TEXT("shop")),
 			*Mark(EMenuPage::Map, TEXT("map")),
 			*Mark(EMenuPage::Quests, TEXT("quests")),
 			*Mark(EMenuPage::Journal, TEXT("journal")),
-			*Mark(EMenuPage::Trophies, TEXT("trophies")));
+			*Mark(EMenuPage::Trophies, TEXT("trophies")),
+			*Mark(EMenuPage::Online, TEXT("online")));
+	}
+
+	FText OnlineStatusLine(const UPikeSessionSubsystem* Sess, UWorld* World)
+	{
+		if (!Sess)
+		{
+			return NSLOCTEXT("Inventory", "OnlineStatusOff", "Offline");
+		}
+		const EPikeSessionState St = Sess->GetState();
+		int32 Cur = 1;
+		int32 MaxP = Sess->GetMaxPlayers();
+		if (World)
+		{
+			if (AGameModeBase* GM = World->GetAuthGameMode())
+			{
+				Cur = GM->GetNumPlayers();
+			}
+		}
+		if (St == EPikeSessionState::Hosting)
+		{
+			return FText::Format(
+				NSLOCTEXT("Inventory", "OnlineStatusHost", "Hosting: {0} ({1}/{2})"),
+				FText::FromString(Sess->GetRoomName()),
+				FText::AsNumber(Cur),
+				FText::AsNumber(MaxP));
+		}
+		if (St == EPikeSessionState::InSession || St == EPikeSessionState::Joining)
+		{
+			return FText::Format(
+				NSLOCTEXT("Inventory", "OnlineStatusIn", "In room: {0} ({1}/{2})"),
+				FText::FromString(Sess->GetRoomName()),
+				FText::AsNumber(Cur),
+				FText::AsNumber(MaxP));
+		}
+		return NSLOCTEXT("Inventory", "OnlineStatusOff", "Offline");
 	}
 }
 
@@ -390,6 +429,7 @@ void UInventoryWidget::RefreshTexts()
 	const bool bQuests = Page == EMenuPage::Quests;
 	const bool bJournal = Page == EMenuPage::Journal;
 	const bool bTrophies = Page == EMenuPage::Trophies;
+	const bool bOnline = Page == EMenuPage::Online;
 
 	int32 Coins = 0;
 	int32 Level = 1;
@@ -469,6 +509,13 @@ void UInventoryWidget::RefreshTexts()
 				}
 			}
 			TabText->SetText(FText::FromString(FString::Printf(TEXT("Trophy room %d/%d"), Count, Cap)));
+			TabText->SetVisibility(EVisibility::Visible);
+		}
+		else if (bOnline)
+		{
+			UGameInstance* GI = Inv->GetWorld() ? Inv->GetWorld()->GetGameInstance() : nullptr;
+			const UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr;
+			TabText->SetText(InventoryWidgetPrivate::OnlineStatusLine(Sess, Inv->GetWorld()));
 			TabText->SetVisibility(EVisibility::Visible);
 		}
 		else
@@ -944,6 +991,92 @@ void UInventoryWidget::RefreshTexts()
 				: FText::GetEmpty());
 		}
 	}
+	else if (bOnline)
+	{
+		UGameInstance* GI = Inv->GetWorld() ? Inv->GetWorld()->GetGameInstance() : nullptr;
+		UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr;
+		TArray<FString> Rows;
+		TArray<FString> Details;
+		if (Sess)
+		{
+			const EPikeSessionState St = Sess->GetState();
+			if (St == EPikeSessionState::Hosting || St == EPikeSessionState::InSession
+				|| St == EPikeSessionState::Joining)
+			{
+				Rows.Add(NSLOCTEXT("Inventory", "OnlineLeave", "Leave room").ToString());
+				Details.Add(NSLOCTEXT("Inventory", "OnlineLeaveDetail",
+					"Backspace or Enter leaves the room.").ToString());
+			}
+			else
+			{
+				Rows.Add(NSLOCTEXT("Inventory", "OnlineHost", "Host room").ToString());
+				Details.Add(NSLOCTEXT("Inventory", "OnlineHostDetail",
+					"Create a LAN room on this lake (max 4).").ToString());
+				Rows.Add(NSLOCTEXT("Inventory", "OnlineFind", "Find rooms").ToString());
+				Details.Add(NSLOCTEXT("Inventory", "OnlineFindDetail",
+					"Search LAN for open rooms.").ToString());
+				const TArray<FPikeSessionInfo>& Found = Sess->GetFoundSessions();
+				for (const FPikeSessionInfo& Info : Found)
+				{
+					Rows.Add(FString::Printf(TEXT("%s  %d/%d  %s  ping %d%s"),
+						*Info.RoomName,
+						Info.CurPlayers,
+						Info.MaxPlayers,
+						*Info.LakeId,
+						Info.PingMs,
+						Info.bVersionOk ? TEXT("") : TEXT("  [ver!]")));
+					Details.Add(FString::Printf(TEXT("Host: %s\nLake: %s\nVersion ok: %s"),
+						*Info.HostName,
+						*Info.LakeId,
+						Info.bVersionOk ? TEXT("yes") : TEXT("no")));
+				}
+			}
+		}
+		else
+		{
+			Rows.Add(NSLOCTEXT("Inventory", "OnlineUnavailable", "Online unavailable").ToString());
+			Details.Add(TEXT(""));
+		}
+
+		for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+		{
+			if (!ItemRowTexts[i].IsValid())
+			{
+				continue;
+			}
+			if (!Rows.IsValidIndex(i))
+			{
+				ItemRowTexts[i]->SetText(FText::GetEmpty());
+				continue;
+			}
+			FString Line = Rows[i];
+			FLinearColor Color = FLinearColor(0.9f, 0.9f, 0.9f);
+			if (i == ItemIndex)
+			{
+				Line = FString::Printf(TEXT("> %s"), *Line);
+				Color = FLinearColor(1.f, 0.95f, 0.55f);
+			}
+			ItemRowTexts[i]->SetText(FText::FromString(Line));
+			ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(Color));
+		}
+
+		if (DetailTitleText.IsValid())
+		{
+			DetailTitleText->SetText(Rows.IsValidIndex(ItemIndex)
+				? FText::FromString(Rows[ItemIndex])
+				: FText::GetEmpty());
+		}
+		if (DetailDescText.IsValid())
+		{
+			DetailDescText->SetText(Details.IsValidIndex(ItemIndex)
+				? FText::FromString(Details[ItemIndex])
+				: FText::GetEmpty());
+		}
+		if (DetailStatsText.IsValid())
+		{
+			DetailStatsText->SetText(InventoryWidgetPrivate::OnlineStatusLine(Sess, Inv->GetWorld()));
+		}
+	}
 	else
 	{
 		const TArray<const FEquipmentDef*> Items = Inv->GetMenuItems();
@@ -1099,6 +1232,11 @@ void UInventoryWidget::RefreshTexts()
 		else if (bTrophies)
 		{
 			HintText->SetText(NSLOCTEXT("Inventory", "TrophyHint", "Enter/A: sell trophy"));
+		}
+		else if (bOnline)
+		{
+			HintText->SetText(NSLOCTEXT("Inventory", "OnlineHint",
+				"Enter/A: host / find / join / leave   Backspace: leave or close"));
 		}
 		else if (bMap)
 		{

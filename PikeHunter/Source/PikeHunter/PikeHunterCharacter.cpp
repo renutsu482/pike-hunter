@@ -290,7 +290,7 @@ void APikeHunterCharacter::OnMenuBack()
 {
 	if (InventoryComponent)
 	{
-		InventoryComponent->MenuClose();
+		InventoryComponent->MenuBack();
 	}
 }
 

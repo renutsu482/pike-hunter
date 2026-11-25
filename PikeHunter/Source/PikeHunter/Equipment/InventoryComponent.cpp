@@ -5,11 +5,13 @@
 #include "Boats/BoatRiderComponent.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryWidget.h"
+#include "Engine/GameInstance.h"
 #include "Fishing/FishActivity.h"
 #include "Fishing/FishData.h"
 #include "Fishing/FishSpeciesCatalog.h"
 #include "Fishing/FishingComponent.h"
 #include "Lake/LakeCatalog.h"
+#include "Net/PikeSessionSubsystem.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Quests/QuestComponent.h"
 #include "Engine/World.h"
@@ -705,6 +707,28 @@ void UInventoryComponent::ToggleMenuPage()
 	CycleMenuPage(+1);
 }
 
+void UInventoryComponent::MenuBack()
+{
+	if (bMenuOpen && MenuPage == EMenuPage::Online)
+	{
+		UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+		UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr;
+		if (Sess)
+		{
+			const EPikeSessionState St = Sess->GetState();
+			if (St == EPikeSessionState::Hosting || St == EPikeSessionState::InSession
+				|| St == EPikeSessionState::Joining)
+			{
+				Sess->LeaveSession();
+				SetMenuMessage(NSLOCTEXT("Inventory", "OnlineLeft", "Left room"));
+				SelectedItemIndex = 0;
+				return;
+			}
+		}
+	}
+	MenuClose();
+}
+
 void UInventoryComponent::MenuClose()
 {
 	bMenuOpen = false;
@@ -718,7 +742,8 @@ TArray<const FEquipmentDef*> UInventoryComponent::GetMenuItems() const
 	if (MenuPage == EMenuPage::Map
 		|| MenuPage == EMenuPage::Quests
 		|| MenuPage == EMenuPage::Journal
-		|| MenuPage == EMenuPage::Trophies)
+		|| MenuPage == EMenuPage::Trophies
+		|| MenuPage == EMenuPage::Online)
 	{
 		return TArray<const FEquipmentDef*>();
 	}
@@ -875,6 +900,28 @@ void UInventoryComponent::ClampSelection()
 		return;
 	}
 
+	if (MenuPage == EMenuPage::Online)
+	{
+		int32 RowCount = 2; // Host + Find when offline
+		UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+		if (const UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr)
+		{
+			const EPikeSessionState St = Sess->GetState();
+			if (St == EPikeSessionState::Hosting || St == EPikeSessionState::InSession
+				|| St == EPikeSessionState::Joining)
+			{
+				RowCount = 1; // Leave
+			}
+			else
+			{
+				RowCount = 2 + Sess->GetFoundSessions().Num();
+			}
+		}
+		const int32 MaxIndex = FMath::Max(RowCount - 1, 0);
+		SelectedItemIndex = FMath::Clamp(SelectedItemIndex, 0, MaxIndex);
+		return;
+	}
+
 	const TArray<const FEquipmentDef*> Items = GetMenuItems();
 	const int32 MaxIndex = FMath::Max(Items.Num() - 1, 0);
 	SelectedItemIndex = FMath::Clamp(SelectedItemIndex, 0, MaxIndex);
@@ -939,6 +986,35 @@ void UInventoryComponent::MenuMove(int32 DeltaCategory, int32 DeltaItem)
 		{
 			const TArray<FCaughtFish> Trophies = GetMenuTrophiesSorted();
 			const int32 Count = FMath::Max(Trophies.Num(), 1);
+			SelectedItemIndex = (SelectedItemIndex + DeltaItem + Count) % Count;
+		}
+		MenuStatusMessage.Reset();
+		LastMenuMessage = FText::GetEmpty();
+		ClearPendingTrophySell();
+		ClampSelection();
+		return;
+	}
+
+	if (MenuPage == EMenuPage::Online)
+	{
+		if (DeltaItem != 0)
+		{
+			int32 Count = 2;
+			UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+			if (const UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr)
+			{
+				const EPikeSessionState St = Sess->GetState();
+				if (St == EPikeSessionState::Hosting || St == EPikeSessionState::InSession
+					|| St == EPikeSessionState::Joining)
+				{
+					Count = 1;
+				}
+				else
+				{
+					Count = 2 + Sess->GetFoundSessions().Num();
+				}
+			}
+			Count = FMath::Max(Count, 1);
 			SelectedItemIndex = (SelectedItemIndex + DeltaItem + Count) % Count;
 		}
 		MenuStatusMessage.Reset();
@@ -1062,6 +1138,49 @@ void UInventoryComponent::MenuConfirm()
 		}
 
 		TravelToLake(Lake.LakeId);
+		return;
+	}
+
+	if (MenuPage == EMenuPage::Online)
+	{
+		UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+		UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr;
+		if (!Sess)
+		{
+			SetMenuMessage(NSLOCTEXT("Inventory", "OnlineNoSess", "Online unavailable"));
+			return;
+		}
+
+		const EPikeSessionState St = Sess->GetState();
+		if (St == EPikeSessionState::Hosting || St == EPikeSessionState::InSession
+			|| St == EPikeSessionState::Joining)
+		{
+			Sess->LeaveSession();
+			SetMenuMessage(NSLOCTEXT("Inventory", "OnlineLeft", "Left room"));
+			SelectedItemIndex = 0;
+			return;
+		}
+
+		if (SelectedItemIndex == 0)
+		{
+			Sess->HostSession(TEXT("Room"), 4, true);
+			SetMenuMessage(NSLOCTEXT("Inventory", "OnlineHosting", "Hosting room..."));
+			return;
+		}
+		if (SelectedItemIndex == 1)
+		{
+			Sess->FindSessions(true);
+			SetMenuMessage(NSLOCTEXT("Inventory", "OnlineFinding", "Searching..."));
+			return;
+		}
+
+		const int32 SessionIndex = SelectedItemIndex - 2;
+		if (!Sess->JoinSession(SessionIndex))
+		{
+			SetMenuMessage(NSLOCTEXT("Inventory", "OnlineJoinFail", "Cannot join (version or full)"));
+			return;
+		}
+		SetMenuMessage(NSLOCTEXT("Inventory", "OnlineJoining", "Joining..."));
 		return;
 	}
 

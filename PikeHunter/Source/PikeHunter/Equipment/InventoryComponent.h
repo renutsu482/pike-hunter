@@ -135,6 +135,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
 	void MenuConfirm();
 
+	/**
+	 * Back / cancel: on Online page while hosting or in a room, leaves the session;
+	 * otherwise closes the menu.
+	 */
+	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
+	void MenuBack();
+
 	UFUNCTION(BlueprintCallable, Category="InventoryMenu")
 	void MenuClose();
 

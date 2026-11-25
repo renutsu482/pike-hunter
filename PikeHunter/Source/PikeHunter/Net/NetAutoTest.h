@@ -19,6 +19,9 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPikeNetTest, Log, All);
  * Mode 1: BASIC — pawns, weather, move, local-only UI, boat boarding.
  * Mode 2: FISHING — cast/bite/fight/catch sync with 1 host + 2 clients.
  * Mode 3: PROFILE — client disk profile upload + host snapshot round-trip (2 processes).
+ * Mode 4: SESSION — HostSession / FindSessions / JoinSession / LeaveSession (LAN Null).
+ *          Progress across OpenLevel/?listen/ClientTravel is kept in process statics
+ *          (GameInstance subsystems also survive; world subsystem is recreated).
  */
 UCLASS()
 class UNetAutoTestSubsystem : public UTickableWorldSubsystem
@@ -94,7 +97,20 @@ private:
 		ClientProfileWaitReward,
 		ClientProfileCheckDisk,
 		ClientProfileBadUpload,
-		ClientProfileDone
+		ClientProfileDone,
+
+		// Mode 4 host / client (session)
+		SessionHostCreate,
+		SessionHostWaitPlayers,
+		SessionHostVerify,
+		SessionHostWaitLeave,
+		SessionHostAfterLeave,
+		SessionClientDelay,
+		SessionClientFind,
+		SessionClientJoinWait,
+		SessionClientVerify,
+		SessionClientLeave,
+		SessionClientAfterLeave
 	};
 
 	void TickHostBasic(float DeltaTime);
@@ -103,6 +119,10 @@ private:
 	void TickClientFishing(float DeltaTime);
 	void TickHostProfile(float DeltaTime);
 	void TickClientProfile(float DeltaTime);
+	void TickHostSession(float DeltaTime);
+	void TickClientSession(float DeltaTime);
+	void SucceedSession();
+	void RunSessionUnitChecks();
 
 	void CollectCharacters(TArray<APikeHunterCharacter*>& OutChars) const;
 	APikeHunterCharacter* FindLocalCharacter() const;
@@ -165,6 +185,12 @@ private:
 	int32 ProfileXpAfterReward = 0;
 	bool bProfileRewardApplied = false;
 	bool bProfileBadUploadTried = false;
+	bool bSessionHostRequested = false;
+	bool bSessionJoinRequested = false;
+	bool bSessionLeaveRequested = false;
+	bool bSessionUnitChecked = false;
+	double SessionFindStartedAt = 0.0;
+	double SessionLastFindAt = 0.0;
 
 	FVector MoveTarget = FVector::ZeroVector;
 	FVector DockLocation = FVector::ZeroVector;

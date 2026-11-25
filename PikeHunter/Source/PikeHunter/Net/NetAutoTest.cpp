@@ -4,18 +4,22 @@
 #include "Boats/Boat.h"
 #include "Boats/BoatDock.h"
 #include "Boats/BoatRiderComponent.h"
+#include "Engine/GameInstance.h"
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/FishingComponent.h"
 #include "Fishing/FishingTypes.h"
 #include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Lake/LakeCatalog.h"
 #include "Misc/CommandLine.h"
+#include "Net/PikeSessionSubsystem.h"
 #include "PikeHunterCharacter.h"
 #include "Progression/PikeSaveGame.h"
 #include "Progression/PlayerProfileComponent.h"
@@ -31,7 +35,7 @@ DEFINE_LOG_CATEGORY(LogPikeNetTest);
 static TAutoConsoleVariable<int32> CVarNetAutoTest(
 	TEXT("pike.net.autotest"),
 	0,
-	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING, 3=PROFILE). Non-shipping only."),
+	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING, 3=PROFILE, 4=SESSION). Non-shipping only."),
 	ECVF_Default);
 
 namespace NetAutoTestPrivate
@@ -52,9 +56,28 @@ namespace NetAutoTestPrivate
 	constexpr float IsolationWaitSeconds = 25.f;
 	constexpr float ProfileReadyWaitSeconds = 30.f;
 	constexpr float ProfilePersistWaitSeconds = 10.f;
+	constexpr float SessionClientDelaySeconds = 10.f;
+	constexpr float SessionFindRetrySeconds = 3.f;
+	constexpr float SessionFindTimeoutSeconds = 60.f;
+	constexpr float SessionJoinWaitSeconds = 45.f;
+	constexpr float SessionLeaveWaitSeconds = 45.f;
 
 	/** Only one world per process may own the net test (avoids double-start on client travel). */
 	static TWeakObjectPtr<UWorld> GClaimedWorld;
+
+	/**
+	 * Mode 4 progress survives OpenLevel / ClientTravel (world subsystem is recreated).
+	 * Host: 0 create → 1 wait players → 2 verify → 3 wait leave → 4 done
+	 * Client: 0 delay → 1 find → 2 join wait → 3 verify → 4 leave → 5 after leave → done
+	 */
+	static int32 GSessionStep = 0;
+
+	/** run_net_test.ps1 passes -PikeNetSeed only to client processes. */
+	bool IsSessionClientProcess()
+	{
+		int32 Seed = 0;
+		return FParse::Value(FCommandLine::Get(), TEXT("PikeNetSeed="), Seed);
+	}
 
 	int32 GetMode()
 	{
@@ -120,6 +143,12 @@ void UNetAutoTestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	bObsCancelChecked = false;
 	bProfileRewardApplied = false;
 	bProfileBadUploadTried = false;
+	bSessionHostRequested = false;
+	bSessionJoinRequested = false;
+	bSessionLeaveRequested = false;
+	bSessionUnitChecked = false;
+	SessionFindStartedAt = 0.0;
+	SessionLastFindAt = 0.0;
 	ProfileMoneyAfterReady = 0;
 	ProfileXpAfterReady = 0;
 	ProfileMoneyAfterReward = 0;
@@ -190,14 +219,26 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-	if (ActiveMode != 1 && ActiveMode != 2 && ActiveMode != 3)
+	if (ActiveMode != 1 && ActiveMode != 2 && ActiveMode != 3 && ActiveMode != 4)
 	{
 		Fail(FString::Printf(TEXT("unsupported mode %d"), ActiveMode));
 		return;
 	}
 
 	const ENetMode NetMode = World->GetNetMode();
-	if (NetMode == NM_ListenServer || NetMode == NM_Standalone)
+	if (ActiveMode == 4)
+	{
+		// Both start Standalone; clients are tagged with -PikeNetSeed by run_net_test.ps1.
+		if (NetAutoTestPrivate::IsSessionClientProcess() || NetMode == NM_Client)
+		{
+			TickClientSession(DeltaTime);
+		}
+		else
+		{
+			TickHostSession(DeltaTime);
+		}
+	}
+	else if (NetMode == NM_ListenServer || NetMode == NM_Standalone)
 	{
 		if (ActiveMode == 1)
 		{
@@ -593,6 +634,10 @@ void UNetAutoTestSubsystem::Fail(const FString& Reason)
 	{
 		Tag = TEXT("PROFILE FAIL");
 	}
+	else if (ActiveMode == 4)
+	{
+		Tag = TEXT("SESSION FAIL");
+	}
 	UE_LOG(LogPikeNetTest, Error, TEXT("NetTest: %s %s"), Tag, *Reason);
 	Phase = EPhase::FinishFail;
 }
@@ -639,6 +684,389 @@ void UNetAutoTestSubsystem::SucceedProfile()
 	{
 		Phase = EPhase::WaitClientLeave;
 		PhaseStartTime = World ? World->GetTimeSeconds() : 0.0;
+	}
+}
+
+void UNetAutoTestSubsystem::SucceedSession()
+{
+	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: SESSION OK"));
+	Phase = EPhase::FinishOk;
+}
+
+void UNetAutoTestSubsystem::RunSessionUnitChecks()
+{
+	if (bSessionUnitChecked)
+	{
+		return;
+	}
+	bSessionUnitChecked = true;
+
+	if (PikeClampMaxPlayers(1) != 2 || PikeClampMaxPlayers(9) != 4 || PikeClampMaxPlayers(3) != 3)
+	{
+		Fail(TEXT("ClampMaxPlayers"));
+		return;
+	}
+	if (!PikeIsVersionCompatible(FString(PikeGameVersion)))
+	{
+		Fail(TEXT("IsVersionCompatible same"));
+		return;
+	}
+	if (PikeIsVersionCompatible(TEXT("0.4")) || PikeIsVersionCompatible(TEXT("0.5.1")))
+	{
+		Fail(TEXT("IsVersionCompatible mismatch should be false"));
+		return;
+	}
+	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: session unit helpers OK"));
+}
+
+void UNetAutoTestSubsystem::TickHostSession(float /*DeltaTime*/)
+{
+	UWorld* World = GetWorld();
+	if (!World || bFailed)
+	{
+		return;
+	}
+
+	UGameInstance* GI = World->GetGameInstance();
+	UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr;
+	if (!Sess)
+	{
+		Fail(TEXT("missing PikeSessionSubsystem"));
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	const ENetMode NetMode = World->GetNetMode();
+
+	if (Phase == EPhase::FinishOk || Phase == EPhase::FinishFail)
+	{
+		FinishDone(false);
+		return;
+	}
+	if (Phase == EPhase::Done)
+	{
+		return;
+	}
+
+	RunSessionUnitChecks();
+	if (bFailed)
+	{
+		return;
+	}
+
+	// Resume step after listen travel (world subsystem recreated).
+	if (NetAutoTestPrivate::GSessionStep >= 1 && Phase == EPhase::WaitPlayers)
+	{
+		Phase = EPhase::SessionHostWaitPlayers;
+		PhaseStartTime = Now;
+	}
+
+	if (NetAutoTestPrivate::GSessionStep == 0)
+	{
+		if (NetMode != NM_Standalone)
+		{
+			Fail(TEXT("host expected Standalone before HostSession"));
+			return;
+		}
+		if (!bSessionHostRequested)
+		{
+			bSessionHostRequested = true;
+			NetAutoTestPrivate::GSessionStep = 1;
+			Phase = EPhase::SessionHostCreate;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: HostSession TestRoom"));
+			Sess->HostSession(TEXT("TestRoom"), 4, true);
+		}
+		return;
+	}
+
+	if (NetAutoTestPrivate::GSessionStep == 1)
+	{
+		if (NetMode != NM_ListenServer)
+		{
+			// Still traveling / creating.
+			if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+			{
+				Fail(TEXT("host listen travel timeout"));
+			}
+			return;
+		}
+		if (Sess->GetState() != EPikeSessionState::Hosting)
+		{
+			if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+			{
+				Fail(FString::Printf(TEXT("host state=%d want Hosting"), static_cast<int32>(Sess->GetState())));
+			}
+			return;
+		}
+		if (Sess->GetRoomName() != TEXT("TestRoom"))
+		{
+			Fail(FString::Printf(TEXT("room name '%s'"), *Sess->GetRoomName()));
+			return;
+		}
+
+		AGameModeBase* GM = World->GetAuthGameMode();
+		const int32 NumPlayers = GM ? GM->GetNumPlayers() : 0;
+		if (NumPlayers < 2)
+		{
+			if (!bLoggedWaiting)
+			{
+				bLoggedWaiting = true;
+				UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host waiting for client via session"));
+			}
+			if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+			{
+				Fail(TEXT("host wait players timeout"));
+			}
+			return;
+		}
+
+		NetAutoTestPrivate::GSessionStep = 2;
+		Phase = EPhase::SessionHostVerify;
+		PhaseStartTime = Now;
+	}
+
+	if (NetAutoTestPrivate::GSessionStep == 2)
+	{
+		AGameModeBase* GM = World->GetAuthGameMode();
+		const int32 NumPlayers = GM ? GM->GetNumPlayers() : 0;
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		if (NumPlayers != 2 || Chars.Num() < 2)
+		{
+			Fail(FString::Printf(TEXT("host verify players=%d chars=%d"), NumPlayers, Chars.Num()));
+			return;
+		}
+		UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host session connected players=2"));
+		NetAutoTestPrivate::GSessionStep = 3;
+		Phase = EPhase::SessionHostWaitLeave;
+		PhaseStartTime = Now;
+		bLoggedWaiting = false;
+	}
+
+	if (NetAutoTestPrivate::GSessionStep == 3)
+	{
+		AGameModeBase* GM = World->GetAuthGameMode();
+		const int32 NumPlayers = GM ? GM->GetNumPlayers() : 0;
+		if (NumPlayers > 1)
+		{
+			if ((Now - PhaseStartTime) > NetAutoTestPrivate::SessionLeaveWaitSeconds)
+			{
+				Fail(TEXT("host wait client leave timeout"));
+			}
+			return;
+		}
+		NetAutoTestPrivate::GSessionStep = 4;
+		Phase = EPhase::SessionHostAfterLeave;
+		PhaseStartTime = Now;
+	}
+
+	if (NetAutoTestPrivate::GSessionStep == 4)
+	{
+		AGameModeBase* GM = World->GetAuthGameMode();
+		const int32 NumPlayers = GM ? GM->GetNumPlayers() : 0;
+		if (Sess->GetState() != EPikeSessionState::Hosting)
+		{
+			Fail(FString::Printf(TEXT("host after leave state=%d"), static_cast<int32>(Sess->GetState())));
+			return;
+		}
+		if (NumPlayers != 1)
+		{
+			Fail(FString::Printf(TEXT("host after leave players=%d"), NumPlayers));
+			return;
+		}
+		SucceedSession();
+		FinishDone(false);
+	}
+}
+
+void UNetAutoTestSubsystem::TickClientSession(float /*DeltaTime*/)
+{
+	UWorld* World = GetWorld();
+	if (!World || bFailed)
+	{
+		return;
+	}
+
+	UGameInstance* GI = World->GetGameInstance();
+	UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr;
+	if (!Sess)
+	{
+		Fail(TEXT("missing PikeSessionSubsystem"));
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	const ENetMode NetMode = World->GetNetMode();
+
+	if (Phase == EPhase::FinishOk || Phase == EPhase::FinishFail)
+	{
+		FinishDone(true);
+		return;
+	}
+	if (Phase == EPhase::Done)
+	{
+		return;
+	}
+
+	RunSessionUnitChecks();
+	if (bFailed)
+	{
+		return;
+	}
+
+	if (NetAutoTestPrivate::GSessionStep == 0)
+	{
+		Phase = EPhase::SessionClientDelay;
+		if ((Now - TestStartTime) < NetAutoTestPrivate::SessionClientDelaySeconds)
+		{
+			return;
+		}
+		NetAutoTestPrivate::GSessionStep = 1;
+		SessionFindStartedAt = Now;
+		SessionLastFindAt = 0.0;
+		Phase = EPhase::SessionClientFind;
+		PhaseStartTime = Now;
+	}
+
+	if (NetAutoTestPrivate::GSessionStep == 1)
+	{
+		if (NetMode != NM_Standalone)
+		{
+			Fail(TEXT("client find expected Standalone"));
+			return;
+		}
+
+		const TArray<FPikeSessionInfo>& Found = Sess->GetFoundSessions();
+		int32 MatchIndex = INDEX_NONE;
+		for (int32 i = 0; i < Found.Num(); ++i)
+		{
+			const FPikeSessionInfo& Info = Found[i];
+			if (Info.RoomName == TEXT("TestRoom") && Info.bVersionOk && Info.MaxPlayers == 4)
+			{
+				const FLakeDef* Lake = ULakeCatalog::GetCurrent(World);
+				const FString WantLake = Lake ? Lake->LakeId.ToString() : TEXT("lake_01");
+				if (Info.LakeId == WantLake || Info.LakeId == TEXT("lake_01"))
+				{
+					MatchIndex = i;
+					break;
+				}
+			}
+		}
+
+		if (MatchIndex == INDEX_NONE)
+		{
+			if ((Now - SessionFindStartedAt) > NetAutoTestPrivate::SessionFindTimeoutSeconds)
+			{
+				Fail(FString::Printf(TEXT("FindSessions timeout (found=%d)"), Found.Num()));
+				return;
+			}
+			if (SessionLastFindAt <= 0.0 || (Now - SessionLastFindAt) >= NetAutoTestPrivate::SessionFindRetrySeconds)
+			{
+				SessionLastFindAt = Now;
+				UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: FindSessions retry"));
+				Sess->FindSessions(true);
+			}
+			return;
+		}
+
+		UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: found TestRoom index=%d lake=%s"),
+			MatchIndex, *Found[MatchIndex].LakeId);
+		bSessionJoinRequested = true;
+		NetAutoTestPrivate::GSessionStep = 2;
+		Phase = EPhase::SessionClientJoinWait;
+		PhaseStartTime = Now;
+		if (!Sess->JoinSession(MatchIndex))
+		{
+			Fail(TEXT("JoinSession rejected"));
+		}
+		return;
+	}
+
+	if (NetAutoTestPrivate::GSessionStep == 2)
+	{
+		if (NetMode == NM_Client)
+		{
+			NetAutoTestPrivate::GSessionStep = 3;
+			Phase = EPhase::SessionClientVerify;
+			PhaseStartTime = Now;
+		}
+		else if ((Now - PhaseStartTime) > NetAutoTestPrivate::SessionJoinWaitSeconds)
+		{
+			Fail(TEXT("client join travel timeout"));
+		}
+		return;
+	}
+
+	if (NetAutoTestPrivate::GSessionStep == 3)
+	{
+		if (Sess->GetState() != EPikeSessionState::InSession
+			&& Sess->GetState() != EPikeSessionState::Joining)
+		{
+			// After ClientTravel, state should remain InSession (GI survives).
+			if (Sess->GetState() != EPikeSessionState::InSession)
+			{
+				// Accept InSession only; Joining should have completed.
+				if ((Now - PhaseStartTime) > 10.0)
+				{
+					Fail(FString::Printf(TEXT("client state=%d"), static_cast<int32>(Sess->GetState())));
+				}
+				return;
+			}
+		}
+
+		// Force InSession if join completed but enum stuck (should already be InSession).
+		if (Sess->GetState() == EPikeSessionState::Joining && NetMode == NM_Client)
+		{
+			// Join callback sets InSession before travel; after travel it should still be InSession.
+		}
+
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		if (Chars.Num() < 2)
+		{
+			if ((Now - PhaseStartTime) > 15.0)
+			{
+				Fail(FString::Printf(TEXT("client chars=%d"), Chars.Num()));
+			}
+			return;
+		}
+		if (Sess->GetState() != EPikeSessionState::InSession)
+		{
+			Fail(FString::Printf(TEXT("client want InSession got %d"), static_cast<int32>(Sess->GetState())));
+			return;
+		}
+		UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client InSession chars=%d"), Chars.Num());
+		NetAutoTestPrivate::GSessionStep = 4;
+		Phase = EPhase::SessionClientLeave;
+		PhaseStartTime = Now;
+	}
+
+	if (NetAutoTestPrivate::GSessionStep == 4)
+	{
+		bSessionLeaveRequested = true;
+		NetAutoTestPrivate::GSessionStep = 5; // before OpenLevel so the new world resumes here
+		Phase = EPhase::SessionClientLeave;
+		PhaseStartTime = Now;
+		UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client LeaveSession"));
+		Sess->LeaveSession();
+		return;
+	}
+
+	if (NetAutoTestPrivate::GSessionStep == 5)
+	{
+		if (NetMode == NM_Standalone && Sess->GetState() == EPikeSessionState::Offline)
+		{
+			SucceedSession();
+			FinishDone(true);
+			return;
+		}
+		if ((Now - TestStartTime) > NetAutoTestPrivate::SessionLeaveWaitSeconds
+			&& (Now - PhaseStartTime) > NetAutoTestPrivate::SessionLeaveWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("client leave wait net=%d state=%d"),
+				static_cast<int32>(NetMode), static_cast<int32>(Sess->GetState())));
+		}
 	}
 }
 

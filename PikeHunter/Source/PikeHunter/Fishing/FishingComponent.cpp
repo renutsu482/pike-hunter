@@ -3489,9 +3489,21 @@ void UFishingComponent::AutoTest_RunLake()
 		bOk = false;
 	}
 	Inventory->CycleMenuPage(+1);
+	if (Inventory->GetMenuPage() != EMenuPage::Online)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext -> Online"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(+1);
 	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
 	{
 		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext wrap -> Inventory"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(-1);
+	if (Inventory->GetMenuPage() != EMenuPage::Online)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PagePrev -> Online"));
 		bOk = false;
 	}
 	Inventory->CycleMenuPage(-1);
@@ -7315,17 +7327,17 @@ void UFishingComponent::AutoTest_RunJournal()
 	}
 	Inventory->MenuClose();
 
-	// PageNext ×6 wraps; PagePrev reverses.
+	// PageNext ×7 wraps; PagePrev reverses (7 pages including Online).
 	Inventory->ToggleMenu();
 	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
 	{
 		Fail(TEXT("menu open not Inventory"));
 	}
-	const EMenuPage ForwardOrder[6] = {
+	const EMenuPage ForwardOrder[7] = {
 		EMenuPage::Shop, EMenuPage::Map, EMenuPage::Quests,
-		EMenuPage::Journal, EMenuPage::Trophies, EMenuPage::Inventory
+		EMenuPage::Journal, EMenuPage::Trophies, EMenuPage::Online, EMenuPage::Inventory
 	};
-	for (int32 i = 0; i < 6; ++i)
+	for (int32 i = 0; i < 7; ++i)
 	{
 		Inventory->CycleMenuPage(+1);
 		if (Inventory->GetMenuPage() != ForwardOrder[i])
@@ -7333,11 +7345,11 @@ void UFishingComponent::AutoTest_RunJournal()
 			Fail(*FString::Printf(TEXT("PageNext step %d"), i));
 		}
 	}
-	const EMenuPage BackwardOrder[6] = {
-		EMenuPage::Trophies, EMenuPage::Journal, EMenuPage::Quests,
+	const EMenuPage BackwardOrder[7] = {
+		EMenuPage::Online, EMenuPage::Trophies, EMenuPage::Journal, EMenuPage::Quests,
 		EMenuPage::Map, EMenuPage::Shop, EMenuPage::Inventory
 	};
-	for (int32 i = 0; i < 6; ++i)
+	for (int32 i = 0; i < 7; ++i)
 	{
 		Inventory->CycleMenuPage(-1);
 		if (Inventory->GetMenuPage() != BackwardOrder[i])
