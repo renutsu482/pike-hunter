@@ -1,33 +1,25 @@
-﻿# Görev 3.7a: Gerçek göl geçişi, göle özel hava ağırlıkları ve göl başına testler
+﻿# Görev 3.7b: Mod 23 hatası (LastLakeId BeginPlay'de ezildi) ve test sırası notları
 
-## Hedef
-Göl 2 (`Lvl_Lake02`, Misty Lake) ve göl 3 (`Lvl_Lake03`, Deep Lake) haritalarını **Claude Python ile üretecek** (bu görevden sonra eklenir, sen yapma). Bu görev, o haritalar gelince her şeyin **gerçekten çalışması** için kod tarafını hazırlar: göle özel hava ağırlıkları, açılışta son göle gitme, göle varınca konum/kayıt güncelleme ve her harita için başsız test. Asset / `.ini` / input değişikliği yok. `Content/` ve `Tools/` dosyalarına dokunma.
+## Sorun
+3.7a'dan sonra `pike.fishing.autotest 22` ardından **ayrı süreçte** `pike.fishing.autotest 23` çalıştırılınca şu hata çıkıyor:
+`AutoTest: LAKE PERSIST FAIL LastLakeId=lake_01 (want lake_02)`.
+Sebep: `UPlayerProfileComponent::BeginPlay` içinde profil yüklendikten sonra `TryStartupLakeTravel()` false dönünce (autotest'te kapalı) `SyncLastLakeIdFromWorld()` çağrılıyor ve kayıttaki `lake_02`'yi mevcut harita gölü `lake_01` ile eziyor. Gerçek oyunda bu doğru (travel olmadıysa mevcut harita esas), ama **autotest'te** kayıttaki ham değeri görmek gerekiyor.
 
-## Tasarım (verildi, değiştirme)
-1. **Göle özel hava ağırlığı:** `FLakeDef`'e `WeatherWeightMultipliers` (`TMap<FName,float>`, olmayan = 1.0) ekle (`Lake/LakeCatalog`). Varsayılanlar: `lake_02` (Misty): `fog` 4.0, `clear` 0.6, `cloudy` 1.2; `lake_03` (Deep): `clear` 1.3, `rain` 0.8, `fog` 0.4; `lake_01` boş (davranış aynı). `UWeatherCatalog::PickNext` mevcut imzasını **bozma**; yanına `PickNext(const UWeatherCatalog*, FName Previous, const FLakeDef* Lake, FRandomStream&)` aşırı yüklemesi ekle (lake yoksa eskisiyle aynı). `ATimeWeatherActor` sıradaki havayı seçerken **mevcut gölü** (`ULakeCatalog::GetCurrent`) kullanır. Başlangıç havası: `lake_02` için `fog`, diğerleri `clear` (yeni oyun / harita yükleme; autotest davranışı değişmesin: autotest'te hep `clear`).
-2. **Göle varınca kayıt:** `UPlayerProfileComponent` (veya mevcut güvenli yer) `LoadProfile` sonrası **şu anki haritanın gölünü** bulur ve `LastLakeId`'yi ona ayarlar (gölde değilse dokunma); kaydı gereksiz yazmasın (değer değişmediyse yazma). `Server_TravelToLake` mevcut akışı aynen kalır (başarıda önce kayıt, sonra `ServerTravel`).
-3. **Açılışta son göle git:** Oyun açılır (`Lvl_Lake01`, varsayılan harita), profil yüklenir, `LastLakeId` başka bir göl ve o gölün haritası paket olarak mevcut ve oyuncu seviyesi yeterliyse **bir kez** otomatik `ServerTravel`. Döngü koruması: `UGameInstance` üstünde (ya da statik) `bStartupLakeTravelDone` bayrağı; travel sonrası tekrar tetiklenmez; **autotest sırasında kapalı**; dedicated/client'ta çalışmaz (yalnız yetkili taraf). Seviye yetmiyorsa veya harita yoksa sessizce atla ve log yaz.
-4. **Mod parametresi:** `pike.fishing.autotest` modları zaten harita adına bakmadan çalışır; yeni modlar **haritaya özel** olduğunu kendi içinde doğrular.
-
-## Başsız testler (Tools\run_autotests.ps1'e `-Map` parametresi **eklendi**, ör. `-Map /Game/Lake/Lvl_Lake02`)
-- **Mod 37** (savaş yok, **her haritada** çalışır) → `LAKEWEATHER OK`: `PickNext(lake)` ile 4000 seçimde (tohumlu): lake_02'de `fog` payı en yüksek ve `clear` payından büyük; lake_03'te `fog` en düşük, `clear` en yüksek; lake_01 payları eski `PickNext` ile aynı dağılım; önceki ile aynı hava hiç gelmez; `LastLakeId` güncelleme mantığı: bulunulan haritanın gölü `lake_X` ise `LoadProfile` sonrası `LastLakeId == lake_X` (haritadan bağımsız çalışması için `GetCurrent` sonucunu kullan; harita gölsüzse değişmez).
-- **Mod 38** (savaş yok, **yalnız `Lvl_Lake02`**) → `LAKE02 OK`: `GetCurrent` = `lake_02`; `ATimeWeatherActor` oluşmuş ve başlangıç havası `fog`; `SelectSpeciesForBite` (spoon, tohum 4321) 2000 seçimde: carp ve perch ve zander ve pike hepsi var, catfish payı > 0 ama < %15; oyuncu `PlayerStart`'tan doğdu ve `FishingWater` (BP_FishingWater) dünyada en az 1 adet var; `UFishingComponent` gölde atış yapabilir (Idle durumunda, `ULakeCatalog` ile eşleşen su hacmi). Harita yoksa test **SKIP** yazar ve `LAKE02 SKIP` basar (başarısız sayılmaz, çünkü harita sonradan eklenecek).
-- **Mod 39** (savaş yok, **yalnız `Lvl_Lake03`**) → `LAKE03 OK`: `GetCurrent` = `lake_03`; 2000 seçimde perch **hiç yok**, `bait_deadfish` ile catfish payı > %35; başlangıç havası `clear`; `FishingWater` var. Harita yoksa `LAKE03 SKIP`.
-- **Eski modlar:** 3, 8–15, 20–36 koşulsun; mod 3 `Landed 39.0 sn` / `+21 coins +67 xp` aynı kalmalı. Quest sistemi autotest'te kapalı kalmaya devam eder.
-- `docs/HEADLESS_TEST.md`: yeni modlar, `-Map` kullanımı (Lvl_Lake02/03 için örnek komutlar) ve beklenen satırlar.
+## Yapılacaklar
+1. `PlayerProfileComponent.cpp` BeginPlay yükleme sonrası: **autotest aktifken** (`pike.fishing.autotest > 0`, aynı `IsAutoTestActive` mantığı, `!UE_BUILD_SHIPPING`) `SyncLastLakeIdFromWorld()` **çağrılmasın**. Mod 37'nin kendi içinde bu fonksiyonu **açıkça** çağırıp doğrulaması aynen çalışmaya devam eder. Gerçek oyun (autotest kapalı) davranışı **değişmez**.
+2. **Doğrula:** `22` sonra **hemen** `23` (aralarına başka mod koşma; her autotest `AutoTest_Profile` slotunu siler, yalnız 10, 12, 15, 21, 23, 33, 35 hariç) → `LAKE PERSIST OK`. Aynı şekilde `34` → `35`, `11` → `12`, `14` → `15`, `9` → `10`, `20` → `21`, `32` → `33` çiftlerini **art arda** koş ve hepsinin geçtiğini göster. Ardından 37 (Lvl_Lake01, Lvl_Lake02, Lvl_Lake03'ün **üçünde**), 38 (`Lvl_Lake02`), 39 (`Lvl_Lake03`), 3, 8, 13, 16–19, 24–31, 36 koşulsun.
+3. `docs/HEADLESS_TEST.md`'ye kısa bir bölüm ekle: "Kalıcılık çiftleri art arda koşulmalı (22→23, 34→35, ...); araya başka mod girerse slot silinir ve ikinci mod yanlış hata verir." ve tüm çiftlerin listesi.
 
 ## Dokunulacak dosyalar
-`Lake/LakeCatalog.h/.cpp`, `Weather/WeatherCatalog.h/.cpp`, `Weather/TimeWeatherActor.h/.cpp` (başlangıç havası ve gölle seçim), `Progression/PlayerProfileComponent.h/.cpp`, `Equipment/InventoryComponent.cpp` (yalnız gerekirse; travel akışı korunur), `PikeHunterGameInstance` gerekiyorsa mevcut GameInstance yok ise **yeni sınıf ekleme, bayrağı statik değişkenle tut**, `Fishing/FishingComponent.cpp` (yalnız yeni test modları 37–39), `docs/HEADLESS_TEST.md`.
+`Progression/PlayerProfileComponent.cpp` (yalnız BeginPlay'deki koşul), gerekirse `Fishing/FishingComponent.cpp` (yalnız eğer bir test, sync'in autotest'te kapalı olmasına bağlıysa), `docs/HEADLESS_TEST.md`.
 Dokunma: `STATUS.md`, `docs/NEXT_TASK.md`, `CLAUDE.md`, `PIKE_HUNTER_GDD.md`, `Tools/`, `Content/`, `.ini`, `.gitignore`.
 
 ## Kabul kriteri
 1. Derleme hatasız, editör kapalı.
-2. Mod 37 `Lvl_Lake01`'de geçer; 38 ve 39 `Lvl_Lake01`'de çalıştırılırsa **uyarı verip atlar** (yanlış harita) ve `SKIP` basar; eski modlar aynı.
-3. `docs/HEADLESS_TEST.md` güncel.
-4. Gerçek `Profile.sav` oluşmadı.
-5. Yorumlar İngilizce, yeni metinler `NSLOCTEXT`.
+2. Tüm çiftler art arda geçer; 37/38/39 doğru haritalarda geçer; mod 3 `Landed 39.0 sn` / `+21 coins +67 xp`.
+3. `docs/HEADLESS_TEST.md` güncel. Gerçek `Profile.sav` oluşmadı.
 
 ## Commit mesajı
-`feat(lakes): add per-lake weather weights, startup lake travel and per-map tests (step 3.7a)`
+`fix(lakes): do not overwrite LastLakeId from the map during autotests (step 3.7b)`
 
 Commit'e sadece bu görevde değişen kod dosyalarını ve `docs/HEADLESS_TEST.md`'yi ekle.
