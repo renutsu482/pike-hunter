@@ -122,7 +122,7 @@ def build_material():
     mat = tools.create_asset(name, BOAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
     lib = unreal.MaterialEditingLibrary
     base = lib.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -400, 0)
-    base.set_editor_property("constant", unreal.LinearColor(0.16, 0.085, 0.04, 1.0))
+    base.set_editor_property("constant", unreal.LinearColor(0.30, 0.17, 0.08, 1.0))
     lib.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
     rough = lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 150)
     rough.set_editor_property("r", 0.72)

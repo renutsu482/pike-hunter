@@ -67,6 +67,25 @@ def build_shots():
     def add(name, loc, pitch, yaw, fov=78.0):
         shots.append(dict(name=name, loc=loc, pitch=pitch, yaw=yaw, fov=fov))
 
+    # boat dock (step 4.2): one shot from the land side, one from the water side, one from above
+    for act in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
+        if act.get_actor_label() == "BoatDock":
+            d = act.get_actor_location()
+            dz = d.z
+            add("dock_land", (d.x + 250.0, d.y - 900.0, dz + 200.0), -10.0, 105.0)
+            add("dock_water", (d.x - 300.0, d.y + 1100.0, dz + 160.0), -6.0, -75.0)
+            add("dock_top", (d.x, d.y + 100.0, dz + 900.0), -80.0, 90.0, 60.0)
+            # temporary rowboat at the BoatSpawn point (never saved) to check the model and its scale
+            boat_mesh = unreal.EditorAssetLibrary.load_asset("/Game/Boats/SM_Rowboat")
+            if boat_mesh:
+                eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+                b = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(d.x, d.y + 400.0, terrain.WATER_Z + 5.0), unreal.Rotator(0.0, 0.0, 90.0))
+                b.get_editor_property("static_mesh_component").set_editor_property("static_mesh", boat_mesh)
+                add("boat_close", (d.x + 350.0, d.y + 150.0, dz + 220.0), -14.0, 150.0)
+                add("boat_side", (d.x + 600.0, d.y + 400.0, terrain.WATER_Z + 150.0), -6.0, 180.0)
+    if os.environ.get("PIKE_ONLY_DOCK"):
+        return shots
+
     px, py = PLAYER_XY
     add("player_view", (px, py, ground_z(px, py) + 170.0), -4.0, 90.0)
     add("player_left", (px, py, ground_z(px, py) + 170.0), -3.0, 55.0)
