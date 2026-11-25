@@ -1,7 +1,7 @@
 # STATUS: Pike Hunter
 
 Son güncelleme: 2026-11-24
-**Mevcut faz: Faz 3 (İçerik) kod ve haritalarıyla BİTTİ (2026-11-25). Sırada Faz 4 (Tekne). Faz 1-3 "oynayınca eğlenceli mi?" ölçütü Recep'in oynamasını bekliyor.**
+**Mevcut faz: Faz 4 (Tekne) sürüyor: 4.1 ve 4.2 bitti, sırada 4.3 açık su bölgeleri (2026-11-25). Faz 3 bitti. Faz 1-3 "oynayınca eğlenceli mi?" ölçütü Recep'in oynamasını bekliyor.**
 
 ## Faz 0 özeti (bitti)
 Bitti ölçütü (GDD): boş sahnede yürüyen/bakan karakter, 60 FPS, repo hazır. Üçü de sağlandı.
@@ -71,6 +71,13 @@ Bitti ölçütü (GDD): 3 göl, 5 balık türü, tüm ekipman kategorileri, hava
 - [x] 3.7 Göl 2 **Misty Lake** (2026-11-25): `Lvl_Lake02` Python ile üretildi (`Tools/ue_python/build_lake_variant.py` + `lake_configs.py`, `PIKE_LAKE=lake_02`): küçük kapalı havza (yarıçap 5200×4300), sığ (320 cm), yoğun orman, alçak güneş, sis tabanı 0.018 (sis havasında ×4). Cursor 3.7a `fee6809`: göle özel hava ağırlıkları (Misty'de sis ×4, clear ×0.6; Deep'te clear ×1.3), başlangıç havası (Misty `fog`), `LastLakeId` haritadan eşitleme, açılışta son göle otomatik gitme (tek sefer, autotest'te kapalı), mod 37/38/39 (harita başına testler, `Tools\run_autotests.ps1 -Map`). 3.7b `66dff79`: mod 23 düzeltmesi (autotest'te `LastLakeId` ezilmez), kalıcılık çiftleri art arda koşulmalı notu.
 - [x] 3.8 Göl 3 **Deep Lake** (2026-11-25): `Lvl_Lake03` aynı üreteçle: büyük açık göl (11000×8500), derin (1400 cm), seyrek orman, parlak gün ışığı. Ekran görüntüleri (kendi kontrolüm, `Tools\capture_lake_review.ps1`): üç göl de okunaklı ve birbirinden ayırt edilir (Green Lake, Misty = sık ormanlı gölet, Deep = geniş açık göl). Oyuncu başlangıcı gölden ~800–1000 cm (atış menzili). **Kıyıdan oynanır**, tekne bölgeleri Faz 4.
 - [x] 3.9 Faz 3 kapanışı (2026-11-25): **FPS (gerçek GPU, 1920x1080, GTX 1660 Ti, `Tools\measure_fps.ps1`, 900 kare, oyuncu başlangıçta)**: Green Lake ort. **124.6 FPS** (8.03 ms, p95 9.58 ms, GPU 7.13 ms), Misty Lake **127.1 FPS** (7.87 ms, p95 8.97), Deep Lake **127.0 FPS** (7.87 ms, p95 8.75). Hedef 60 FPS iki katıyla geçiliyor. Tüm başsız modlar (1–39) geçiyor, kalıcılık çiftleri 9→10, 11→12, 14→15, 20→21, 22→23, 32→33, 34→35 art arda koşulmalı. **Faz 3 kodu ve haritaları tamam.** Görülmedi: Tab'ın 6 sayfasının görünümü, gece/hava görselleri (editörde statik güneş), yağmur (yalnız veri), oynarken his ve denge.
+
+## Faz 4 (Tekne): sürüyor (2026-11-25, Recep uyurken)
+- [x] 4.1 Tekne verisi (`88fafa2`): 6. ekipman kategorisi **Boat** (`boat_none/rowboat/motor/cruiser`, Lv 1/3/6/10, 0/250/900/2500 coin), `UBoatCatalog` (hız, ivme, fren, dönüş, sürtünme), `GetEquippedBoatDef()`, **SaveVersion 7**, Boat sekmesi. Mod 40 `BOAT OK`, mod 41 `BOAT PERSIST OK`, eski modlar geçti, mod 3 aynı (`39.0 sn`, `+21 coins +67 xp`).
+- [x] 4.2 Tekne aktörü, iskele, binme, sürüş, tekneden atış (`5aa0652` kod, `f5c68fb` içerik): `ABoat` (replike, sunucu yetkili), `FBoatSim` (saf simülasyon), `ABoatDock`, `UBoatRiderComponent`; **B tuşu / gamepad Back** ile bin-in (F ve Y yakalama ekranında kullanılıyor); tekne hızlıyken (>60 cm/s) atış reddedilir, teknedeyken göl değiştirilemez, HUD'da `Boat: N km/h`. Mod 42 `BOATSIM OK`, mod 43 `BOAT OK` (canlı, gerçek zeminle kıyıya çıkmıyor), eski modlar geçti. İçerik (Python): prosedürel kayık modeli `/Game/Boats/SM_Rowboat` + `M_Boat_Wood`, her üç gölün güney kıyısında iskele (`DockPier_*` + `BoatDock`), `IA_Interact`. Ekran görüntüsüyle kontrol edildi (iskele ve kayık okunaklı, ölçek doğru). Görülmedi: gerçek sürüş hissi, dalga/yalpa, kamera.
+- [ ] 4.3 Açık su bölgeleri (balık türü/boyut yalnız teknedeyken), HUD.
+- [ ] 4.4 Faz 4 kapanışı (testler, FPS tekneyle, STATUS/GDD, push).
+
 Tahmin: mantık adımları (3.1-3.6) her biri birkaç saatlik Cursor/test turu, göl adımları (3.7-3.8) en uzun ve en çok Recep gözü isteyen kısım.
 
 - [ ] **Faz 1 kapanışı:** "10 dakika oynayınca eğlenceli mi?" ölçütü Recep'in oynamasını bekliyor. Sonra faz sonu commit'i ve Faz 2'ye geçiş kararı.
