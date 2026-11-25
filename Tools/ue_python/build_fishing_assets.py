@@ -119,7 +119,7 @@ def build_material():
     vc = lib.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -600, 0)
     lib.connect_material_property(vc, "", unreal.MaterialProperty.MP_BASE_COLOR)
     rough = lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -600, 200)
-    rough.set_editor_property("r", 0.38)
+    rough.set_editor_property("r", 0.62)
     lib.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     # vertex alpha is 1; use the red-green-blue only. Slight specular from the default 0.5.
     mat.set_editor_property("two_sided", True)

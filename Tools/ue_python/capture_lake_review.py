@@ -87,6 +87,32 @@ def build_shots():
             put("/Game/Fishing/Visuals/SM_Fish_" + n, (px - 330.0 + i * 165.0, py + 520.0, gz + 120.0), 0.0, 1.35)
         for i, n in enumerate(names):
             add("fish_" + n.lower(), (px - 330.0 + i * 165.0 + 20.0, py + 300.0, gz + 135.0), -2.0, 90.0, 40.0)
+        # the angler as other players see it (BP character in reference pose, no owner): body, third person rod, cap
+        bp_cls = unreal.EditorAssetLibrary.load_blueprint_class("/Game/FirstPerson/Blueprints/BP_FirstPersonCharacter")
+        if bp_cls:
+            ch = eas.spawn_actor_from_class(bp_cls, unreal.Vector(px + 700.0, py + 420.0, gz + 100.0), unreal.Rotator(0.0, 0.0, 270.0))
+            log("spawned character: %s" % ch)
+            # BeginPlay does not run in the editor, so attach the cap and the third person rod here with the BP's own offsets
+            cdo = unreal.get_default_object(bp_cls)
+            tp_mesh = ch.get_editor_property("mesh")
+            for mesh_path, sock, loc_prop, rot_prop in (("/Game/Characters/Angler/SM_Angler_Cap", "head", "cap_location", "cap_rotation"),
+                                                         ("/Game/Fishing/Visuals/SM_Rod", "HandGrip_R", "rod_tp_location", "rod_tp_rotation")):
+                part = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(px, py, gz))
+                part.get_editor_property("static_mesh_component").set_editor_property("static_mesh", unreal.EditorAssetLibrary.load_asset(mesh_path))
+                sock_tf = tp_mesh.get_socket_transform(sock, unreal.RelativeTransformSpace.RTS_WORLD)
+                rel_tf = unreal.Transform(cdo.get_editor_property(loc_prop), cdo.get_editor_property(rot_prop), unreal.Vector(1.0, 1.0, 1.0))
+                world_tf = rel_tf.multiply(sock_tf)
+                part.set_actor_transform(world_tf, False, False)
+                log("attached %s to %s: part at %s, socket at %s" % (mesh_path.split("/")[-1], sock, part.get_actor_location(), tp_mesh.get_socket_location(sock)))
+                # what relative transform (in the socket frame) puts the part upright / pointing forward in the CHARACTER frame? (printed for tuning)
+                char_rot = ch.get_actor_rotation()
+                want_pitch = 0.0 if sock == "head" else 20.0
+                want_world = unreal.Transform(sock_tf.translation + (unreal.Vector(0.0, 0.0, 14.0) if sock == "head" else unreal.Vector(0.0, 0.0, 0.0)),
+                                              unreal.Rotator(0.0, want_pitch, char_rot.yaw), unreal.Vector(1.0, 1.0, 1.0))
+                need = want_world.multiply(sock_tf.inverse())
+                log("TUNE %s: rel location %s rel rotation %s" % (sock, need.translation, need.rotation.rotator()))
+            add("char_full", (px + 700.0, py - 40.0, gz + 130.0), -2.0, 90.0, 40.0)
+            add("char_head", (px + 700.0 - 150.0, py + 200.0, gz + 190.0), -6.0, 62.0, 40.0)
         put("/Game/Fishing/Visuals/SM_Rod", (px - 150.0, py + 520.0, gz + 330.0), 0.0, 1.0)
         add("rod", (px + 20.0, py + 280.0, gz + 360.0), -3.0, 90.0, 70.0)
         put("/Game/Fishing/Visuals/SM_Lure_Spoon", (px + 330.0, py + 460.0, gz + 300.0), 0.0, 3.0)
