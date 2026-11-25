@@ -1,7 +1,7 @@
 # STATUS: Pike Hunter
 
 Son güncelleme: 2026-11-24
-**Mevcut faz: Faz 4 (Tekne) BİTTİ (2026-11-25). Sırada Faz 5 (Multiplayer). Faz 3 bitti. Faz 1-3 "oynayınca eğlenceli mi?" ölçütü Recep'in oynamasını bekliyor.**
+**Mevcut faz: Faz 5 (Multiplayer) kod ve başsız testleriyle BİTTİ (2026-11-25). Sırada Faz 5.6 görsel varlıklar (olta, balıklar, karakter), sonra Faz 6. Faz 1-3 "oynayınca eğlenceli mi?" ölçütü Recep'in oynamasını bekliyor.**
 
 ## Faz 0 özeti (bitti)
 Bitti ölçütü (GDD): boş sahnede yürüyen/bakan karakter, 60 FPS, repo hazır. Üçü de sağlandı.
@@ -88,7 +88,17 @@ Tahmin: mantık adımları (3.1-3.6) her biri birkaç saatlik Cursor/test turu, 
 - [ ] Gamepad testi (Cast/Reel aksiyonları kurulurken).
 - [ ] Skill / MCP kurulumu: şimdilik **atlandı** (isteğe bağlı, gerekirse sonra, kurmadan önce commit).
 
+## Faz 5 (Multiplayer): kod ve başsız testleri BİTTİ (2026-11-25, Recep uyurken)
+Test düzeneği: `Tools\run_net_test.ps1` (host + istemci süreçleri, `-nullrhi`), CVar `pike.net.autotest N`. Komutlar `docs/HEADLESS_TEST.md` "Ağ testi" bölümünde.
+- [x] 5.1 (`8cc547f`) İki süreçli ağ testi, oyuncu/zaman/hava/hareket/tekne replikasyonu, uzak pawn'da UI yok. Net mod 1.
+- [x] 5.2 (`4fab524`) Ağda balık tutma: atış, ısırma, mücadele, yakalama, satış host'ta; `ALure` replike, mücadele alanları yalnız sahibine (`OwnerOnly`); iki oyuncu aynı anda atabiliyor. Net mod 2 (host + 2 istemci).
+- [x] 5.3 (`79cc068`) Profil senkronu: her oyuncunun kaydı kendi diskinde; istemci host'a parçalı yükler, host doğrular (sınırlar, katalogda olmayan eşya reddi, oturum başına bir yükleme), host kayıt anlık görüntüsünü istemciye geri yollar. Net mod 3.
+- [x] 5.4 (`f010c9c`) Oturum sistemi (`UPikeSessionSubsystem`, Online Subsystem arayüzü): oda kur / ara / katıl / ayrıl, sürüm kontrolü, en çok 4 oyuncu, Tab menüsünde 7. sayfa "Online". Null (LAN) ile test edildi, **Steam yalnız yapılandırma** (eklenti + `DefaultPlatformService=Steam` + AppID, Faz 7). Net mod 4 (`-Sessions`).
+- [x] 5.5 (`d8df667`) 4 oyunculu dayanıklılık: eşzamanlı atış, iki teknede sürüş, istemci kopup yeniden bağlanma, host göl değişimi (herkes geçer, profiller yeniden eşitlenir), dolu oda reddi. Net mod 5 (host + 3 istemci + yeniden bağlanan), benim doğrulamam art arda 2 kez geçti; mod 1–4 geçti.
+- Görülmedi (Recep'in gözü, iki gerçek bilgisayar): gerçek Steam bağlantısı (henüz yalnız LAN/Null), gecikme altında his, iki oyuncunun birbirini görmesi (karakter gövdesi yok, bkz. Faz 5.6 planı), ses/titreşim.
+
 ## Açık konular
+- **Görsel varlıklar eksik (Recep sordu, 2026-11-25):** balık 3D modelleri (5 tür), elde görünen olta modeli ve oyuncu karakteri (başkalarının göreceği gövde) **yok**; şimdilik balık yalnız veri/metin, olta görünmüyor, karakter şablon kolları. Plan: Faz 5 kapanınca "Faz 5.6 Görsel varlıklar" (olta + makara, 5 balık, balıkçı karakteri; Python ile üretim, Cursor yalnız bağlama kodu), sonra Faz 6.
 - Gamepad henüz denenmedi (GDD: klavye+fare ve gamepad aynı eylemlerle). Enhanced Input aksiyonları kurulurken gamepad da test edilecek.
 - `Generate Mesh Distance Fields` açık (varsayılanı kapalı). Lumen kapalıyken şimdilik gerekmiyor, bellek/mesh derleme maliyeti var. Gerçek göl sahnesinde FPS ölçülünce kapatılıp kapatılmayacağına karar verilecek.
 - Editör açılışında bir kez "Missing PikeHunter Modules" penceresi çıktı (BuildId dosyalarda eşleşiyordu), **Yes** ile yeniden derlendi ve sorun gitti. Tekrar ederse sebep araştırılacak.
