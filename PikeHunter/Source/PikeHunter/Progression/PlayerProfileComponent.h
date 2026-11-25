@@ -8,6 +8,7 @@
 #include "PlayerProfileComponent.generated.h"
 
 class UFishData;
+class UPikeSaveGame;
 class UProfileHUDWidget;
 class UProgressionData;
 
@@ -36,7 +37,8 @@ struct FSpeciesRecord
 /**
  * Replicated player profile. Decisions (sell / trophy / release) are applied on the server only.
  * ProgressionData may be left empty to use UProgressionData CDO defaults.
- * Save / load uses UPikeSaveGame and runs on the server only.
+ * Save / load uses UPikeSaveGame and runs on the server only (solo / host).
+ * Multiplayer: each client uploads their disk save to the host; host pushes snapshots back.
  */
 UCLASS(ClassGroup=(Progression), meta=(BlueprintSpawnableComponent))
 class UPlayerProfileComponent : public UActorComponent
@@ -77,6 +79,13 @@ public:
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Progression")
 	TArray<FSpeciesRecord> SpeciesRecords;
 
+	/**
+	 * True when this pawn's profile is ready for play.
+	 * Host local pawn is always ready; remote pawns become ready after a validated client upload.
+	 */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Progression")
+	bool bProfileReady = false;
+
 	/** Catches per SpeciesId (SaveVersion 3+). Server-only (TMap cannot replicate). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Progression")
 	TMap<FName, int32> CatchCountBySpecies;
@@ -116,6 +125,15 @@ public:
 #if !UE_BUILD_SHIPPING
 	/** Test helper: add coins without saving. */
 	void AddMoneyForTest(int32 Amount);
+
+	/** Client (net test): try a second malicious upload after a successful sync. */
+	void NetTest_AttemptBadReupload();
+
+	/**
+	 * Non-shipping: if -PikeNetSeed=3, write AutoTest_Net_Client with known values
+	 * before the client uploads (called from module PostEngineInit).
+	 */
+	static void MaybeSeedNetClientSaveFromCommandLine();
 #endif
 
 	/** Server: sell fish for coins + XP. Autosaves on success. */
@@ -178,8 +196,21 @@ public:
 	const UProgressionData* ResolveProgressionData() const;
 
 	/**
-	 * Server: write the current profile to the active save slot.
-	 * Returns true if SaveGameToSlot succeeded.
+	 * Build a save object from the current in-memory profile (+ inventory + quests).
+	 * Does not touch disk. Caller owns the returned object (outer = GetTransientPackage).
+	 */
+	UPikeSaveGame* BuildSaveObject() const;
+
+	/**
+	 * Apply a save object to this component (migration chain included).
+	 * Does not touch disk. Returns false if Owner is missing.
+	 */
+	bool ApplySaveObject(const UPikeSaveGame& SaveObject);
+
+	/**
+	 * Server: persist the current profile.
+	 * Local/host: write the active save slot.
+	 * Remote listen-server pawn: push a snapshot to the owning client (coalesced).
 	 */
 	bool SaveProfile();
 
@@ -220,8 +251,8 @@ public:
 	bool HasLocalProfileHUD() const { return ProfileHUD != nullptr; }
 
 	/**
-	 * True when this pawn should read/write a save slot.
-	 * Listen-server remote pawns use defaults only (no disk I/O).
+	 * True when this pawn should read/write a save slot on this machine.
+	 * Listen-server remote pawns never touch the host disk.
 	 */
 	bool ShouldPersistToDisk() const;
 
@@ -236,9 +267,53 @@ protected:
 	/** Updates total + per-species catch stats and rebuilds SpeciesRecords. */
 	void RecordCatch(const FCaughtFish& Fish);
 
+	/** Client: load local slot (if any) and upload chunks to the host. */
+	void TryUploadLocalProfileToHost();
+
+	/** Host: validate a deserialized upload; OutReason filled on failure. */
+	bool ValidateUploadedSave(const UPikeSaveGame& SaveObject, FString& OutReason) const;
+
+	/** Host: push BuildSaveObject bytes to the owning client (immediate). */
+	void SendSnapshotToOwningClient();
+
+	/** Host: mark dirty and coalesce sends to at most once per second. */
+	void QueueSnapshotToOwningClient();
+
+	void FlushQueuedSnapshot();
+
+	UFUNCTION(Server, Reliable)
+	void Server_UploadProfileChunk(int32 UploadId, int32 Index, int32 Total, const TArray<uint8>& Bytes);
+
+	UFUNCTION(Client, Reliable)
+	void Client_StoreProfileChunk(int32 SnapshotId, int32 Index, int32 Total, const TArray<uint8>& Bytes);
+
 	UPROPERTY()
 	TObjectPtr<UProfileHUDWidget> ProfileHUD;
 
 	/** Previous level used to detect increases on OnRep_Level. */
 	int32 PreviousReplicatedLevel = 1;
+
+	/** Host: one completed upload (accepted or rejected) per pawn lifetime. */
+	bool bUploadConsumed = false;
+
+	/** Host: reassembly for the in-flight client upload. */
+	int32 IncomingUploadId = INDEX_NONE;
+	int32 IncomingUploadTotal = 0;
+	TArray<TArray<uint8>> IncomingUploadChunks;
+	int32 IncomingUploadBytes = 0;
+
+	/** Client: reassembly for host snapshots. */
+	int32 IncomingSnapshotId = INDEX_NONE;
+	int32 IncomingSnapshotTotal = 0;
+	TArray<TArray<uint8>> IncomingSnapshotChunks;
+	int32 IncomingSnapshotBytes = 0;
+
+	/** Host → client snapshot coalesce. */
+	bool bSnapshotDirty = false;
+	FTimerHandle SnapshotCoalesceTimer;
+	int32 NextSnapshotId = 1;
+	int32 NextUploadId = 1;
+
+	static constexpr int32 ProfileChunkSizeBytes = 8 * 1024;
+	static constexpr int32 ProfileMaxBytes = 256 * 1024;
 };

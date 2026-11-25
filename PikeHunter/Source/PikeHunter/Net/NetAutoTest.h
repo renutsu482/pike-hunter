@@ -18,6 +18,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPikeNetTest, Log, All);
  * Tickable world subsystem driven by CVar pike.net.autotest (non-shipping).
  * Mode 1: BASIC — pawns, weather, move, local-only UI, boat boarding.
  * Mode 2: FISHING — cast/bite/fight/catch sync with 1 host + 2 clients.
+ * Mode 3: PROFILE — client disk profile upload + host snapshot round-trip (2 processes).
  */
 UCLASS()
 class UNetAutoTestSubsystem : public UTickableWorldSubsystem
@@ -79,13 +80,29 @@ private:
 		ObserverWatchLure,
 		ObserverCastOwn,
 		ObserverVerify,
-		ObserverDone
+		ObserverDone,
+
+		// Mode 3 host
+		HostProfileWaitReady,
+		HostProfileReward,
+		HostProfileWaitPersist,
+		HostProfileBadUpload,
+		HostProfileVerify,
+
+		// Mode 3 client
+		ClientProfileWaitReady,
+		ClientProfileWaitReward,
+		ClientProfileCheckDisk,
+		ClientProfileBadUpload,
+		ClientProfileDone
 	};
 
 	void TickHostBasic(float DeltaTime);
 	void TickClientBasic(float DeltaTime);
 	void TickHostFishing(float DeltaTime);
 	void TickClientFishing(float DeltaTime);
+	void TickHostProfile(float DeltaTime);
+	void TickClientProfile(float DeltaTime);
 
 	void CollectCharacters(TArray<APikeHunterCharacter*>& OutChars) const;
 	APikeHunterCharacter* FindLocalCharacter() const;
@@ -112,6 +129,7 @@ private:
 	void Fail(const FString& Reason);
 	void SucceedBasic();
 	void SucceedFishing();
+	void SucceedProfile();
 	void FinishDone(bool bQuitProcess);
 
 	EPhase Phase = EPhase::WaitPlayers;
@@ -141,6 +159,12 @@ private:
 	int32 BaselineObserverXp = 0;
 	int32 FisherMoneyBeforeSell = 0;
 	float BaselineRemoteFightTension = -1.f;
+	int32 ProfileMoneyAfterReady = 0;
+	int32 ProfileXpAfterReady = 0;
+	int32 ProfileMoneyAfterReward = 0;
+	int32 ProfileXpAfterReward = 0;
+	bool bProfileRewardApplied = false;
+	bool bProfileBadUploadTried = false;
 
 	FVector MoveTarget = FVector::ZeroVector;
 	FVector DockLocation = FVector::ZeroVector;

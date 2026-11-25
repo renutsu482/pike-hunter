@@ -55,6 +55,7 @@ private:
 	TSharedPtr<STextBlock> CoinsText;
 	TSharedPtr<STextBlock> LevelUpText;
 	TSharedPtr<STextBlock> SavedText;
+	TSharedPtr<STextBlock> SyncingText;
 	TSharedPtr<STextBlock> TimeWeatherText;
 	TSharedPtr<STextBlock> BoatSpeedText;
 	TSharedPtr<STextBlock> ZoneText;

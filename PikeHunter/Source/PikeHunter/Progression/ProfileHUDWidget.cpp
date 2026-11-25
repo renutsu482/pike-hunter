@@ -120,6 +120,12 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 		.Visibility(EVisibility::Collapsed);
 	SavedText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
 
+	SyncingText = SNew(STextBlock)
+		.Text(NSLOCTEXT("ProfileHUD", "ProfileSyncing", "Profile syncing"))
+		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.85f, 0.4f)))
+		.Visibility(EVisibility::Collapsed);
+	SyncingText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
+
 	TimeWeatherText = SNew(STextBlock)
 		.Text(NSLOCTEXT("ProfileHUD", "TimeWeatherDefault", "Day 1  08:00  Clear"))
 		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.95f, 1.f)));
@@ -191,6 +197,10 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
 					[
 						SavedText.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
+					[
+						SyncingText.ToSharedRef()
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
 					[
@@ -296,6 +306,11 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	if (CoinsText.IsValid())
 	{
 		CoinsText->SetText(FText::FromString(FString::Printf(TEXT("Coins: %d"), Profile->Money)));
+	}
+
+	if (SyncingText.IsValid())
+	{
+		SyncingText->SetVisibility(Profile->bProfileReady ? EVisibility::Collapsed : EVisibility::Visible);
 	}
 
 	if (TimeWeatherText.IsValid())

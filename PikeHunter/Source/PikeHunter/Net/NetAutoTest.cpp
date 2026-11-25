@@ -17,6 +17,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "PikeHunterCharacter.h"
+#include "Progression/PikeSaveGame.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Weather/TimeWeatherActor.h"
 #include "Weather/TimeWeatherSubsystem.h"
@@ -30,7 +31,7 @@ DEFINE_LOG_CATEGORY(LogPikeNetTest);
 static TAutoConsoleVariable<int32> CVarNetAutoTest(
 	TEXT("pike.net.autotest"),
 	0,
-	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING). Non-shipping only."),
+	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING, 3=PROFILE). Non-shipping only."),
 	ECVF_Default);
 
 namespace NetAutoTestPrivate
@@ -49,6 +50,8 @@ namespace NetAutoTestPrivate
 	constexpr float FightWaitSeconds = 20.f;
 	constexpr float SellWaitSeconds = 15.f;
 	constexpr float IsolationWaitSeconds = 25.f;
+	constexpr float ProfileReadyWaitSeconds = 30.f;
+	constexpr float ProfilePersistWaitSeconds = 10.f;
 
 	/** Only one world per process may own the net test (avoids double-start on client travel). */
 	static TWeakObjectPtr<UWorld> GClaimedWorld;
@@ -115,6 +118,12 @@ void UNetAutoTestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	bIsolationReady = false;
 	bSawFisherProgress = false;
 	bObsCancelChecked = false;
+	bProfileRewardApplied = false;
+	bProfileBadUploadTried = false;
+	ProfileMoneyAfterReady = 0;
+	ProfileXpAfterReady = 0;
+	ProfileMoneyAfterReward = 0;
+	ProfileXpAfterReward = 0;
 }
 
 void UNetAutoTestSubsystem::Deinitialize()
@@ -181,7 +190,7 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-	if (ActiveMode != 1 && ActiveMode != 2)
+	if (ActiveMode != 1 && ActiveMode != 2 && ActiveMode != 3)
 	{
 		Fail(FString::Printf(TEXT("unsupported mode %d"), ActiveMode));
 		return;
@@ -194,9 +203,13 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		{
 			TickHostBasic(DeltaTime);
 		}
-		else
+		else if (ActiveMode == 2)
 		{
 			TickHostFishing(DeltaTime);
+		}
+		else
+		{
+			TickHostProfile(DeltaTime);
 		}
 	}
 	else if (NetMode == NM_Client)
@@ -205,9 +218,13 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		{
 			TickClientBasic(DeltaTime);
 		}
-		else
+		else if (ActiveMode == 2)
 		{
 			TickClientFishing(DeltaTime);
+		}
+		else
+		{
+			TickClientProfile(DeltaTime);
 		}
 	}
 #else
@@ -567,7 +584,15 @@ void UNetAutoTestSubsystem::Fail(const FString& Reason)
 		return;
 	}
 	bFailed = true;
-	const TCHAR* Tag = (ActiveMode == 2) ? TEXT("FISHING FAIL") : TEXT("BASIC FAIL");
+	const TCHAR* Tag = TEXT("BASIC FAIL");
+	if (ActiveMode == 2)
+	{
+		Tag = TEXT("FISHING FAIL");
+	}
+	else if (ActiveMode == 3)
+	{
+		Tag = TEXT("PROFILE FAIL");
+	}
 	UE_LOG(LogPikeNetTest, Error, TEXT("NetTest: %s %s"), Tag, *Reason);
 	Phase = EPhase::FinishFail;
 }
@@ -590,6 +615,21 @@ void UNetAutoTestSubsystem::SucceedBasic()
 void UNetAutoTestSubsystem::SucceedFishing()
 {
 	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: NET FISHING OK"));
+	const UWorld* World = GetWorld();
+	if (World && World->GetNetMode() == NM_Client)
+	{
+		Phase = EPhase::FinishOk;
+	}
+	else
+	{
+		Phase = EPhase::WaitClientLeave;
+		PhaseStartTime = World ? World->GetTimeSeconds() : 0.0;
+	}
+}
+
+void UNetAutoTestSubsystem::SucceedProfile()
+{
+	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: NET PROFILE OK"));
 	const UWorld* World = GetWorld();
 	if (World && World->GetNetMode() == NM_Client)
 	{
@@ -1919,6 +1959,451 @@ void UNetAutoTestSubsystem::TickClientFishing(float DeltaTime)
 		if ((Now - PhaseStartTime) > 20.0)
 		{
 			SucceedFishing();
+		}
+		break;
+	}
+
+	case EPhase::FinishOk:
+		FinishDone(true);
+		break;
+
+	case EPhase::FinishFail:
+		FinishDone(true);
+		break;
+
+	default:
+		break;
+	}
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Mode 3 — PROFILE (host + 1 client)
+// ---------------------------------------------------------------------------
+
+void UNetAutoTestSubsystem::TickHostProfile(float DeltaTime)
+{
+	(void)DeltaTime;
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+
+	switch (Phase)
+	{
+	case EPhase::WaitPlayers:
+	{
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		const int32 PcCount = CountPlayerControllers();
+		if (!bLoggedWaiting)
+		{
+			bLoggedWaiting = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host waiting for 2 players (mode 3 profile)"));
+		}
+		if (Chars.Num() >= 2 && PcCount >= 2)
+		{
+			APikeHunterCharacter* Remote = FindRemoteCharacter();
+			APikeHunterCharacter* Local = FindLocalCharacter();
+			if (!Remote || !Local || !Remote->HasAuthority())
+			{
+				if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+				{
+					Fail(TEXT("remote/local pawn missing for profile test"));
+				}
+				break;
+			}
+			TrackedRemote = Remote;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host sees %d chars for profile sync"), Chars.Num());
+			Phase = EPhase::HostProfileWaitReady;
+			PhaseStartTime = Now;
+		}
+		else if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting for players (chars=%d pcs=%d)"), Chars.Num(), PcCount));
+		}
+		break;
+	}
+
+	case EPhase::HostProfileWaitReady:
+	{
+		APikeHunterCharacter* Remote = TrackedRemote.Get();
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		if (!Remote)
+		{
+			Remote = FindRemoteCharacter();
+			TrackedRemote = Remote;
+		}
+		UPlayerProfileComponent* RemoteProfile = GetProfile(Remote);
+		UPlayerProfileComponent* LocalProfile = GetProfile(Local);
+		UInventoryComponent* RemoteInv = Remote
+			? Remote->FindComponentByClass<UInventoryComponent>()
+			: nullptr;
+
+		if (!Remote || !RemoteProfile || !LocalProfile || !RemoteInv)
+		{
+			if ((Now - PhaseStartTime) > NetAutoTestPrivate::ProfileReadyWaitSeconds)
+			{
+				Fail(TEXT("missing remote profile while waiting ready"));
+			}
+			break;
+		}
+
+		if (RemoteProfile->bProfileReady
+			&& RemoteProfile->Money == 500
+			&& RemoteProfile->Xp == 3000
+			&& RemoteInv->OwnsItem(FName(TEXT("boat_rowboat"))))
+		{
+			if (LocalProfile->Money == RemoteProfile->Money && LocalProfile->Xp == RemoteProfile->Xp)
+			{
+				Fail(TEXT("host local profile matches client upload (host slot polluted?)"));
+				break;
+			}
+			ProfileMoneyAfterReady = RemoteProfile->Money;
+			ProfileXpAfterReady = RemoteProfile->Xp;
+			UE_LOG(LogPikeNetTest, Log,
+				TEXT("NetTest: host saw client profile ready money=%d xp=%d boat ok; host money=%d"),
+				RemoteProfile->Money, RemoteProfile->Xp, LocalProfile->Money);
+			Phase = EPhase::HostProfileReward;
+			PhaseStartTime = Now;
+			bProfileRewardApplied = false;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::ProfileReadyWaitSeconds)
+		{
+			Fail(FString::Printf(
+				TEXT("timeout profile ready (ready=%d money=%d xp=%d boat=%d)"),
+				RemoteProfile->bProfileReady ? 1 : 0,
+				RemoteProfile->Money,
+				RemoteProfile->Xp,
+				RemoteInv->OwnsItem(FName(TEXT("boat_rowboat"))) ? 1 : 0));
+		}
+		break;
+	}
+
+	case EPhase::HostProfileReward:
+	{
+		APikeHunterCharacter* Remote = TrackedRemote.Get();
+		UPlayerProfileComponent* RemoteProfile = GetProfile(Remote);
+		if (!RemoteProfile)
+		{
+			Fail(TEXT("remote profile lost before reward"));
+			break;
+		}
+
+		if (!bProfileRewardApplied)
+		{
+			RemoteProfile->ApplyQuestReward(40, 120);
+			RemoteProfile->SaveProfile();
+			ProfileMoneyAfterReward = RemoteProfile->Money;
+			ProfileXpAfterReward = RemoteProfile->Xp;
+			bProfileRewardApplied = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host awarded client +40 coins +120 xp -> money=%d xp=%d"),
+				ProfileMoneyAfterReward, ProfileXpAfterReward);
+			Phase = EPhase::HostProfileWaitPersist;
+			PhaseStartTime = Now;
+		}
+		break;
+	}
+
+	case EPhase::HostProfileWaitPersist:
+	{
+		// Snapshot coalesce is 1 s; client disk check is usually done soon after.
+		if ((Now - PhaseStartTime) < 2.5)
+		{
+			break;
+		}
+		Phase = EPhase::HostProfileBadUpload;
+		PhaseStartTime = Now;
+		break;
+	}
+
+	case EPhase::HostProfileBadUpload:
+	{
+		APikeHunterCharacter* Remote = TrackedRemote.Get();
+		if (!Remote)
+		{
+			Remote = FindRemoteCharacter();
+			TrackedRemote = Remote;
+		}
+		UPlayerProfileComponent* RemoteProfile = GetProfile(Remote);
+
+		// Client may already have quit after its own bad-upload check.
+		if (!RemoteProfile)
+		{
+			if ((Now - PhaseStartTime) > 2.0)
+			{
+				Phase = EPhase::HostProfileVerify;
+				PhaseStartTime = Now;
+			}
+			break;
+		}
+
+		// Client drives the bad reupload; values must stay at the rewarded amounts.
+		if ((Now - PhaseStartTime) < 5.0)
+		{
+			break;
+		}
+
+		if (RemoteProfile->Money != ProfileMoneyAfterReward || RemoteProfile->Xp != ProfileXpAfterReward)
+		{
+			Fail(FString::Printf(TEXT("profile changed after bad reupload money=%d xp=%d (expected %d/%d)"),
+				RemoteProfile->Money, RemoteProfile->Xp, ProfileMoneyAfterReward, ProfileXpAfterReward));
+			break;
+		}
+
+		Phase = EPhase::HostProfileVerify;
+		PhaseStartTime = Now;
+		break;
+	}
+
+	case EPhase::HostProfileVerify:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UPlayerProfileComponent* LocalProfile = GetProfile(Local);
+		if (!LocalProfile)
+		{
+			Fail(TEXT("host local profile missing at verify"));
+			break;
+		}
+
+		const FString HostSlot = UPikeSaveGame::AutoTestNetHostSlotName;
+		if (UGameplayStatics::DoesSaveGameExist(HostSlot, UPikeSaveGame::UserIndex))
+		{
+			UPikeSaveGame* HostSave = Cast<UPikeSaveGame>(
+				UGameplayStatics::LoadGameFromSlot(HostSlot, UPikeSaveGame::UserIndex));
+			if (HostSave && HostSave->Money == ProfileMoneyAfterReward)
+			{
+				Fail(TEXT("host AutoTest_Net_Host slot contains client money"));
+				break;
+			}
+		}
+
+		if (LocalProfile->Money == ProfileMoneyAfterReward)
+		{
+			Fail(TEXT("host in-memory profile equals client rewarded money"));
+			break;
+		}
+
+		SucceedProfile();
+		break;
+	}
+
+	case EPhase::WaitClientLeave:
+	{
+		const int32 PcCount = CountPlayerControllers();
+		if (PcCount < 2 || (Now - PhaseStartTime) > NetAutoTestPrivate::ClientLeaveWaitSeconds)
+		{
+			FinishDone(false);
+		}
+		break;
+	}
+
+	case EPhase::FinishOk:
+		FinishDone(false);
+		break;
+
+	case EPhase::FinishFail:
+		FinishDone(false);
+		break;
+
+	default:
+		break;
+	}
+#endif
+}
+
+void UNetAutoTestSubsystem::TickClientProfile(float DeltaTime)
+{
+	(void)DeltaTime;
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+
+	switch (Phase)
+	{
+	case EPhase::WaitPlayers:
+	{
+		if (World->GetNetMode() != NM_Client)
+		{
+			Fail(TEXT("client process NetMode is not NM_Client"));
+			break;
+		}
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		if (!bLoggedWaiting)
+		{
+			bLoggedWaiting = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client waiting for profile sync"));
+		}
+		if (Chars.Num() >= 2 && Local)
+		{
+			Phase = EPhase::ClientProfileWaitReady;
+			PhaseStartTime = Now;
+		}
+		else if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting chars (n=%d)"), Chars.Num()));
+		}
+		break;
+	}
+
+	case EPhase::ClientProfileWaitReady:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UPlayerProfileComponent* Profile = GetProfile(Local);
+		if (!Profile)
+		{
+			if ((Now - PhaseStartTime) > NetAutoTestPrivate::ProfileReadyWaitSeconds)
+			{
+				Fail(TEXT("local profile missing"));
+			}
+			break;
+		}
+
+		// Seeded upload is 500/3000; host may already have applied the reward before we sample.
+		if (Profile->bProfileReady && Profile->Money >= 500 && Profile->Xp >= 3000)
+		{
+			ProfileMoneyAfterReady = 500;
+			ProfileXpAfterReady = 3000;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client profile ready money=%d xp=%d"),
+				Profile->Money, Profile->Xp);
+			if (Profile->Money > 500 || Profile->Xp > 3000)
+			{
+				ProfileMoneyAfterReward = Profile->Money;
+				ProfileXpAfterReward = Profile->Xp;
+				Phase = EPhase::ClientProfileCheckDisk;
+			}
+			else
+			{
+				Phase = EPhase::ClientProfileWaitReward;
+			}
+			PhaseStartTime = Now;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::ProfileReadyWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting ready (ready=%d money=%d xp=%d)"),
+				Profile->bProfileReady ? 1 : 0, Profile->Money, Profile->Xp));
+		}
+		break;
+	}
+
+	case EPhase::ClientProfileWaitReward:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UPlayerProfileComponent* Profile = GetProfile(Local);
+		if (!Profile)
+		{
+			Fail(TEXT("local profile lost waiting reward"));
+			break;
+		}
+
+		if (Profile->Money > ProfileMoneyAfterReady || Profile->Xp > ProfileXpAfterReady)
+		{
+			ProfileMoneyAfterReward = Profile->Money;
+			ProfileXpAfterReward = Profile->Xp;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client saw reward money=%d xp=%d"),
+				Profile->Money, Profile->Xp);
+			Phase = EPhase::ClientProfileCheckDisk;
+			PhaseStartTime = Now;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::ProfilePersistWaitSeconds + 5.0)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting replicated reward (money=%d xp=%d)"),
+				Profile->Money, Profile->Xp));
+		}
+		break;
+	}
+
+	case EPhase::ClientProfileCheckDisk:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UPlayerProfileComponent* Profile = GetProfile(Local);
+		if (!Profile)
+		{
+			Fail(TEXT("local profile lost during disk check"));
+			break;
+		}
+
+		const FString Slot = Profile->GetSaveSlotName();
+		if (UGameplayStatics::DoesSaveGameExist(Slot, UPikeSaveGame::UserIndex))
+		{
+			UPikeSaveGame* Loaded = Cast<UPikeSaveGame>(
+				UGameplayStatics::LoadGameFromSlot(Slot, UPikeSaveGame::UserIndex));
+			if (Loaded
+				&& Loaded->Money == ProfileMoneyAfterReward
+				&& Loaded->Xp == ProfileXpAfterReward)
+			{
+				UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client disk slot '%s' money=%d xp=%d"),
+					*Slot, Loaded->Money, Loaded->Xp);
+				Phase = EPhase::ClientProfileBadUpload;
+				PhaseStartTime = Now;
+				bProfileBadUploadTried = false;
+				break;
+			}
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::ProfilePersistWaitSeconds)
+		{
+			Fail(TEXT("client disk snapshot timeout (money/xp not updated)"));
+		}
+		break;
+	}
+
+	case EPhase::ClientProfileBadUpload:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UPlayerProfileComponent* Profile = GetProfile(Local);
+		if (!Profile)
+		{
+			Fail(TEXT("local profile lost before bad upload"));
+			break;
+		}
+
+		if (!bProfileBadUploadTried)
+		{
+			Profile->NetTest_AttemptBadReupload();
+			bProfileBadUploadTried = true;
+			PhaseStartTime = Now;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) < 3.0)
+		{
+			break;
+		}
+
+		if (Profile->Money != ProfileMoneyAfterReward || Profile->Xp != ProfileXpAfterReward)
+		{
+			Fail(TEXT("client money/xp changed after bad reupload"));
+			break;
+		}
+
+		Phase = EPhase::ClientProfileDone;
+		PhaseStartTime = Now;
+		break;
+	}
+
+	case EPhase::ClientProfileDone:
+	{
+		if ((Now - PhaseStartTime) > 2.0)
+		{
+			SucceedProfile();
 		}
 		break;
 	}
