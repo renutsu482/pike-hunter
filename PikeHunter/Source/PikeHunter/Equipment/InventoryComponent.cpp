@@ -4,6 +4,7 @@
 #include "Boats/BoatCatalog.h"
 #include "Boats/BoatRiderComponent.h"
 #include "Competition/LeaderboardSubsystem.h"
+#include "Competition/TournamentManager.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryWidget.h"
 #include "Engine/GameInstance.h"
@@ -908,7 +909,7 @@ void UInventoryComponent::ClampSelection()
 
 	if (MenuPage == EMenuPage::Online)
 	{
-		int32 RowCount = 2; // Host + Find when offline
+		int32 RowCount = 3; // Host + Find + Tournament when offline
 		UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
 		if (const UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr)
 		{
@@ -916,15 +917,16 @@ void UInventoryComponent::ClampSelection()
 			if (St == EPikeSessionState::Hosting || St == EPikeSessionState::InSession
 				|| St == EPikeSessionState::Joining)
 			{
-				RowCount = 1; // Leave
+				RowCount = 2; // Leave + Tournament
 			}
 			else
 			{
-				RowCount = 2 + Sess->GetFoundSessions().Num();
+				RowCount = 3 + Sess->GetFoundSessions().Num(); // Host + Find + sessions + Tournament
 			}
 		}
 		const int32 MaxIndex = FMath::Max(RowCount - 1, 0);
 		SelectedItemIndex = FMath::Clamp(SelectedItemIndex, 0, MaxIndex);
+		TournamentDurationChoiceIndex = ATournamentManager::ClampDurationChoiceIndex(TournamentDurationChoiceIndex);
 		return;
 	}
 
@@ -1011,24 +1013,34 @@ void UInventoryComponent::MenuMove(int32 DeltaCategory, int32 DeltaItem)
 
 	if (MenuPage == EMenuPage::Online)
 	{
-		if (DeltaItem != 0)
+		int32 Count = 3;
+		int32 TournamentRow = 2;
+		UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
+		if (const UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr)
 		{
-			int32 Count = 2;
-			UGameInstance* GI = GetWorld() ? GetWorld()->GetGameInstance() : nullptr;
-			if (const UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr)
+			const EPikeSessionState St = Sess->GetState();
+			if (St == EPikeSessionState::Hosting || St == EPikeSessionState::InSession
+				|| St == EPikeSessionState::Joining)
 			{
-				const EPikeSessionState St = Sess->GetState();
-				if (St == EPikeSessionState::Hosting || St == EPikeSessionState::InSession
-					|| St == EPikeSessionState::Joining)
-				{
-					Count = 1;
-				}
-				else
-				{
-					Count = 2 + Sess->GetFoundSessions().Num();
-				}
+				Count = 2;
+				TournamentRow = 1;
 			}
-			Count = FMath::Max(Count, 1);
+			else
+			{
+				Count = 3 + Sess->GetFoundSessions().Num();
+				TournamentRow = Count - 1;
+			}
+		}
+		Count = FMath::Max(Count, 1);
+
+		// Left/Right on the tournament row cycles duration; otherwise up/down moves rows.
+		if (DeltaCategory != 0 && SelectedItemIndex == TournamentRow)
+		{
+			TournamentDurationChoiceIndex = ATournamentManager::ClampDurationChoiceIndex(
+				TournamentDurationChoiceIndex + DeltaCategory);
+		}
+		else if (DeltaItem != 0)
+		{
 			SelectedItemIndex = (SelectedItemIndex + DeltaItem + Count) % Count;
 		}
 		MenuStatusMessage.Reset();
@@ -1183,8 +1195,41 @@ void UInventoryComponent::MenuConfirm()
 		}
 
 		const EPikeSessionState St = Sess->GetState();
-		if (St == EPikeSessionState::Hosting || St == EPikeSessionState::InSession
-			|| St == EPikeSessionState::Joining)
+		const bool bInRoom = (St == EPikeSessionState::Hosting || St == EPikeSessionState::InSession
+			|| St == EPikeSessionState::Joining);
+		const int32 TournamentRow = bInRoom
+			? 1
+			: (2 + Sess->GetFoundSessions().Num());
+
+		if (SelectedItemIndex == TournamentRow)
+		{
+			const ATournamentManager* Tourney = ATournamentManager::Get(GetWorld());
+			if (Tourney && Tourney->State != ETournamentState::Idle)
+			{
+				SetMenuMessage(NSLOCTEXT("Inventory", "TourneyBusy", "Tournament in progress"));
+				return;
+			}
+
+			APlayerController* PC = nullptr;
+			if (APawn* Pawn = Cast<APawn>(GetOwner()))
+			{
+				PC = Cast<APlayerController>(Pawn->GetController());
+			}
+			if (!ATournamentManager::IsCallerHost(GetWorld(), PC))
+			{
+				SetMenuMessage(NSLOCTEXT("Inventory", "TourneyHostOnly", "Host only"));
+				return;
+			}
+
+			const int32 Seconds = ATournamentManager::SecondsForChoiceIndex(TournamentDurationChoiceIndex);
+			RequestStartTournament(Seconds);
+			SetMenuMessage(FText::Format(
+				NSLOCTEXT("Inventory", "TourneyStarting", "Starting {0} min tournament..."),
+				FText::AsNumber(ATournamentManager::MinutesForChoiceIndex(TournamentDurationChoiceIndex))));
+			return;
+		}
+
+		if (bInRoom)
 		{
 			Sess->LeaveSession();
 			SetMenuMessage(NSLOCTEXT("Inventory", "OnlineLeft", "Left room"));
@@ -1507,5 +1552,43 @@ void UInventoryComponent::Client_TravelResult_Implementation(ELakeTravelResult R
 	if (!Message.IsEmpty())
 	{
 		SetMenuMessage(Message);
+	}
+}
+
+void UInventoryComponent::RequestStartTournament(int32 DurationSeconds)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	if (World->GetNetMode() == NM_Client)
+	{
+		Server_StartTournament(DurationSeconds);
+		return;
+	}
+
+	APlayerController* PC = nullptr;
+	if (APawn* Pawn = Cast<APawn>(GetOwner()))
+	{
+		PC = Cast<APlayerController>(Pawn->GetController());
+	}
+	if (ATournamentManager* Tourney = ATournamentManager::GetOrSpawn(World))
+	{
+		Tourney->TryStartTournament(PC, DurationSeconds);
+	}
+}
+
+void UInventoryComponent::Server_StartTournament_Implementation(int32 DurationSeconds)
+{
+	APlayerController* PC = nullptr;
+	if (APawn* Pawn = Cast<APawn>(GetOwner()))
+	{
+		PC = Cast<APlayerController>(Pawn->GetController());
+	}
+	if (ATournamentManager* Tourney = ATournamentManager::GetOrSpawn(GetWorld()))
+	{
+		Tourney->TryStartTournament(PC, DurationSeconds);
 	}
 }

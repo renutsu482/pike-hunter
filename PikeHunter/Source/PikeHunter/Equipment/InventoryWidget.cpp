@@ -3,6 +3,7 @@
 #include "Equipment/InventoryWidget.h"
 #include "Boats/BoatCatalog.h"
 #include "Competition/LeaderboardSubsystem.h"
+#include "Competition/TournamentManager.h"
 #include "Engine/GameInstance.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryComponent.h"
@@ -10,6 +11,8 @@
 #include "Fishing/FishActivity.h"
 #include "Fishing/FishSpeciesCatalog.h"
 #include "GameFramework/GameModeBase.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Lake/LakeCatalog.h"
 #include "Net/PikeSessionSubsystem.h"
 #include "Progression/PlayerProfileComponent.h"
@@ -1068,6 +1071,7 @@ void UInventoryWidget::RefreshTexts()
 		UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr;
 		TArray<FString> Rows;
 		TArray<FString> Details;
+		TArray<FLinearColor> RowColors;
 		if (Sess)
 		{
 			const EPikeSessionState St = Sess->GetState();
@@ -1077,15 +1081,18 @@ void UInventoryWidget::RefreshTexts()
 				Rows.Add(NSLOCTEXT("Inventory", "OnlineLeave", "Leave room").ToString());
 				Details.Add(NSLOCTEXT("Inventory", "OnlineLeaveDetail",
 					"Backspace or Enter leaves the room.").ToString());
+				RowColors.Add(FLinearColor(0.9f, 0.9f, 0.9f));
 			}
 			else
 			{
 				Rows.Add(NSLOCTEXT("Inventory", "OnlineHost", "Host room").ToString());
 				Details.Add(NSLOCTEXT("Inventory", "OnlineHostDetail",
 					"Create a LAN room on this lake (max 4).").ToString());
+				RowColors.Add(FLinearColor(0.9f, 0.9f, 0.9f));
 				Rows.Add(NSLOCTEXT("Inventory", "OnlineFind", "Find rooms").ToString());
 				Details.Add(NSLOCTEXT("Inventory", "OnlineFindDetail",
 					"Search LAN for open rooms.").ToString());
+				RowColors.Add(FLinearColor(0.9f, 0.9f, 0.9f));
 				const TArray<FPikeSessionInfo>& Found = Sess->GetFoundSessions();
 				for (const FPikeSessionInfo& Info : Found)
 				{
@@ -1100,13 +1107,48 @@ void UInventoryWidget::RefreshTexts()
 						*Info.HostName,
 						*Info.LakeId,
 						Info.bVersionOk ? TEXT("yes") : TEXT("no")));
+					RowColors.Add(FLinearColor(0.9f, 0.9f, 0.9f));
 				}
+			}
+
+			const ATournamentManager* Tourney = ATournamentManager::Get(Inv->GetWorld());
+			APlayerController* PC = nullptr;
+			if (APawn* Pawn = Cast<APawn>(Inv->GetOwner()))
+			{
+				PC = Cast<APlayerController>(Pawn->GetController());
+			}
+			const bool bHost = ATournamentManager::IsCallerHost(Inv->GetWorld(), PC);
+			const bool bBusy = Tourney && Tourney->State != ETournamentState::Idle;
+			const int32 Mins = ATournamentManager::MinutesForChoiceIndex(Inv->GetTournamentDurationChoiceIndex());
+			if (bBusy)
+			{
+				Rows.Add(NSLOCTEXT("Inventory", "TourneyProgress", "Tournament in progress").ToString());
+				Details.Add(NSLOCTEXT("Inventory", "TourneyProgressDetail",
+					"Wait for the current tournament to finish.").ToString());
+				RowColors.Add(FLinearColor(0.55f, 0.55f, 0.55f));
+			}
+			else if (!bHost)
+			{
+				Rows.Add(NSLOCTEXT("Inventory", "TourneyHostOnlyRow", "Start tournament (Host only)").ToString());
+				Details.Add(NSLOCTEXT("Inventory", "TourneyHostOnlyDetail",
+					"Only the room host can start a tournament.").ToString());
+				RowColors.Add(FLinearColor(0.55f, 0.55f, 0.55f));
+			}
+			else
+			{
+				Rows.Add(FText::Format(
+					NSLOCTEXT("Inventory", "TourneyStart", "Start tournament  Duration: {0} min"),
+					FText::AsNumber(Mins)).ToString());
+				Details.Add(NSLOCTEXT("Inventory", "TourneyStartDetail",
+					"Enter starts. Left/Right: 5 / 10 / 15 min.").ToString());
+				RowColors.Add(FLinearColor(0.9f, 0.9f, 0.9f));
 			}
 		}
 		else
 		{
 			Rows.Add(NSLOCTEXT("Inventory", "OnlineUnavailable", "Online unavailable").ToString());
 			Details.Add(TEXT(""));
+			RowColors.Add(FLinearColor(0.9f, 0.9f, 0.9f));
 		}
 
 		for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
@@ -1121,7 +1163,7 @@ void UInventoryWidget::RefreshTexts()
 				continue;
 			}
 			FString Line = Rows[i];
-			FLinearColor Color = FLinearColor(0.9f, 0.9f, 0.9f);
+			FLinearColor Color = RowColors.IsValidIndex(i) ? RowColors[i] : FLinearColor(0.9f, 0.9f, 0.9f);
 			if (i == ItemIndex)
 			{
 				Line = FString::Printf(TEXT("> %s"), *Line);

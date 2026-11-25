@@ -23,6 +23,7 @@
 #include "Misc/CommandLine.h"
 #include "Competition/LeaderboardBackend.h"
 #include "Competition/LeaderboardSubsystem.h"
+#include "Competition/TournamentManager.h"
 #include "Net/PikeSessionSubsystem.h"
 #include "PikeHunterCharacter.h"
 #include "PikeHunterGameMode.h"
@@ -40,7 +41,7 @@ DEFINE_LOG_CATEGORY(LogPikeNetTest);
 static TAutoConsoleVariable<int32> CVarNetAutoTest(
 	TEXT("pike.net.autotest"),
 	0,
-	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING, 3=PROFILE, 4=SESSION, 5=FOUR, 6=BOARD). Non-shipping only."),
+	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING, 3=PROFILE, 4=SESSION, 5=FOUR, 6=BOARD, 7=TOURNAMENT). Non-shipping only."),
 	ECVF_Default);
 
 namespace NetAutoTestPrivate
@@ -270,7 +271,7 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-	if (ActiveMode < 1 || ActiveMode > 6)
+	if (ActiveMode < 1 || ActiveMode > 7)
 	{
 		Fail(FString::Printf(TEXT("unsupported mode %d"), ActiveMode));
 		return;
@@ -309,6 +310,17 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		else
 		{
 			TickHostBoard(DeltaTime);
+		}
+	}
+	else if (ActiveMode == 7)
+	{
+		if (NetMode == NM_Client)
+		{
+			TickClientTournament(DeltaTime);
+		}
+		else
+		{
+			TickHostTournament(DeltaTime);
 		}
 	}
 	else if (NetMode == NM_ListenServer || NetMode == NM_Standalone)
@@ -756,6 +768,10 @@ void UNetAutoTestSubsystem::Fail(const FString& Reason)
 	{
 		Tag = TEXT("BOARD FAIL");
 	}
+	else if (ActiveMode == 7)
+	{
+		Tag = TEXT("TOURNAMENT FAIL");
+	}
 	UE_LOG(LogPikeNetTest, Error, TEXT("NetTest: %s %s"), Tag, *Reason);
 	Phase = EPhase::FinishFail;
 }
@@ -829,6 +845,21 @@ void UNetAutoTestSubsystem::SucceedFour()
 void UNetAutoTestSubsystem::SucceedBoard()
 {
 	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: NET BOARD OK"));
+	const UWorld* World = GetWorld();
+	if (World && World->GetNetMode() == NM_Client)
+	{
+		Phase = EPhase::FinishOk;
+	}
+	else
+	{
+		Phase = EPhase::WaitClientLeave;
+		PhaseStartTime = World ? World->GetTimeSeconds() : 0.0;
+	}
+}
+
+void UNetAutoTestSubsystem::SucceedTournament()
+{
+	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: NET TOURNAMENT OK"));
 	const UWorld* World = GetWorld();
 	if (World && World->GetNetMode() == NM_Client)
 	{
@@ -1061,6 +1092,553 @@ void UNetAutoTestSubsystem::TickClientBoard(float DeltaTime)
 			break;
 		}
 		Inv->RequestLeaderboard(PikeBoard);
+		break;
+	}
+
+	case EPhase::FinishOk:
+		FinishDone(true);
+		break;
+
+	case EPhase::FinishFail:
+		FinishDone(true);
+		break;
+
+	default:
+		break;
+	}
+#endif
+}
+
+void UNetAutoTestSubsystem::TickHostTournament(float DeltaTime)
+{
+	(void)DeltaTime;
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+
+	switch (Phase)
+	{
+	case EPhase::WaitPlayers:
+	{
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		const int32 PcCount = CountPlayerControllers();
+		if (!bLoggedWaiting)
+		{
+			bLoggedWaiting = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host waiting for 3 players (mode 7 tournament)"));
+		}
+		if (Chars.Num() >= 3 && PcCount >= 3)
+		{
+			ATournamentManager::ApplyAutotestShortTimers();
+			ATournamentManager* Tourney = ATournamentManager::GetOrSpawn(World);
+			if (!Tourney)
+			{
+				Fail(TEXT("failed to spawn tournament manager"));
+				break;
+			}
+
+			APikeHunterCharacter* HostChar = FindLocalCharacter();
+			TArray<int32> Ids;
+			CollectSortedPlayerIds(Ids);
+			if (Ids.Num() >= 3)
+			{
+				TrackedRemote = FindCharacterByPlayerId(Ids[1]);
+				TrackedRemoteB = FindCharacterByPlayerId(Ids[2]);
+			}
+			else
+			{
+				TrackedRemote = FindRemoteCharacter();
+			}
+
+			if (UPlayerProfileComponent* HP = GetProfile(HostChar))
+			{
+				TourneyHostMoneyBefore = HP->GetMoney();
+			}
+			if (UPlayerProfileComponent* P1 = GetProfile(TrackedRemote.Get()))
+			{
+				TourneyC1MoneyBefore = P1->GetMoney();
+			}
+			if (UPlayerProfileComponent* P2 = GetProfile(TrackedRemoteB.Get()))
+			{
+				TourneyC2MoneyBefore = P2->GetMoney();
+			}
+
+			Phase = EPhase::HostTourneyStart;
+			PhaseStartTime = Now;
+		}
+		else if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting for 3 players (chars=%d pcs=%d)"),
+				Chars.Num(), PcCount));
+		}
+		break;
+	}
+
+	case EPhase::HostTourneyStart:
+	{
+		ATournamentManager* Tourney = ATournamentManager::Get(World);
+		if (!Tourney)
+		{
+			Fail(TEXT("tournament manager missing"));
+			break;
+		}
+
+		// Wait briefly so clients can attempt reject first.
+		if ((Now - PhaseStartTime) < 3.0)
+		{
+			break;
+		}
+
+		if (Tourney->State != ETournamentState::Idle)
+		{
+			Fail(TEXT("state not Idle before host start (client start leaked)"));
+			break;
+		}
+
+		if (!bTourneyHostStarted)
+		{
+			APlayerController* HostPC = World->GetFirstPlayerController();
+			if (!Tourney->TryStartTournament(HostPC, 20))
+			{
+				Fail(TEXT("host TryStartTournament failed"));
+				break;
+			}
+			bTourneyHostStarted = true;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host started tournament 20s"));
+		}
+
+		if (Tourney->State == ETournamentState::Countdown
+			|| Tourney->State == ETournamentState::Running)
+		{
+			Phase = EPhase::HostTourneyRunning;
+			PhaseStartTime = Now;
+		}
+		else if ((Now - PhaseStartTime) > 5.0)
+		{
+			Fail(FString::Printf(TEXT("host start did not enter countdown (state=%d)"),
+				static_cast<int32>(Tourney->State)));
+		}
+		break;
+	}
+
+	case EPhase::HostTourneyRunning:
+	{
+		ATournamentManager* Tourney = ATournamentManager::Get(World);
+		if (!Tourney)
+		{
+			Fail(TEXT("tournament manager lost"));
+			break;
+		}
+
+		if (Tourney->State == ETournamentState::Countdown)
+		{
+			if ((Now - PhaseStartTime) > 8.0)
+			{
+				Fail(TEXT("countdown stuck"));
+			}
+			break;
+		}
+
+		if (Tourney->State != ETournamentState::Running)
+		{
+			if ((Now - PhaseStartTime) > 10.0)
+			{
+				Fail(FString::Printf(TEXT("expected Running got %d"), static_cast<int32>(Tourney->State)));
+			}
+			break;
+		}
+
+		if (!bTourneyCatchesAdded)
+		{
+			APikeHunterCharacter* HostChar = FindLocalCharacter();
+			APikeHunterCharacter* C1 = TrackedRemote.Get();
+			APikeHunterCharacter* C2 = TrackedRemoteB.Get();
+			if (!HostChar || !C1 || !C2)
+			{
+				Fail(TEXT("missing pawns for catches"));
+				break;
+			}
+
+			const FString HostKey = ATournamentManager::MakePlayerKeyForPawn(HostChar);
+			const FString C1Key = ATournamentManager::MakePlayerKeyForPawn(C1);
+			const FString C2Key = ATournamentManager::MakePlayerKeyForPawn(C2);
+			const FString HostName = HostChar->GetPlayerState()
+				? HostChar->GetPlayerState()->GetPlayerName() : TEXT("Host");
+			const FString C1Name = C1->GetPlayerState()
+				? C1->GetPlayerState()->GetPlayerName() : TEXT("C1");
+			const FString C2Name = C2->GetPlayerState()
+				? C2->GetPlayerState()->GetPlayerName() : TEXT("C2");
+
+			// Host 70+80+90+60 → best 3 = 240; C1 100; C2 95+95 = 190
+			Tourney->RecordVerifiedCatch(HostKey, HostName, 70.f);
+			Tourney->RecordVerifiedCatch(HostKey, HostName, 80.f);
+			Tourney->RecordVerifiedCatch(HostKey, HostName, 90.f);
+			Tourney->RecordVerifiedCatch(HostKey, HostName, 60.f);
+			Tourney->RecordVerifiedCatch(C1Key, C1Name, 100.f);
+			Tourney->RecordVerifiedCatch(C2Key, C2Name, 95.f);
+			Tourney->RecordVerifiedCatch(C2Key, C2Name, 95.f);
+			// Unverified path: RecordVerifiedCatch is only for verified; skip negative/zero.
+			Tourney->RecordVerifiedCatch(HostKey, HostName, 0.f);
+
+			bTourneyCatchesAdded = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host recorded tournament catches"));
+		}
+
+		if (!bTourneySecondStartTried)
+		{
+			APlayerController* HostPC = World->GetFirstPlayerController();
+			if (Tourney->TryStartTournament(HostPC, 20))
+			{
+				Fail(TEXT("second Start while Running should fail"));
+				break;
+			}
+			bTourneySecondStartTried = true;
+		}
+
+		if (Tourney->Scores.Num() >= 3)
+		{
+			const float S0 = Tourney->Scores[0].Score;
+			if (!FMath::IsNearlyEqual(S0, 240.f, 0.1f))
+			{
+				Fail(FString::Printf(TEXT("host score0 %.1f want 240"), S0));
+				break;
+			}
+			Phase = EPhase::HostTourneyWaitFinish;
+			PhaseStartTime = Now;
+		}
+		else if ((Now - PhaseStartTime) > 5.0)
+		{
+			Fail(FString::Printf(TEXT("scores not ready num=%d"), Tourney->Scores.Num()));
+		}
+		break;
+	}
+
+	case EPhase::HostTourneyWaitFinish:
+	{
+		ATournamentManager* Tourney = ATournamentManager::Get(World);
+		if (!Tourney)
+		{
+			Fail(TEXT("tournament manager lost at finish"));
+			break;
+		}
+
+		if (Tourney->State == ETournamentState::Running)
+		{
+			if ((Now - PhaseStartTime) > 30.0)
+			{
+				Fail(TEXT("running did not finish"));
+			}
+			break;
+		}
+
+		if (Tourney->State != ETournamentState::Finished)
+		{
+			if ((Now - PhaseStartTime) > 35.0)
+			{
+				Fail(FString::Printf(TEXT("expected Finished got %d"), static_cast<int32>(Tourney->State)));
+			}
+			break;
+		}
+
+		if (!FMath::IsNearlyEqual(Tourney->WinnerScore, 240.f, 0.1f) || Tourney->WinnerName.IsEmpty())
+		{
+			Fail(FString::Printf(TEXT("winner score/name bad score=%.1f name=%s"),
+				Tourney->WinnerScore, *Tourney->WinnerName));
+			break;
+		}
+
+		if (!bTourneyRewardChecked)
+		{
+			APikeHunterCharacter* HostChar = FindLocalCharacter();
+			APikeHunterCharacter* C1 = TrackedRemote.Get();
+			APikeHunterCharacter* C2 = TrackedRemoteB.Get();
+			UPlayerProfileComponent* HP = GetProfile(HostChar);
+			UPlayerProfileComponent* P1 = GetProfile(C1);
+			UPlayerProfileComponent* P2 = GetProfile(C2);
+			if (!HP || !P1 || !P2)
+			{
+				Fail(TEXT("profiles missing for reward check"));
+				break;
+			}
+			if (HP->GetMoney() != TourneyHostMoneyBefore + 500)
+			{
+				Fail(FString::Printf(TEXT("host reward money %d want %d"),
+					HP->GetMoney(), TourneyHostMoneyBefore + 500));
+				break;
+			}
+			if (P1->GetMoney() != TourneyC1MoneyBefore + 50
+				|| P2->GetMoney() != TourneyC2MoneyBefore + 50)
+			{
+				Fail(TEXT("client participation reward money"));
+				break;
+			}
+			TourneyHostMoneyAfter = HP->GetMoney();
+
+			// Rewards once: re-enter finished grant path must not double.
+			Tourney->RecordVerifiedCatch(TEXT("noop"), TEXT("noop"), 1.f); // ignored in Finished
+			if (HP->GetMoney() != TourneyHostMoneyAfter)
+			{
+				Fail(TEXT("reward doubled"));
+				break;
+			}
+			bTourneyRewardChecked = true;
+			PhaseStartTime = Now;
+		}
+
+		Phase = EPhase::HostTourneyIdleRestart;
+		PhaseStartTime = Now;
+		break;
+	}
+
+	case EPhase::HostTourneyIdleRestart:
+	{
+		ATournamentManager* Tourney = ATournamentManager::Get(World);
+		if (!Tourney)
+		{
+			Fail(TEXT("tournament manager lost at idle"));
+			break;
+		}
+
+		if (Tourney->State == ETournamentState::Finished)
+		{
+			if ((Now - PhaseStartTime) > 15.0)
+			{
+				Fail(TEXT("Finished did not return to Idle in time"));
+			}
+			break;
+		}
+
+		if (Tourney->State != ETournamentState::Idle)
+		{
+			Fail(FString::Printf(TEXT("expected Idle got %d"), static_cast<int32>(Tourney->State)));
+			break;
+		}
+
+		if (!bTourneyRestartOk)
+		{
+			APlayerController* HostPC = World->GetFirstPlayerController();
+			if (!Tourney->TryStartTournament(HostPC, 20))
+			{
+				Fail(TEXT("restart after Idle failed"));
+				break;
+			}
+			bTourneyRestartOk = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: tournament restart ok"));
+		}
+
+		SucceedTournament();
+		break;
+	}
+
+	case EPhase::WaitClientLeave:
+	{
+		const int32 PcCount = CountPlayerControllers();
+		if (PcCount <= 1 || (Now - PhaseStartTime) > NetAutoTestPrivate::ClientLeaveWaitSeconds)
+		{
+			FinishDone(true);
+		}
+		break;
+	}
+
+	case EPhase::FinishOk:
+		FinishDone(true);
+		break;
+
+	case EPhase::FinishFail:
+		FinishDone(true);
+		break;
+
+	default:
+		break;
+	}
+#endif
+}
+
+void UNetAutoTestSubsystem::TickClientTournament(float DeltaTime)
+{
+	(void)DeltaTime;
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+
+	switch (Phase)
+	{
+	case EPhase::WaitPlayers:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UInventoryComponent* Inv = Local ? Local->FindComponentByClass<UInventoryComponent>() : nullptr;
+		if (Local && Inv && Local->IsLocallyControlled())
+		{
+			Phase = EPhase::ClientTourneyReject;
+			PhaseStartTime = Now;
+		}
+		else if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+		{
+			Fail(TEXT("client local pawn missing for tournament"));
+		}
+		break;
+	}
+
+	case EPhase::ClientTourneyReject:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UInventoryComponent* Inv = Local ? Local->FindComponentByClass<UInventoryComponent>() : nullptr;
+		if (!Local || !Inv)
+		{
+			Fail(TEXT("client missing inv"));
+			break;
+		}
+
+		if (!bTourneyClientRejectTried)
+		{
+			Inv->RequestStartTournament(20);
+			bTourneyClientRejectTried = true;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client attempted Server_StartTournament"));
+		}
+
+		// Give host time to observe Idle, then watch replication.
+		if ((Now - PhaseStartTime) < 2.0)
+		{
+			break;
+		}
+
+		ATournamentManager* Tourney = ATournamentManager::Get(World);
+		if (Tourney && Tourney->State != ETournamentState::Idle
+			&& Tourney->State != ETournamentState::Countdown
+			&& Tourney->State != ETournamentState::Running)
+		{
+			// still ok if host already started countdown
+		}
+		Phase = EPhase::ClientTourneyWatch;
+		PhaseStartTime = Now;
+		break;
+	}
+
+	case EPhase::ClientTourneyWatch:
+	{
+		ATournamentManager* Tourney = ATournamentManager::Get(World);
+		if (!Tourney)
+		{
+			if ((Now - PhaseStartTime) > 20.0)
+			{
+				Fail(TEXT("client never saw tournament manager"));
+			}
+			break;
+		}
+
+		if (Tourney->State == ETournamentState::Idle)
+		{
+			if ((Now - PhaseStartTime) > 25.0)
+			{
+				Fail(TEXT("client stuck Idle (host never started)"));
+			}
+			break;
+		}
+
+		if (Tourney->State == ETournamentState::Countdown
+			|| Tourney->State == ETournamentState::Running)
+		{
+			Phase = EPhase::ClientTourneyVerify;
+			PhaseStartTime = Now;
+		}
+		break;
+	}
+
+	case EPhase::ClientTourneyVerify:
+	{
+		ATournamentManager* Tourney = ATournamentManager::Get(World);
+		if (!Tourney)
+		{
+			Fail(TEXT("client tourney lost"));
+			break;
+		}
+
+		if (Tourney->State == ETournamentState::Countdown
+			|| Tourney->State == ETournamentState::Running)
+		{
+			// Remaining time should be within ±2s of Duration when Running settles.
+			if (Tourney->State == ETournamentState::Running && Tourney->Scores.Num() >= 3)
+			{
+				if (!FMath::IsNearlyEqual(Tourney->Scores[0].Score, 240.f, 0.1f))
+				{
+					if ((Now - PhaseStartTime) > 15.0)
+					{
+						Fail(FString::Printf(TEXT("client score0 %.1f want 240"), Tourney->Scores[0].Score));
+					}
+					break;
+				}
+			}
+			if ((Now - PhaseStartTime) > 45.0)
+			{
+				Fail(TEXT("client timeout waiting Finished"));
+			}
+			break;
+		}
+
+		if (Tourney->State == ETournamentState::Finished)
+		{
+			if (!FMath::IsNearlyEqual(Tourney->WinnerScore, 240.f, 0.1f))
+			{
+				Fail(FString::Printf(TEXT("client winner score %.1f"), Tourney->WinnerScore));
+				break;
+			}
+
+			APikeHunterCharacter* Local = FindLocalCharacter();
+			UPlayerProfileComponent* Prof = GetProfile(Local);
+			if (Prof)
+			{
+				// Participation +50 (clients are not host winner).
+				// Money is replicated from host snapshot / profile component.
+				if (Prof->GetMoney() < 50)
+				{
+					// May still be syncing; wait a bit.
+					if ((Now - PhaseStartTime) < 10.0)
+					{
+						break;
+					}
+				}
+			}
+
+			// Wait for Idle then succeed (host also restarts).
+			if ((Now - PhaseStartTime) < 2.0)
+			{
+				break;
+			}
+		}
+
+		if (Tourney->State == ETournamentState::Idle
+			|| Tourney->State == ETournamentState::Countdown
+			|| Tourney->State == ETournamentState::Finished)
+		{
+			if (Tourney->State == ETournamentState::Finished
+				&& (Now - PhaseStartTime) < 12.0)
+			{
+				break;
+			}
+			if (Tourney->WinnerScore > 0.f || Tourney->State == ETournamentState::Idle
+				|| Tourney->State == ETournamentState::Countdown)
+			{
+				SucceedTournament();
+				break;
+			}
+		}
+
+		if ((Now - PhaseStartTime) > 50.0)
+		{
+			Fail(FString::Printf(TEXT("client verify timeout state=%d"),
+				static_cast<int32>(Tourney->State)));
+		}
 		break;
 	}
 

@@ -25,6 +25,9 @@ Editör kapalı. Port **7777**. Host ve istemci ayrı `UnrealEditor.exe -game -n
 
 & .\Tools\run_net_test.ps1 -Mode 6
 # gerekirse: -TimeoutSec 240  -Map /Game/Lake/Lvl_Lake01  -Clients 1  -Port 7777
+
+& .\Tools\run_net_test.ps1 -Mode 7 -Clients 2 -TimeoutSec 240
+# canlı turnuva: host + 2 istemci
 ```
 
 Loglar: `PikeHunter\Saved\Logs\net_host.log`, `net_client1.log` (, `net_client2.log` / `net_client3.log`, mod 5'te ayrıca `net_client_reconnect.log`).
@@ -37,6 +40,7 @@ Modlar:
   - **Null LAN aynı makine:** Windows UDP broadcast (`255.255.255.255`) aynı süreçler arası genelde iletilmez; host ayrıca `Saved/PikeLanBeacon.txt` yazar (`127.0.0.1:port`), istemci `FindSessions` sonucuna bunu birleştirir. Gerçek LAN / Steam'de OSS sonucu yeter.
 - `pike.net.autotest 5` = **NET FOUR** — 1 host + 3 istemci (`-Clients 3`, `-TimeoutSec 420`). Her istemci `-PikeNetClient=N` ile ayrı slot (`AutoTest_Net_Client`, `_2`, `_3`), `-PikeNetSeed=5` ile Money 500 / Xp 3000. Eşzamanlı atış (3 yem); C1 Sell, C2/C3 iptal; iki istemci aynı iskeleye biner (`Server_SetBoatInput`); C3 `DONE` + `RECONNECT NOW` + `quit` → betik aynı indeksle `-PikeNetReconnect=1` açar; host `GetNumPlayers` 3→4; host `Server_TravelToLake(lake_02)` (herkes geçer, profiller korunur); `PreLogin` dolu oda `"Room is full"`. Beklenen: host + 3 istemci + reconnect loglarında `NetTest: NET FOUR OK` ve `NetTest: DONE`, `FAIL` yok.
 - `pike.net.autotest 6` = **NET BOARD** — 1 host + 1 istemci; host sunucuda istemci adı için `SubmitVerifiedCatch` (pike 83.4 cm); istemci `Server_RequestLeaderboard(best_length_pike)` → `Client_ReceiveLeaderboard` ile kendi satırını (`bIsLocalPlayer`) görür; istemcide doğrudan `SubmitVerifiedCatch` reddedilir. Beklenen: her iki logda `NetTest: NET BOARD OK` ve `NetTest: DONE`, `FAIL` yok. Tablolar `Saved/Leaderboards/AutoTest/` altında (gerçek `Saved/Leaderboards/*.json` dokunulmaz).
+- `pike.net.autotest 7` = **NET TOURNAMENT** — 1 host + 2 istemci (`-Clients 2`); kısa zamanlayıcı (geri sayım 3 sn, süre 20 sn, bitiş 10 sn). İstemci `Server_StartTournament` reddedilir (`Idle`); host başlatır → `Countdown`→`Running` (replike); host `RecordVerifiedCatch` ile skorlar (host 240, C1 100, C2 190); ikinci start reddedilir; `Finished` kazanan host + ödül (500/300 ve +50), bir kez; `Idle` sonrası yeniden start. Beklenen: üç logda `NetTest: NET TOURNAMENT OK` ve `NetTest: DONE`, `FAIL` yok.
 
 **Steam (Faz 7, yalnız yapılandırma):** `OnlineSubsystemSteam` eklentisini aç, `DefaultEngine.ini` içinde `DefaultPlatformService=Steam` + Steam AppID; oturum kodu aynı kalır (`bLan=false` ile internet araması). Bu görevde Steam **etkin değil**.
 
@@ -98,8 +102,9 @@ Modlar:
 - `pike.fishing.autotest 45` = savaş yok (sayılar etkilenmez); olta/şapka mesh + `Tip` soketi, misina (16 parça), yem float/spoon, 5 tür `AFishVisual` ölçek + karar sonrası yok → `VISUAL OK` (`Lvl_Lake01`)
 - `pike.fishing.autotest 46` = savaş yok; `FCatchValidator` birim testleri (Ok / tür / göl / boy / ağırlık / süre / aralık / rate / öncelik) + canlı `bVerified` ile `BestLengthBySpecies` kapısı → `VALIDATOR OK` (harita gerekmez; autotest'te süre/rate kuralları kapalı, mod 46 canlı bölümü `bEnforce` ile açar)
 - `pike.fishing.autotest 47` = savaş yok; tür başına liderlik tablosu (yerel JSON `Saved/Leaderboards/AutoTest/`), sıralama/güncelleme/50 sınırı/kalıcılık/bozuk JSON, doğrulanmış Sat → tahta, doğrulanmamış girmez, Null → yerel arka uç, Tab **Boards** (8. sayfa, 5 tür sekmesi) → `BOARD OK` (`Lvl_Lake01`; gerçek `Saved/Leaderboards/*.json` ve `Profile.sav` dokunulmaz). Steam `WriteLeaderboards`/`ReadLeaderboardsAroundRank` **sınanmadı** (iskelet + log).
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–47 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
-- Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest|LogPikeLeaderboard"`
+- `pike.fishing.autotest 48` = savaş yok; `FTournamentScoring` birim (en iyi 3, sıfır/negatif yok, eşitlik, `ComputeRewards` 500/300 ve 50) → `TOURNAMENT OK` (harita gerekmez).
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–48 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest|LogPikeLeaderboard|LogPikeTournament"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30/38/39/44 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
 - Harita seçimi: `Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02` (mod 39/44 için `Lvl_Lake03`)
 - Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21, 23, 33, 35 ve 41 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.

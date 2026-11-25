@@ -12,6 +12,7 @@
 #include "Engine/StaticMesh.h"
 #include "PikeHunter.h"
 #include "Boats/BoatRiderComponent.h"
+#include "Competition/TournamentManager.h"
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/FishingComponent.h"
 #include "Fishing/FishingLineComponent.h"
@@ -111,6 +112,34 @@ void APikeHunterCharacter::BeginPlay()
 	Super::BeginPlay();
 	LoadVisualMeshes();
 	ApplyVisualAttachTransforms();
+
+	if (HasAuthority())
+	{
+		ATournamentManager::GetOrSpawn(GetWorld());
+	}
+}
+
+void APikeHunterCharacter::Client_NotifyTournamentReward_Implementation(ETournamentRewardKind Kind)
+{
+	if (ATournamentManager* Tourney = ATournamentManager::Get(GetWorld()))
+	{
+		Tourney->SetLocalRewardKind(Kind);
+	}
+
+	if (!PlayerProfile)
+	{
+		return;
+	}
+	if (Kind == ETournamentRewardKind::Winner)
+	{
+		PlayerProfile->ShowHudMessage(NSLOCTEXT("Tournament", "RewardWinner",
+			"You won +500 coins +300 XP"));
+	}
+	else if (Kind == ETournamentRewardKind::Participant)
+	{
+		PlayerProfile->ShowHudMessage(NSLOCTEXT("Tournament", "RewardPart",
+			"+50 coins participation"));
+	}
 }
 
 void APikeHunterCharacter::LoadVisualMeshes()

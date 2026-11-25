@@ -4,6 +4,8 @@
 #include "Competition/CatchValidator.h"
 #include "Competition/LeaderboardBackend.h"
 #include "Competition/LeaderboardSubsystem.h"
+#include "Competition/TournamentManager.h"
+#include "Competition/TournamentScoring.h"
 #include "Engine/GameInstance.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -911,6 +913,29 @@ void UFishingComponent::BuildLastCatch(float FightSeconds)
 		*RarityToString(Catch.Rarity),
 		Catch.FightSeconds,
 		Catch.bVerified ? 1 : 0);
+
+	// Live tournament: score verified catches immediately (before Keep/Sell).
+	if (Catch.bVerified && Catch.LengthCm > 0.f)
+	{
+		if (ATournamentManager* Tourney = ATournamentManager::Get(GetWorld()))
+		{
+			FString Key = Rec.PlayerKey;
+			FString Name = TEXT("Player");
+			if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+			{
+				Key = ATournamentManager::MakePlayerKeyForPawn(OwnerPawn);
+				if (const APlayerState* PS = OwnerPawn->GetPlayerState())
+				{
+					Name = PS->GetPlayerName();
+				}
+				else if (GetWorld() && GetWorld()->GetNetMode() == NM_Standalone)
+				{
+					Name = TEXT("You");
+				}
+			}
+			Tourney->RecordVerifiedCatch(Key, Name, Catch.LengthCm);
+		}
+	}
 }
 
 void UFishingComponent::StartFight()
@@ -7567,6 +7592,134 @@ void UFishingComponent::AutoTest_RunBoards()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunTournament()
+{
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: TOURNAMENT FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	// Best of 5 catches → top 3 sum; ignore zero/negative; fewer than 3 catches.
+	{
+		TArray<FTournamentEntry> Entries;
+		FTournamentScoring::AddCatch(Entries, TEXT("a"), TEXT("Ali"), 70.f, 1.0);
+		FTournamentScoring::AddCatch(Entries, TEXT("a"), TEXT("Ali"), 80.f, 2.0);
+		FTournamentScoring::AddCatch(Entries, TEXT("a"), TEXT("Ali"), 90.f, 3.0);
+		FTournamentScoring::AddCatch(Entries, TEXT("a"), TEXT("Ali"), 60.f, 4.0);
+		FTournamentScoring::AddCatch(Entries, TEXT("a"), TEXT("Ali"), 100.f, 5.0);
+		FTournamentScoring::AddCatch(Entries, TEXT("a"), TEXT("Ali"), 0.f, 6.0);
+		FTournamentScoring::AddCatch(Entries, TEXT("a"), TEXT("Ali"), -5.f, 7.0);
+		if (Entries.Num() != 1 || Entries[0].CatchCount != 5)
+		{
+			Fail(TEXT("best3 catch count"));
+		}
+		const float Score = FTournamentScoring::Score(Entries[0]);
+		if (!FMath::IsNearlyEqual(Score, 270.f, 0.01f)) // 100+90+80
+		{
+			Fail(*FString::Printf(TEXT("best3 score %.1f want 270"), Score));
+		}
+	}
+
+	{
+		TArray<FTournamentEntry> Entries;
+		FTournamentScoring::AddCatch(Entries, TEXT("b"), TEXT("Bob"), 40.f, 1.0);
+		FTournamentScoring::AddCatch(Entries, TEXT("b"), TEXT("Bob"), 50.f, 2.0);
+		if (Entries.Num() != 1 || !FMath::IsNearlyEqual(FTournamentScoring::Score(Entries[0]), 90.f, 0.01f))
+		{
+			Fail(TEXT("under3 sum"));
+		}
+	}
+
+	// Tie-break: earlier FirstReachedTime wins.
+	{
+		TArray<FTournamentEntry> Entries;
+		FTournamentScoring::AddCatch(Entries, TEXT("early"), TEXT("Early"), 100.f, 1.0);
+		FTournamentScoring::AddCatch(Entries, TEXT("late"), TEXT("Late"), 100.f, 5.0);
+		const TArray<int32> Order = FTournamentScoring::Rank(Entries);
+		if (Order.Num() != 2 || Entries[Order[0]].PlayerKey != TEXT("early"))
+		{
+			Fail(TEXT("tie early FirstReachedTime"));
+		}
+	}
+
+	// Stable name order on equal score + equal time.
+	{
+		TArray<FTournamentEntry> Entries;
+		FTournamentScoring::AddCatch(Entries, TEXT("z"), TEXT("Zed"), 50.f, 1.0);
+		FTournamentScoring::AddCatch(Entries, TEXT("a"), TEXT("Ann"), 50.f, 1.0);
+		const TArray<int32> Order = FTournamentScoring::Rank(Entries);
+		if (Order.Num() != 2 || Entries[Order[0]].PlayerName != TEXT("Ann"))
+		{
+			Fail(TEXT("tie name order"));
+		}
+	}
+
+	// No winner / zero rewards when nobody caught.
+	{
+		TArray<FTournamentEntry> Entries;
+		FTournamentEntry Empty;
+		Empty.PlayerKey = TEXT("x");
+		Empty.PlayerName = TEXT("X");
+		Entries.Add(Empty);
+		const TArray<FTournamentReward> Rewards = FTournamentScoring::ComputeRewards(Entries);
+		if (Rewards.Num() != 1 || Rewards[0].Coins != 0 || Rewards[0].Xp != 0 || Rewards[0].bIsWinner)
+		{
+			Fail(TEXT("no-catch rewards"));
+		}
+	}
+
+	// Solo reward helper: winner 500/300, participant 50, zero-catch 0.
+	{
+		TArray<FTournamentEntry> Entries;
+		FTournamentScoring::AddCatch(Entries, TEXT("w"), TEXT("Win"), 80.f, 1.0);
+		FTournamentScoring::AddCatch(Entries, TEXT("w"), TEXT("Win"), 70.f, 2.0);
+		FTournamentScoring::AddCatch(Entries, TEXT("w"), TEXT("Win"), 90.f, 3.0);
+		FTournamentScoring::AddCatch(Entries, TEXT("p"), TEXT("Part"), 40.f, 4.0);
+		FTournamentEntry Zero;
+		Zero.PlayerKey = TEXT("z");
+		Zero.PlayerName = TEXT("Zero");
+		Entries.Add(Zero);
+
+		const TArray<FTournamentReward> Rewards = FTournamentScoring::ComputeRewards(Entries);
+		bool bWinnerOk = false;
+		bool bPartOk = false;
+		bool bZeroOk = false;
+		for (const FTournamentReward& R : Rewards)
+		{
+			if (R.PlayerKey == TEXT("w"))
+			{
+				bWinnerOk = (R.Coins == 500 && R.Xp == 300 && R.bIsWinner);
+			}
+			else if (R.PlayerKey == TEXT("p"))
+			{
+				bPartOk = (R.Coins == 50 && R.Xp == 0 && !R.bIsWinner);
+			}
+			else if (R.PlayerKey == TEXT("z"))
+			{
+				bZeroOk = (R.Coins == 0 && R.Xp == 0 && !R.bIsWinner);
+			}
+		}
+		if (!bWinnerOk || !bPartOk || !bZeroOk)
+		{
+			Fail(TEXT("ComputeRewards amounts"));
+		}
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: TOURNAMENT OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: TOURNAMENT FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_RunQuest()
 {
 	UQuestComponent* Quests = GetOwner()
@@ -9227,6 +9380,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestBoardsQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running leaderboard checks"));
 					AutoTest_RunBoards();
+				}
+			}
+			else if (AutoTestMode == 48)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestTournamentQueued)
+				{
+					bAutoTestTournamentQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running tournament scoring checks"));
+					AutoTest_RunTournament();
 				}
 			}
 			else

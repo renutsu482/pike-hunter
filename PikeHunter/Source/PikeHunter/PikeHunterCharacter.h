@@ -18,6 +18,7 @@ class UFishingLineComponent;
 class UInventoryComponent;
 class UPlayerProfileComponent;
 class UQuestComponent;
+enum class ETournamentRewardKind : uint8;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -258,5 +259,9 @@ public:
 	UStaticMeshComponent* GetThirdPersonRod() const { return ThirdPersonRod; }
 	UStaticMeshComponent* GetCapMesh() const { return CapMesh; }
 	UFishingLineComponent* GetFishingLineComponent() const { return FishingLineComponent; }
+
+	/** Client: short tournament reward HUD line (winner / participation). */
+	UFUNCTION(Client, Reliable)
+	void Client_NotifyTournamentReward(ETournamentRewardKind Kind);
 
 };

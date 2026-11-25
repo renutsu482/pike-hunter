@@ -3,6 +3,7 @@
 #include "Progression/ProfileHUDWidget.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Boats/BoatRiderComponent.h"
+#include "Competition/TournamentManager.h"
 #include "Fishing/FishActivity.h"
 #include "Fishing/FishingComponent.h"
 #include "Weather/TimeWeatherSubsystem.h"
@@ -155,6 +156,21 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 		.AutoWrapText(true);
 	TransientMessageText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 14));
 
+	TournamentCenterText = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.Justification(ETextJustify::Center)
+		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.95f, 0.55f)))
+		.Visibility(EVisibility::Collapsed)
+		.AutoWrapText(true);
+	TournamentCenterText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 28));
+
+	TournamentPanelText = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.95f, 0.85f)))
+		.Visibility(EVisibility::Collapsed)
+		.AutoWrapText(true);
+	TournamentPanelText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 13));
+
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
 		.VAlign(VAlign_Top)
@@ -236,7 +252,17 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 				[
 					ActivityText.ToSharedRef()
 				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
+				[
+					TournamentPanelText.ToSharedRef()
+				]
 			]
+		]
+		+ SOverlay::Slot()
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Center)
+		[
+			TournamentCenterText.ToSharedRef()
 		];
 }
 
@@ -424,5 +450,104 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		ActivityText->SetText(FText::Format(
 			NSLOCTEXT("ProfileHUD", "ActivityLine", "Bite activity: {0}"), RatingLabel));
 		ActivityText->SetColorAndOpacity(FSlateColor(RatingColor));
+	}
+
+	if (TournamentCenterText.IsValid() && TournamentPanelText.IsValid())
+	{
+		const ATournamentManager* Tourney = ATournamentManager::Get(GetWorld());
+		if (!Tourney || Tourney->State == ETournamentState::Idle)
+		{
+			TournamentCenterText->SetVisibility(EVisibility::Collapsed);
+			TournamentPanelText->SetVisibility(EVisibility::Collapsed);
+		}
+		else if (Tourney->State == ETournamentState::Countdown)
+		{
+			const int32 Sec = FMath::CeilToInt(Tourney->GetRemainingSeconds());
+			TournamentCenterText->SetText(FText::Format(
+				NSLOCTEXT("ProfileHUD", "TourneyCountdown", "Tournament starts in {0}"),
+				FText::AsNumber(Sec)));
+			TournamentCenterText->SetVisibility(EVisibility::Visible);
+			TournamentPanelText->SetVisibility(EVisibility::Collapsed);
+		}
+		else if (Tourney->State == ETournamentState::Running)
+		{
+			TournamentCenterText->SetVisibility(EVisibility::Collapsed);
+			const int32 Remain = FMath::Max(0, FMath::CeilToInt(Tourney->GetRemainingSeconds()));
+			const int32 Mins = Remain / 60;
+			const int32 Secs = Remain % 60;
+			FString Panel = FText::Format(
+				NSLOCTEXT("ProfileHUD", "TourneyRunning", "Tournament  {0}:{1}"),
+				FText::AsNumber(Mins),
+				FText::FromString(FString::Printf(TEXT("%02d"), Secs))).ToString();
+
+			const TArray<FTournamentScoreRow>& Rows = Tourney->Scores;
+			int32 LocalRank = INDEX_NONE;
+			for (int32 i = 0; i < Rows.Num(); ++i)
+			{
+				if (Rows[i].bIsLocal)
+				{
+					LocalRank = i;
+					break;
+				}
+			}
+
+			const int32 ShowCount = FMath::Min(3, Rows.Num());
+			for (int32 i = 0; i < ShowCount; ++i)
+			{
+				const FTournamentScoreRow& R = Rows[i];
+				const FString Line = FString::Printf(TEXT("\n#%d  %s  %.1f cm"),
+					i + 1, *R.PlayerName, R.Score);
+				Panel += Line;
+			}
+			if (LocalRank >= 3)
+			{
+				const FTournamentScoreRow& R = Rows[LocalRank];
+				Panel += FString::Printf(TEXT("\n#%d  %s  %.1f cm"),
+					LocalRank + 1, *R.PlayerName, R.Score);
+			}
+
+			TournamentPanelText->SetText(FText::FromString(Panel));
+			if (LocalRank != INDEX_NONE && LocalRank < 3)
+			{
+				TournamentPanelText->SetColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.92f, 0.45f)));
+			}
+			else
+			{
+				TournamentPanelText->SetColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.95f, 0.85f)));
+			}
+			TournamentPanelText->SetVisibility(EVisibility::Visible);
+		}
+		else if (Tourney->State == ETournamentState::Finished)
+		{
+			const float FinishedElapsed =
+				static_cast<float>(ATournamentManager::FinishedDisplaySeconds) - Tourney->GetRemainingSeconds();
+			if (FinishedElapsed <= 10.f + KINDA_SMALL_NUMBER)
+			{
+				FString Center = FText::Format(
+					NSLOCTEXT("ProfileHUD", "TourneyWinner", "Winner: {0}  {1} cm"),
+					FText::FromString(Tourney->WinnerName.IsEmpty() ? TEXT("-") : Tourney->WinnerName),
+					FText::AsNumber(Tourney->WinnerScore)).ToString();
+
+				const ETournamentRewardKind Kind = Tourney->GetLocalRewardKind();
+				if (Kind == ETournamentRewardKind::Winner)
+				{
+					Center += TEXT("\n");
+					Center += NSLOCTEXT("Tournament", "RewardWinner", "You won +500 coins +300 XP").ToString();
+				}
+				else if (Kind == ETournamentRewardKind::Participant)
+				{
+					Center += TEXT("\n");
+					Center += NSLOCTEXT("Tournament", "RewardPart", "+50 coins participation").ToString();
+				}
+
+				TournamentCenterText->SetText(FText::FromString(Center));
+				TournamentCenterText->SetVisibility(EVisibility::Visible);
+			}
+			else
+			{
+				TournamentCenterText->SetVisibility(EVisibility::Collapsed);
+			}
+			TournamentPanelText->SetVisibility(EVisibility::Collapsed);
+		}
 	}
 }

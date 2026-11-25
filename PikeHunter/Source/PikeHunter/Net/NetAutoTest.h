@@ -26,6 +26,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPikeNetTest, Log, All);
  * Mode 5: FOUR — 1 host + 3 clients: concurrent fish, dual boat, disconnect/reconnect,
  *          host lake travel, full-room PreLogin reject. Statics survive ServerTravel.
  * Mode 6: BOARD — host submits verified catch for client; client RPC fetch + local write reject.
+ * Mode 7: TOURNAMENT — host + 2 clients: start reject, countdown/running sync, scores, rewards.
  */
 UCLASS()
 class UNetAutoTestSubsystem : public UTickableWorldSubsystem
@@ -138,7 +139,18 @@ private:
 		HostBoardSubmit,
 		HostBoardWaitClient,
 		ClientBoardRequest,
-		ClientBoardVerify
+		ClientBoardVerify,
+
+		// Mode 7 host / client (tournament)
+		HostTourneyRejectCheck,
+		HostTourneyStart,
+		HostTourneyRunning,
+		HostTourneyScores,
+		HostTourneyWaitFinish,
+		HostTourneyIdleRestart,
+		ClientTourneyReject,
+		ClientTourneyWatch,
+		ClientTourneyVerify
 	};
 
 	void TickHostBasic(float DeltaTime);
@@ -153,9 +165,12 @@ private:
 	void TickClientFour(float DeltaTime);
 	void TickHostBoard(float DeltaTime);
 	void TickClientBoard(float DeltaTime);
+	void TickHostTournament(float DeltaTime);
+	void TickClientTournament(float DeltaTime);
 	void SucceedSession();
 	void SucceedFour();
 	void SucceedBoard();
+	void SucceedTournament();
 	void FinishDoneReconnect();
 	void RunSessionUnitChecks();
 	void RunFullRoomUnitCheck();
@@ -245,6 +260,16 @@ private:
 	bool bBoardRequestSent = false;
 	bool bBoardClientWriteTried = false;
 	FString BoardClientPlayerName;
+	bool bTourneyClientRejectTried = false;
+	bool bTourneyHostStarted = false;
+	bool bTourneyCatchesAdded = false;
+	bool bTourneySecondStartTried = false;
+	bool bTourneyRewardChecked = false;
+	bool bTourneyRestartOk = false;
+	int32 TourneyHostMoneyBefore = 0;
+	int32 TourneyC1MoneyBefore = 0;
+	int32 TourneyC2MoneyBefore = 0;
+	int32 TourneyHostMoneyAfter = 0;
 	double SessionFindStartedAt = 0.0;
 	double SessionLastFindAt = 0.0;
 

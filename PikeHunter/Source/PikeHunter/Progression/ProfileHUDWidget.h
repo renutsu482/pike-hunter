@@ -60,6 +60,8 @@ private:
 	TSharedPtr<STextBlock> BoatSpeedText;
 	TSharedPtr<STextBlock> ZoneText;
 	TSharedPtr<STextBlock> ActivityText;
+	TSharedPtr<STextBlock> TournamentCenterText;
+	TSharedPtr<STextBlock> TournamentPanelText;
 	TSharedPtr<STextBlock> TransientMessageText;
 
 	float LevelUpSecondsRemaining = 0.f;

@@ -198,6 +198,15 @@ public:
 	/** Local entry for tests / net: request a specific board. */
 	void RequestLeaderboard(FName BoardId);
 
+	/** Online page: 0=5min, 1=10min, 2=15min duration choice. */
+	int32 GetTournamentDurationChoiceIndex() const { return TournamentDurationChoiceIndex; }
+
+	/** Local / tests: request host to start a tournament (rejected if not host). */
+	void RequestStartTournament(int32 DurationSeconds);
+
+	UFUNCTION(Server, Reliable)
+	void Server_StartTournament(int32 DurationSeconds);
+
 protected:
 
 	UFUNCTION(Server, Reliable)
@@ -249,6 +258,9 @@ protected:
 
 	/** Boards page species tab (0..4). */
 	int32 BoardsSpeciesIndex = 0;
+
+	/** Online page tournament duration: 0=5, 1=10, 2=15 minutes. */
+	int32 TournamentDurationChoiceIndex = 1;
 
 	/** Last leaderboard payload for Boards UI / net tests. */
 	FName CachedLeaderboardBoardId = NAME_None;
