@@ -72,7 +72,7 @@ APikeHunterCharacter::APikeHunterCharacter()
 	static const FName HeadSocket(TEXT("head"));
 
 	FirstPersonRod = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FirstPersonRod"));
-	FirstPersonRod->SetupAttachment(FirstPersonMesh, HandGripR);
+	FirstPersonRod->SetupAttachment(FirstPersonCameraComponent);
 	FirstPersonRod->SetOnlyOwnerSee(true);
 	FirstPersonRod->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
 	FirstPersonRod->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -120,10 +120,13 @@ void APikeHunterCharacter::LoadVisualMeshes()
 		if (FirstPersonRod)
 		{
 			FirstPersonRod->SetStaticMesh(RodMesh);
+			// SetStaticMesh can restore mesh collision defaults; keep visuals non-blocking.
+			FirstPersonRod->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
 		if (ThirdPersonRod)
 		{
 			ThirdPersonRod->SetStaticMesh(RodMesh);
+			ThirdPersonRod->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
 	}
 	else
@@ -136,6 +139,7 @@ void APikeHunterCharacter::LoadVisualMeshes()
 		if (CapMesh)
 		{
 			CapMesh->SetStaticMesh(Cap);
+			CapMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
 	}
 	else

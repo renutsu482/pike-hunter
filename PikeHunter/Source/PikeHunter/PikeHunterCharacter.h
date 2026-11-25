@@ -58,7 +58,7 @@ class APikeHunterCharacter : public ACharacter
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boats", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UBoatRiderComponent> BoatRiderComponent;
 
-	/** First-person rod (owner only), attached to FirstPersonMesh HandGrip_R. */
+	/** First-person rod (owner only), attached to the first-person camera. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Visuals", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UStaticMeshComponent> FirstPersonRod;
 
@@ -165,12 +165,12 @@ public:
 
 	virtual void BeginPlay() override;
 
-	/** Relative attach transform for the first-person rod (tune in BP). */
+	/** Relative attach transform for the first-person rod vs camera (tune in BP). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Visuals")
-	FVector RodFPLocation = FVector::ZeroVector;
+	FVector RodFPLocation = FVector(55.f, 24.f, -30.f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Visuals")
-	FRotator RodFPRotation = FRotator(20.f, 0.f, 0.f);
+	FRotator RodFPRotation = FRotator(18.f, -6.f, 0.f);
 
 	/** Relative attach transform for the third-person rod (tune in BP). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Visuals")
