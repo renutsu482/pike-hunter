@@ -2,6 +2,24 @@
 
 Unreal Editor kapalıyken çalıştır. Harita: `Lvl_Lake01` (oyuncu güney kıyıda, +Y'ye bakar; tam güçte yem suya düşer).
 
+## Ağ testi (iki süreç, listen server + istemci)
+
+Editör kapalı. Port **7777**. Host ve istemci ayrı `UnrealEditor.exe -game -nullrhi` süreçleri; her biri `pike.net.autotest N` çalıştırır ve log'a `NetTest: ...` yazar. İkisinde de sonda `NetTest: DONE` olmalı.
+
+```powershell
+& .\Tools\run_net_test.ps1 -Mode 1
+# gerekirse: -TimeoutSec 240  -Map /Game/Lake/Lvl_Lake01  -Clients 1  -Port 7777
+```
+
+Loglar: `PikeHunter\Saved\Logs\net_host.log`, `net_client1.log`.
+
+Modlar:
+- `pike.net.autotest 1` = **BASIC** — iki `APikeHunterCharacter` + iki PC; zaman/hava senkronu (host `8.0` + `rain`, istemci ≤10 sn); uzak pawn hareketi (≤150 cm / 5 sn); uzak pawn'da HUD/girdi yok; istemci `ToggleBoat` → `Server_ToggleBoat` (uzaksa red, iskele+tekne hazırsa biner, `ABoat` + `RiderPawn` replike). Beklenen: her iki logda `NetTest: BASIC OK` ve `NetTest: DONE`, `FAIL` yok.
+
+Kayıt: net autotest açıkken yuvalar `AutoTest_Net_Host` (listen server) / `AutoTest_Net_Client` (istemci süreci). Gerçek `Profile.sav` dokunulmaz. `pike.fishing.autotest` altyapısından ayrıdır.
+
+Not: süreçler bazen geç açılır; zaman aşımı için `-TimeoutSec 240` kullan. Host `DONE`'u istemci ayrıldıktan (veya kısa beklemeden) sonra yazar; istemci `DONE` sonrası `quit` eder.
+
 ## Komut (PowerShell)
 
 ```powershell

@@ -48,6 +48,9 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+	/** True when this component created a local inventory/shop widget (never on remote pawns). */
+	bool HasLocalInventoryHUD() const { return InventoryHUD != nullptr; }
+
 	const UEquipmentCatalog* ResolveCatalog() const;
 
 	/**

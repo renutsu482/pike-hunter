@@ -202,7 +202,12 @@ public:
 	 */
 	bool TryStartupLakeTravel();
 
-	/** Active slot: AutoTest_Profile when pike.fishing.autotest > 0, else Profile. */
+	/**
+	 * Active slot:
+	 * - AutoTest_Net_Host / AutoTest_Net_Client when pike.net.autotest > 0
+	 * - AutoTest_Profile when pike.fishing.autotest > 0
+	 * - Profile otherwise
+	 */
 	FString GetSaveSlotName() const;
 
 	/** Delete a save slot (helper around UGameplayStatics::DeleteGameInSlot). */
@@ -210,6 +215,15 @@ public:
 
 	/** Server: reset money/XP/catches/trophies to StartingMoney defaults (no disk I/O). */
 	void ResetProfileToDefaults();
+
+	/** True when this component created a local Profile HUD (never on remote pawns). */
+	bool HasLocalProfileHUD() const { return ProfileHUD != nullptr; }
+
+	/**
+	 * True when this pawn should read/write a save slot.
+	 * Listen-server remote pawns use defaults only (no disk I/O).
+	 */
+	bool ShouldPersistToDisk() const;
 
 protected:
 

@@ -89,4 +89,10 @@ public:
 
 	/** Slot used by pike.fishing.autotest so tests never touch the real Profile. */
 	static const FString AutoTestSlotName;
+
+	/** Slot used by listen-server host during pike.net.autotest. */
+	static const FString AutoTestNetHostSlotName;
+
+	/** Slot used by the client process during pike.net.autotest. */
+	static const FString AutoTestNetClientSlotName;
 };

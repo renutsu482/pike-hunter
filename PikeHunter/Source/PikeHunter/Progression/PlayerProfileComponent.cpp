@@ -39,9 +39,9 @@ namespace PlayerProfilePrivate
 		return Fallback;
 	}
 
-	int32 GetAutoTestMode()
+	int32 ParseAutoTestCVar(const TCHAR* Key)
 	{
-		if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("pike.fishing.autotest")))
+		if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Key))
 		{
 			const int32 FromCVar = CVar->GetInt();
 			if (FromCVar > 0)
@@ -51,14 +51,12 @@ namespace PlayerProfilePrivate
 		}
 
 		// -ExecCmds often applies after BeginPlay; parse the raw command line so
-		// LoadProfile picks AutoTest_Profile before any disk I/O.
+		// LoadProfile picks the autotest slot before any disk I/O.
 		const FString Cmd = FCommandLine::Get();
-		const FString Key = TEXT("pike.fishing.autotest");
 		const int32 Idx = Cmd.Find(Key, ESearchCase::IgnoreCase);
 		if (Idx != INDEX_NONE)
 		{
-			const FString After = Cmd.Mid(Idx + Key.Len()).TrimStart();
-			// Forms: "9", "=9", " 9" inside ExecCmds="..."
+			const FString After = Cmd.Mid(Idx + FCString::Strlen(Key)).TrimStart();
 			FString Number = After;
 			if (Number.StartsWith(TEXT("=")))
 			{
@@ -67,6 +65,16 @@ namespace PlayerProfilePrivate
 			return FCString::Atoi(*Number);
 		}
 		return 0;
+	}
+
+	int32 GetAutoTestMode()
+	{
+		return ParseAutoTestCVar(TEXT("pike.fishing.autotest"));
+	}
+
+	int32 GetNetAutoTestMode()
+	{
+		return ParseAutoTestCVar(TEXT("pike.net.autotest"));
 	}
 
 #if !UE_BUILD_SHIPPING
@@ -135,6 +143,35 @@ void UPlayerProfileComponent::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(UPlayerProfileComponent, SpeciesRecords);
 }
 
+bool UPlayerProfileComponent::ShouldPersistToDisk() const
+{
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (!OwnerPawn || !OwnerPawn->HasAuthority() || !OwnerPawn->IsPlayerControlled())
+	{
+		return false;
+	}
+
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	const ENetMode NetMode = World->GetNetMode();
+	if (NetMode == NM_Client)
+	{
+		return false;
+	}
+
+	// Listen-server remote pawns must not read/write the host's save slot.
+	if (NetMode == NM_ListenServer && !OwnerPawn->IsLocallyControlled())
+	{
+		return false;
+	}
+
+	return true;
+}
+
 void UPlayerProfileComponent::BeginPlay()
 {
 	Super::BeginPlay();
@@ -146,35 +183,49 @@ void UPlayerProfileComponent::BeginPlay()
 
 	if (bServerPlayer)
 	{
-#if !UE_BUILD_SHIPPING
-		// Autotest modes (except persistence follow-ups) start from a clean AutoTest_Profile slot.
-		const int32 AutoTestMode = PlayerProfilePrivate::GetAutoTestMode();
-		if (AutoTestMode > 0
-			&& AutoTestMode != 10
-			&& AutoTestMode != 12
-			&& AutoTestMode != 15
-			&& AutoTestMode != 21
-			&& AutoTestMode != 23
-			&& AutoTestMode != 33
-			&& AutoTestMode != 35
-			&& AutoTestMode != 41)
-		{
-			DeleteSlot(GetSaveSlotName());
-		}
-#endif
-		LoadProfile();
-
-		// Prefer traveling to the saved lake before syncing LastLakeId to the current map.
-		if (!TryStartupLakeTravel())
+		if (ShouldPersistToDisk())
 		{
 #if !UE_BUILD_SHIPPING
-			// Autotest needs the raw saved LastLakeId (e.g. mode 23). Syncing from the
-			// current map would overwrite lake_02 with lake_01. Mode 37 calls Sync explicitly.
-			if (PlayerProfilePrivate::GetAutoTestMode() <= 0)
-#endif
+			// Autotest modes (except persistence follow-ups) start from a clean slot.
+			const int32 AutoTestMode = PlayerProfilePrivate::GetAutoTestMode();
+			const int32 NetAutoTestMode = PlayerProfilePrivate::GetNetAutoTestMode();
+			if (NetAutoTestMode > 0)
 			{
-				SyncLastLakeIdFromWorld();
+				DeleteSlot(GetSaveSlotName());
 			}
+			else if (AutoTestMode > 0
+				&& AutoTestMode != 10
+				&& AutoTestMode != 12
+				&& AutoTestMode != 15
+				&& AutoTestMode != 21
+				&& AutoTestMode != 23
+				&& AutoTestMode != 33
+				&& AutoTestMode != 35
+				&& AutoTestMode != 41)
+			{
+				DeleteSlot(GetSaveSlotName());
+			}
+#endif
+			LoadProfile();
+
+			// Prefer traveling to the saved lake before syncing LastLakeId to the current map.
+			if (!TryStartupLakeTravel())
+			{
+#if !UE_BUILD_SHIPPING
+				// Autotest needs the raw saved LastLakeId (e.g. mode 23). Syncing from the
+				// current map would overwrite lake_02 with lake_01. Mode 37 calls Sync explicitly.
+				if (PlayerProfilePrivate::GetAutoTestMode() <= 0
+					&& PlayerProfilePrivate::GetNetAutoTestMode() <= 0)
+#endif
+				{
+					SyncLastLakeIdFromWorld();
+				}
+			}
+		}
+		else
+		{
+			// Remote listen-server pawn: default profile only (sync comes in step 5.2).
+			ResetProfileToDefaults();
 		}
 	}
 
@@ -206,8 +257,7 @@ void UPlayerProfileComponent::BeginPlay()
 
 void UPlayerProfileComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	APawn* OwnerPawn = Cast<APawn>(GetOwner());
-	if (OwnerPawn && OwnerPawn->HasAuthority() && OwnerPawn->IsPlayerControlled())
+	if (ShouldPersistToDisk())
 	{
 		SaveProfile();
 	}
@@ -228,6 +278,15 @@ const UProgressionData* UPlayerProfileComponent::ResolveProgressionData() const
 
 FString UPlayerProfileComponent::GetSaveSlotName() const
 {
+	if (PlayerProfilePrivate::GetNetAutoTestMode() > 0)
+	{
+		const UWorld* World = GetWorld();
+		if (World && World->GetNetMode() == NM_Client)
+		{
+			return UPikeSaveGame::AutoTestNetClientSlotName;
+		}
+		return UPikeSaveGame::AutoTestNetHostSlotName;
+	}
 	if (PlayerProfilePrivate::GetAutoTestMode() > 0)
 	{
 		return UPikeSaveGame::AutoTestSlotName;
@@ -310,6 +369,11 @@ bool UPlayerProfileComponent::SaveProfile()
 {
 	AActor* OwnerActor = GetOwner();
 	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return false;
+	}
+
+	if (!ShouldPersistToDisk())
 	{
 		return false;
 	}
@@ -411,7 +475,8 @@ bool UPlayerProfileComponent::TryStartupLakeTravel()
 		return false;
 	}
 
-	if (PlayerProfilePrivate::GetAutoTestMode() > 0)
+	if (PlayerProfilePrivate::GetAutoTestMode() > 0
+		|| PlayerProfilePrivate::GetNetAutoTestMode() > 0)
 	{
 		return false;
 	}
@@ -465,6 +530,11 @@ bool UPlayerProfileComponent::LoadProfile()
 {
 	AActor* OwnerActor = GetOwner();
 	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return false;
+	}
+
+	if (!ShouldPersistToDisk())
 	{
 		return false;
 	}
