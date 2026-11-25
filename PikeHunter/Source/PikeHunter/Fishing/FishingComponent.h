@@ -111,6 +111,17 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+#if !UE_BUILD_SHIPPING
+	/** Host helpers for pike.net.autotest mode 2 (authority only). */
+	void NetTest_EnsureLureInWater();
+	void NetTest_ForceBiteNow();
+	void NetTest_ForceLandCatch();
+	/** From FishBiting or Fighting: end in CatchScreen. */
+	void NetTest_ForceHookAndLand();
+	void NetTest_ForceCastIntoWater();
+	void NetTest_CancelToIdle();
+#endif
+
 	/** Replicated fight readouts for HUD / clients (no OnRep). */
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
 	float FightTension = 0.f;
@@ -433,6 +444,15 @@ protected:
 	/** True when running any autotest mode (fixed RNG seed). */
 	bool IsAutoTestActive() const;
 #endif
+
+	/**
+	 * Server RPC guard: component owner must be an authority-possessed player pawn.
+	 * Unreal already drops cross-owner Server RPCs; this rejects stray direct calls.
+	 */
+	bool EnsureOwningPlayerAuthority() const;
+
+	/** Push owner actor net update after fishing state changes (snappier client HUD). */
+	void MarkFishingNetDirty();
 
 	UPROPERTY(ReplicatedUsing=OnRep_State, VisibleAnywhere, BlueprintReadOnly, Category="Fishing")
 	EFishingState State = EFishingState::Idle;

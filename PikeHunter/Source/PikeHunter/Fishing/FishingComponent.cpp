@@ -60,19 +60,22 @@ void UFishingComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
+	// Visible to everyone: cast/bite state and the active lure (other players see the bobber).
 	DOREPLIFETIME(UFishingComponent, State);
 	DOREPLIFETIME(UFishingComponent, ChargeStartServerTime);
 	DOREPLIFETIME(UFishingComponent, ActiveLure);
-	DOREPLIFETIME(UFishingComponent, FightTension);
-	DOREPLIFETIME(UFishingComponent, FightStamina);
-	DOREPLIFETIME(UFishingComponent, FightDistanceAlpha);
-	DOREPLIFETIME(UFishingComponent, DragSetting);
-	DOREPLIFETIME(UFishingComponent, FightPhase);
-	DOREPLIFETIME(UFishingComponent, bReelHeld);
-	DOREPLIFETIME(UFishingComponent, LastLossReason);
-	DOREPLIFETIME(UFishingComponent, LastFightResultBanner);
-	DOREPLIFETIME(UFishingComponent, LastCatch);
 	DOREPLIFETIME(UFishingComponent, ActiveZoneId);
+
+	// Owner-only HUD fight/catch readouts (other clients keep defaults on this pawn).
+	DOREPLIFETIME_CONDITION(UFishingComponent, FightTension, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, FightStamina, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, FightDistanceAlpha, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, DragSetting, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, FightPhase, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, bReelHeld, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, LastLossReason, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, LastFightResultBanner, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, LastCatch, COND_OwnerOnly);
 }
 
 void UFishingComponent::BeginPlay()
@@ -193,6 +196,26 @@ void UFishingComponent::ReleaseFish()
 // Server logic
 // ---------------------------------------------------------------------------
 
+bool UFishingComponent::EnsureOwningPlayerAuthority() const
+{
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (!OwnerPawn || !OwnerPawn->HasAuthority())
+	{
+		return false;
+	}
+
+	const AController* Controller = OwnerPawn->GetController();
+	return Controller != nullptr && Controller->IsPlayerController();
+}
+
+void UFishingComponent::MarkFishingNetDirty()
+{
+	if (AActor* OwnerActor = GetOwner())
+	{
+		OwnerActor->ForceNetUpdate();
+	}
+}
+
 bool UFishingComponent::CanStartCast() const
 {
 	EFishingState Effective = State;
@@ -221,12 +244,18 @@ bool UFishingComponent::CanStartCast() const
 
 void UFishingComponent::Server_StartCharge_Implementation()
 {
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
 	// A lure resting on the ground is simply picked up, so the player can cast again without reeling in.
 	// A lure floating in water must be reeled in first (fishing flow).
 	if (State == EFishingState::LureLanded)
 	{
 		DestroyActiveLure();
 		State = EFishingState::Idle;
+		MarkFishingNetDirty();
 	}
 
 	if (State != EFishingState::Idle)
@@ -253,11 +282,17 @@ void UFishingComponent::Server_StartCharge_Implementation()
 
 	ChargeStartServerTime = static_cast<float>(GetServerNow());
 	State = EFishingState::Charging;
+	MarkFishingNetDirty();
 	UE_LOG(LogPikeFishing, Verbose, TEXT("Charge started at server time %.3f"), ChargeStartServerTime);
 }
 
 void UFishingComponent::Server_ReleaseCast_Implementation()
 {
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
 	if (State != EFishingState::Charging)
 	{
 		return;
@@ -306,6 +341,7 @@ void UFishingComponent::Server_ReleaseCast_Implementation()
 
 	ActiveLure = NewLure;
 	State = EFishingState::LureInFlight;
+	MarkFishingNetDirty();
 
 	// If the lure does not land or reach water in time, it is picked up automatically.
 	World->GetTimerManager().SetTimer(FlightTimerHandle, this, &UFishingComponent::HandleFlightTimeExpired, RodData->MaxLureFlightTimeSeconds, false);
@@ -327,6 +363,11 @@ void UFishingComponent::Server_ReleaseCast_Implementation()
 
 void UFishingComponent::Server_ReelHold_Implementation()
 {
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
 	if (State == EFishingState::Fighting)
 	{
 		bReelHeld = true;
@@ -363,15 +404,26 @@ void UFishingComponent::Server_ReelHold_Implementation()
 	ClearBiteTimers();
 	DestroyActiveLure();
 	State = EFishingState::Idle;
+	MarkFishingNetDirty();
 }
 
 void UFishingComponent::Server_ReelRelease_Implementation()
 {
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
 	bReelHeld = false;
 }
 
 void UFishingComponent::Server_DragUp_Implementation()
 {
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
 	if (!RodData)
 	{
 		return;
@@ -382,6 +434,11 @@ void UFishingComponent::Server_DragUp_Implementation()
 
 void UFishingComponent::Server_DragDown_Implementation()
 {
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
 	if (!RodData)
 	{
 		return;
@@ -398,10 +455,16 @@ void UFishingComponent::ReturnToIdleAfterDecision()
 	FightDistanceAlpha = 0.f;
 	bReelHeld = false;
 	State = EFishingState::Idle;
+	MarkFishingNetDirty();
 }
 
 void UFishingComponent::Server_SellFish_Implementation()
 {
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
 	if (State != EFishingState::CatchScreen)
 	{
 		return;
@@ -443,6 +506,11 @@ void UFishingComponent::Server_SellFish_Implementation()
 
 void UFishingComponent::Server_TrophyFish_Implementation()
 {
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
 	if (State != EFishingState::CatchScreen)
 	{
 		return;
@@ -492,6 +560,11 @@ void UFishingComponent::Server_TrophyFish_Implementation()
 
 void UFishingComponent::Server_ReleaseFish_Implementation()
 {
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
 	if (State != EFishingState::CatchScreen)
 	{
 		return;
@@ -658,6 +731,7 @@ void UFishingComponent::StartFight()
 	FightStartServerTime = GetServerNow();
 
 	State = EFishingState::Fighting;
+	MarkFishingNetDirty();
 	UE_LOG(LogPikeFishing, Log, TEXT("Tackle: drag %.1f kg, reel %.1f kg @ %.0f cm/s, line %.0f kg / %.0f cm, tooth %.0f%%"),
 		ActiveFightTackle.MaxDragKg,
 		ActiveFightTackle.ReelPowerKg,
@@ -712,10 +786,12 @@ void UFishingComponent::FinishFight(EFishingState EndState, bool bLostToSlack, E
 	{
 		BuildLastCatch(FightSeconds);
 		State = EFishingState::CatchScreen;
+		MarkFishingNetDirty();
 		return;
 	}
 
 	State = EndState;
+	MarkFishingNetDirty();
 
 	const float DisplaySeconds = RodData ? RodData->EndStateDisplaySeconds : 2.5f;
 	if (UWorld* World = GetWorld())
@@ -755,6 +831,7 @@ void UFishingComponent::HandleLureLanded()
 	{
 		ClearFlightTimer();
 		State = EFishingState::LureLanded;
+		MarkFishingNetDirty();
 	}
 }
 
@@ -765,6 +842,7 @@ void UFishingComponent::HandleLureEnteredWater()
 		ClearFlightTimer();
 		ResolveActiveOffshoreZone();
 		State = EFishingState::LureInWater;
+		MarkFishingNetDirty();
 		ScheduleBite();
 	}
 }
@@ -791,7 +869,19 @@ void UFishingComponent::ScheduleBite()
 		MaxWait = MinWait;
 	}
 
-	const float WaitSeconds = FMath::FRandRange(MinWait, MaxWait);
+	float WaitSeconds = FMath::FRandRange(MinWait, MaxWait);
+
+#if !UE_BUILD_SHIPPING
+	// Net fishing autotest: force a short deterministic wait (host will also ForceBiteNow).
+	if (const IConsoleVariable* NetCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("pike.net.autotest")))
+	{
+		if (NetCVar->GetInt() == 2)
+		{
+			WaitSeconds = 0.4f;
+		}
+	}
+#endif
+
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().SetTimer(BiteWaitTimerHandle, this, &UFishingComponent::HandleBiteStart, WaitSeconds, false);
@@ -817,6 +907,7 @@ void UFishingComponent::HandleBiteStart()
 	ActiveFishData = SelectSpeciesForBite();
 
 	State = EFishingState::FishBiting;
+	MarkFishingNetDirty();
 	ActiveLure->SetBiting(true);
 	BiteStartServerTime = GetServerNow();
 
@@ -1325,6 +1416,201 @@ void UFishingComponent::OnRep_State()
 bool UFishingComponent::IsAutoTestActive() const
 {
 	return CVarFishingAutoTest.GetValueOnGameThread() > 0;
+}
+
+void UFishingComponent::NetTest_EnsureLureInWater()
+{
+	AActor* OwnerActor = GetOwner();
+	UWorld* World = GetWorld();
+	if (!OwnerActor || !OwnerActor->HasAuthority() || !World || !ActiveLure)
+	{
+		return;
+	}
+
+	if (State == EFishingState::LureInWater
+		|| State == EFishingState::FishBiting
+		|| State == EFishingState::Fighting
+		|| State == EFishingState::CatchScreen)
+	{
+		return;
+	}
+
+	if (State != EFishingState::LureInFlight && State != EFishingState::LureLanded)
+	{
+		return;
+	}
+
+	AFishingWater* Water = nullptr;
+	for (TActorIterator<AFishingWater> It(World); It; ++It)
+	{
+		Water = *It;
+		break;
+	}
+	if (!Water)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("NetTest_EnsureLureInWater: no AFishingWater"));
+		return;
+	}
+
+	ClearFlightTimer();
+	const float SurfaceZ = Water->GetSurfaceWorldZ();
+	const FVector DropLoc(0.f, 5500.f, SurfaceZ);
+	ActiveLure->SetActorLocation(DropLoc, false, nullptr, ETeleportType::TeleportPhysics);
+	if (!ActiveLure->bInWater)
+	{
+		ActiveLure->EnterWater(Water);
+	}
+
+	if (State != EFishingState::LureInWater)
+	{
+		ResolveActiveOffshoreZone();
+		State = EFishingState::LureInWater;
+		MarkFishingNetDirty();
+		ScheduleBite();
+	}
+
+	UE_LOG(LogPikeFishing, Log, TEXT("NetTest: lure forced into water at %s"), *DropLoc.ToCompactString());
+}
+
+void UFishingComponent::NetTest_ForceBiteNow()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return;
+	}
+
+	if (State != EFishingState::LureInWater)
+	{
+		return;
+	}
+
+	ClearBiteTimers();
+	HandleBiteStart();
+	UE_LOG(LogPikeFishing, Log, TEXT("NetTest: forced bite now"));
+}
+
+void UFishingComponent::NetTest_ForceLandCatch()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return;
+	}
+
+	if (State != EFishingState::Fighting)
+	{
+		return;
+	}
+
+	FinishFight(EFishingState::Landed, false, ELossReason::LineSnapped);
+	UE_LOG(LogPikeFishing, Log, TEXT("NetTest: forced Landed / CatchScreen"));
+}
+
+void UFishingComponent::NetTest_ForceHookAndLand()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return;
+	}
+
+	if (State == EFishingState::FishBiting)
+	{
+		ClearBiteTimers();
+		if (ActiveLure)
+		{
+			ActiveLure->SetBiting(false);
+		}
+		StartFight();
+	}
+
+	if (State == EFishingState::Fighting)
+	{
+		FinishFight(EFishingState::Landed, false, ELossReason::LineSnapped);
+		UE_LOG(LogPikeFishing, Log, TEXT("NetTest: forced hook+Landed / CatchScreen"));
+	}
+}
+
+void UFishingComponent::NetTest_ForceCastIntoWater()
+{
+	AActor* OwnerActor = GetOwner();
+	UWorld* World = GetWorld();
+	APawn* OwnerPawn = Cast<APawn>(OwnerActor);
+	if (!OwnerActor || !OwnerActor->HasAuthority() || !World || !OwnerPawn || !RodData || !RodData->LureClass)
+	{
+		return;
+	}
+
+	if (State != EFishingState::Idle && State != EFishingState::LureLanded)
+	{
+		return;
+	}
+
+	DestroyActiveLure();
+
+	AFishingWater* Water = nullptr;
+	for (TActorIterator<AFishingWater> It(World); It; ++It)
+	{
+		Water = *It;
+		break;
+	}
+	if (!Water)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("NetTest_ForceCastIntoWater: no water"));
+		return;
+	}
+
+	const float SurfaceZ = Water->GetSurfaceWorldZ();
+	const FVector SpawnLoc(0.f, 5500.f, SurfaceZ);
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.Owner = OwnerPawn;
+	SpawnParams.Instigator = OwnerPawn;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	ALure* NewLure = World->SpawnActor<ALure>(RodData->LureClass, SpawnLoc, FRotator::ZeroRotator, SpawnParams);
+	if (!NewLure)
+	{
+		return;
+	}
+
+	NewLure->OnLureLanded.AddDynamic(this, &UFishingComponent::HandleLureLanded);
+	NewLure->OnLureEnteredWater.AddDynamic(this, &UFishingComponent::HandleLureEnteredWater);
+	NewLure->Launch(FVector::ZeroVector, 0.f, OwnerPawn);
+	ActiveLure = NewLure;
+	State = EFishingState::LureInFlight;
+	MarkFishingNetDirty();
+	NewLure->EnterWater(Water);
+	if (State != EFishingState::LureInWater)
+	{
+		ResolveActiveOffshoreZone();
+		State = EFishingState::LureInWater;
+		MarkFishingNetDirty();
+		ScheduleBite();
+	}
+	UE_LOG(LogPikeFishing, Log, TEXT("NetTest: host forced cast into water"));
+}
+
+void UFishingComponent::NetTest_CancelToIdle()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return;
+	}
+
+	ClearFlightTimer();
+	ClearBiteTimers();
+	ClearEndStateTimer();
+	DestroyActiveLure();
+	ActiveFishData = nullptr;
+	FightTension = 0.f;
+	FightStamina = 1.f;
+	FightDistanceAlpha = 0.f;
+	bReelHeld = false;
+	State = EFishingState::Idle;
+	MarkFishingNetDirty();
+	UE_LOG(LogPikeFishing, Log, TEXT("NetTest: cancelled to Idle"));
 }
 
 void UFishingComponent::AutoTest_ReleaseCast()

@@ -236,6 +236,7 @@ void UBoatRiderComponent::ServerBoard(ABoatDock* Dock)
 
 	Boat->RiderPawn = Character;
 	Boat->SetDriverInput(0.f, 0.f);
+	Boat->ForceNetUpdate();
 	bOnBoat = true;
 
 	UE_LOG(LogPikeBoatRider, Log, TEXT("Boarded boat %s at dock"), *WantedId.ToString());

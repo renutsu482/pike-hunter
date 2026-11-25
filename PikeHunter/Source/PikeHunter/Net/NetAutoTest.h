@@ -1,4 +1,4 @@
-// Pike Hunter - two-process listen server / client network autotest (phase 5.1).
+// Pike Hunter - two/three-process listen server / client network autotest (phase 5).
 
 #pragma once
 
@@ -7,14 +7,17 @@
 #include "NetAutoTest.generated.h"
 
 class ABoatDock;
+class ALure;
 class APikeHunterCharacter;
+class UFishingComponent;
+class UPlayerProfileComponent;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogPikeNetTest, Log, All);
 
 /**
  * Tickable world subsystem driven by CVar pike.net.autotest (non-shipping).
- * Mode 1: BASIC — two pawns visible, time/weather sync, movement, local-only UI,
- * server-authoritative boat boarding via Server_ToggleBoat.
+ * Mode 1: BASIC — pawns, weather, move, local-only UI, boat boarding.
+ * Mode 2: FISHING — cast/bite/fight/catch sync with 1 host + 2 clients.
  */
 UCLASS()
 class UNetAutoTestSubsystem : public UTickableWorldSubsystem
@@ -34,50 +37,116 @@ private:
 
 	enum class EPhase : uint8
 	{
+		// Shared
 		WaitPlayers,
+		FinishOk,
+		FinishFail,
+		WaitClientLeave,
+		Done,
+
+		// Mode 1 host
 		HostSetupWeather,
 		HostMoveRemote,
 		HostSetupDock,
 		HostWaitBoard,
+
+		// Mode 1 client
 		ClientWaitWeather,
 		ClientWaitMove,
 		ClientBoatReject,
 		ClientWaitDock,
 		ClientBoard,
 		ClientVerifyUI,
-		FinishOk,
-		FinishFail,
-		WaitClientLeave,
-		Done
+
+		// Mode 2 host
+		HostFishPrep,
+		HostFishWatchCast,
+		HostFishForceBite,
+		HostFishWatchFight,
+		HostFishWatchSell,
+		HostFishIsolation,
+		HostFishVerify,
+
+		// Mode 2 fisher client (PlayerId 1)
+		FisherCast,
+		FisherWaitBite,
+		FisherHook,
+		FisherWaitCatch,
+		FisherSell,
+		FisherDone,
+
+		// Mode 2 observer client (PlayerId 2)
+		ObserverWatchLure,
+		ObserverCastOwn,
+		ObserverVerify,
+		ObserverDone
 	};
 
-	void TickHost(float DeltaTime);
-	void TickClient(float DeltaTime);
+	void TickHostBasic(float DeltaTime);
+	void TickClientBasic(float DeltaTime);
+	void TickHostFishing(float DeltaTime);
+	void TickClientFishing(float DeltaTime);
 
 	void CollectCharacters(TArray<APikeHunterCharacter*>& OutChars) const;
 	APikeHunterCharacter* FindLocalCharacter() const;
 	APikeHunterCharacter* FindRemoteCharacter() const;
+	APikeHunterCharacter* FindCharacterByPlayerId(int32 PlayerId) const;
+	int32 GetLocalPlayerId() const;
+	/** Sorted unique PlayerIds ascending; [0]=host typically, [1]=fisher, [2]=observer. */
+	void CollectSortedPlayerIds(TArray<int32>& OutIds) const;
+	/** 0=host-like, 1=fisher, 2=observer, -1=unknown. */
+	int32 GetLocalClientRoleIndex() const;
+	void ResolveFisherObserver(APikeHunterCharacter*& OutFisher, APikeHunterCharacter*& OutObserver) const;
 	int32 CountPlayerControllers() const;
 	int32 CountBoats() const;
+	int32 CountLures() const;
+	ALure* FindLureOwnedBy(const AActor* Owner) const;
+	UFishingComponent* GetFishing(APikeHunterCharacter* Char) const;
+	UPlayerProfileComponent* GetProfile(APikeHunterCharacter* Char) const;
 	FVector ResolveMoveTarget() const;
 	FVector ResolveDockLocation() const;
+	FVector ResolveCastSpot() const;
 	ABoatDock* SpawnTempDock(const FVector& DockLoc);
 	void PrepareClientBoatLoadout(APikeHunterCharacter* ClientChar);
+	void FaceTowardWater(APikeHunterCharacter* Char) const;
 	void Fail(const FString& Reason);
 	void SucceedBasic();
+	void SucceedFishing();
 	void FinishDone(bool bQuitProcess);
 
 	EPhase Phase = EPhase::WaitPlayers;
+	int32 ActiveMode = 0;
 	double PhaseStartTime = 0.0;
 	double TestStartTime = 0.0;
 	bool bStarted = false;
 	bool bFailed = false;
 	bool bBoatRejectTried = false;
 	bool bLoggedWaiting = false;
+	bool bCastStarted = false;
+	bool bCastReleased = false;
+	bool bHookSent = false;
+	bool bSellSent = false;
+	bool bObsCastStarted = false;
+	bool bObsCastReleased = false;
+	bool bHostForcedWater = false;
+	bool bHostForcedBite = false;
+	bool bHostForcedLand = false;
+	bool bIsolationReady = false;
+	bool bSawFisherProgress = false;
+	bool bObsCancelChecked = false;
+
+	int32 BaselineFisherMoney = 0;
+	int32 BaselineFisherXp = 0;
+	int32 BaselineObserverMoney = 0;
+	int32 BaselineObserverXp = 0;
+	int32 FisherMoneyBeforeSell = 0;
+	float BaselineRemoteFightTension = -1.f;
 
 	FVector MoveTarget = FVector::ZeroVector;
 	FVector DockLocation = FVector::ZeroVector;
 
 	TWeakObjectPtr<ABoatDock> TempDock;
 	TWeakObjectPtr<APikeHunterCharacter> TrackedRemote;
+	TWeakObjectPtr<APikeHunterCharacter> TrackedFisher;
+	TWeakObjectPtr<APikeHunterCharacter> TrackedObserver;
 };

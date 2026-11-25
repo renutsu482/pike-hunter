@@ -14,6 +14,7 @@ ALure::ALure()
 
 	bReplicates = true;
 	SetReplicateMovement(true);
+	SetNetUpdateFrequency(30.f);
 
 	CollisionSphere = CreateDefaultSubobject<USphereComponent>(TEXT("CollisionSphere"));
 	CollisionSphere->InitSphereRadius(SphereRadius);

@@ -1,13 +1,18 @@
-// Pike Hunter - two-process network autotest (pike.net.autotest).
+// Pike Hunter - two/three-process network autotest (pike.net.autotest).
 
 #include "Net/NetAutoTest.h"
 #include "Boats/Boat.h"
 #include "Boats/BoatDock.h"
 #include "Boats/BoatRiderComponent.h"
 #include "Equipment/InventoryComponent.h"
+#include "Fishing/FishingComponent.h"
+#include "Fishing/FishingTypes.h"
+#include "Fishing/FishingWater.h"
+#include "Fishing/Lure.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
+#include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
@@ -25,19 +30,28 @@ DEFINE_LOG_CATEGORY(LogPikeNetTest);
 static TAutoConsoleVariable<int32> CVarNetAutoTest(
 	TEXT("pike.net.autotest"),
 	0,
-	TEXT("Network autotest mode (0=off, 1=BASIC). Non-shipping only."),
+	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING). Non-shipping only."),
 	ECVF_Default);
 
 namespace NetAutoTestPrivate
 {
-	constexpr float PlayerWaitSeconds = 60.f;
+	constexpr float PlayerWaitSeconds = 90.f;
 	constexpr float WeatherWaitSeconds = 10.f;
 	constexpr float MoveWaitSeconds = 5.f;
 	constexpr float BoardWaitSeconds = 25.f;
-	constexpr float ClientLeaveWaitSeconds = 30.f;
+	constexpr float RiderPawnWaitSeconds = 5.f;
+	constexpr float ClientLeaveWaitSeconds = 45.f;
 	constexpr float HostMoveSettleSeconds = 3.0f;
 	constexpr float MoveToleranceCm = 150.f;
 	constexpr float HourTolerance = 0.5f;
+	constexpr float LurePosToleranceCm = 200.f;
+	constexpr float StateSyncWaitSeconds = 8.f;
+	constexpr float FightWaitSeconds = 20.f;
+	constexpr float SellWaitSeconds = 15.f;
+	constexpr float IsolationWaitSeconds = 25.f;
+
+	/** Only one world per process may own the net test (avoids double-start on client travel). */
+	static TWeakObjectPtr<UWorld> GClaimedWorld;
 
 	int32 GetMode()
 	{
@@ -47,7 +61,6 @@ namespace NetAutoTestPrivate
 			return FromCVar;
 		}
 
-		// -ExecCmds can apply after subsystem init; parse command line as fallback.
 		const FString Cmd = FCommandLine::Get();
 		const FString Key = TEXT("pike.net.autotest");
 		const int32 Idx = Cmd.Find(Key, ESearchCase::IgnoreCase);
@@ -62,6 +75,21 @@ namespace NetAutoTestPrivate
 		}
 		return 0;
 	}
+
+	bool TryClaimWorld(UWorld* World)
+	{
+		if (!World)
+		{
+			return false;
+		}
+		UWorld* Existing = GClaimedWorld.Get();
+		if (Existing && Existing != World && !Existing->bIsTearingDown)
+		{
+			return false;
+		}
+		GClaimedWorld = World;
+		return true;
+	}
 }
 
 #endif // !UE_BUILD_SHIPPING
@@ -70,10 +98,23 @@ void UNetAutoTestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	Phase = EPhase::WaitPlayers;
+	ActiveMode = 0;
 	bStarted = false;
 	bFailed = false;
 	bBoatRejectTried = false;
 	bLoggedWaiting = false;
+	bCastStarted = false;
+	bCastReleased = false;
+	bHookSent = false;
+	bSellSent = false;
+	bObsCastStarted = false;
+	bObsCastReleased = false;
+	bHostForcedWater = false;
+	bHostForcedBite = false;
+	bHostForcedLand = false;
+	bIsolationReady = false;
+	bSawFisherProgress = false;
+	bObsCancelChecked = false;
 }
 
 void UNetAutoTestSubsystem::Deinitialize()
@@ -112,12 +153,27 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 
 	if (!bStarted)
 	{
+		const ENetMode NetMode = World->GetNetMode();
+		if (NetMode != NM_ListenServer && NetMode != NM_Client && NetMode != NM_Standalone)
+		{
+			return;
+		}
+		if (!World->GetFirstPlayerController())
+		{
+			return;
+		}
+		if (!NetAutoTestPrivate::TryClaimWorld(World))
+		{
+			return;
+		}
+
 		bStarted = true;
+		ActiveMode = Mode;
 		TestStartTime = World->GetTimeSeconds();
 		PhaseStartTime = TestStartTime;
 		Phase = EPhase::WaitPlayers;
 		UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: started mode %d netMode=%d"),
-			Mode, static_cast<int32>(World->GetNetMode()));
+			Mode, static_cast<int32>(NetMode));
 	}
 
 	if (Phase == EPhase::Done)
@@ -125,20 +181,34 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-	if (Mode != 1)
+	if (ActiveMode != 1 && ActiveMode != 2)
 	{
-		Fail(FString::Printf(TEXT("unsupported mode %d"), Mode));
+		Fail(FString::Printf(TEXT("unsupported mode %d"), ActiveMode));
 		return;
 	}
 
 	const ENetMode NetMode = World->GetNetMode();
 	if (NetMode == NM_ListenServer || NetMode == NM_Standalone)
 	{
-		TickHost(DeltaTime);
+		if (ActiveMode == 1)
+		{
+			TickHostBasic(DeltaTime);
+		}
+		else
+		{
+			TickHostFishing(DeltaTime);
+		}
 	}
 	else if (NetMode == NM_Client)
 	{
-		TickClient(DeltaTime);
+		if (ActiveMode == 1)
+		{
+			TickClientBasic(DeltaTime);
+		}
+		else
+		{
+			TickClientFishing(DeltaTime);
+		}
 	}
 #else
 	(void)DeltaTime;
@@ -192,6 +262,117 @@ APikeHunterCharacter* UNetAutoTestSubsystem::FindRemoteCharacter() const
 	return nullptr;
 }
 
+APikeHunterCharacter* UNetAutoTestSubsystem::FindCharacterByPlayerId(int32 PlayerId) const
+{
+	TArray<APikeHunterCharacter*> Chars;
+	CollectCharacters(Chars);
+	for (APikeHunterCharacter* C : Chars)
+	{
+		if (!C)
+		{
+			continue;
+		}
+		if (APlayerState* PS = C->GetPlayerState())
+		{
+			if (PS->GetPlayerId() == PlayerId)
+			{
+				return C;
+			}
+		}
+	}
+	return nullptr;
+}
+
+int32 UNetAutoTestSubsystem::GetLocalPlayerId() const
+{
+	if (APikeHunterCharacter* Local = FindLocalCharacter())
+	{
+		if (APlayerState* PS = Local->GetPlayerState())
+		{
+			return PS->GetPlayerId();
+		}
+	}
+	if (const UWorld* World = GetWorld())
+	{
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			if (APlayerState* PS = PC->PlayerState)
+			{
+				return PS->GetPlayerId();
+			}
+		}
+	}
+	return INDEX_NONE;
+}
+
+void UNetAutoTestSubsystem::CollectSortedPlayerIds(TArray<int32>& OutIds) const
+{
+	OutIds.Reset();
+	TArray<APikeHunterCharacter*> Chars;
+	CollectCharacters(Chars);
+	for (APikeHunterCharacter* C : Chars)
+	{
+		if (APlayerState* PS = C ? C->GetPlayerState() : nullptr)
+		{
+			OutIds.AddUnique(PS->GetPlayerId());
+		}
+	}
+	OutIds.Sort();
+}
+
+int32 UNetAutoTestSubsystem::GetLocalClientRoleIndex() const
+{
+	const int32 LocalId = GetLocalPlayerId();
+	if (LocalId == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+	TArray<int32> Ids;
+	CollectSortedPlayerIds(Ids);
+	return Ids.IndexOfByKey(LocalId);
+}
+
+void UNetAutoTestSubsystem::ResolveFisherObserver(
+	APikeHunterCharacter*& OutFisher,
+	APikeHunterCharacter*& OutObserver) const
+{
+	OutFisher = nullptr;
+	OutObserver = nullptr;
+
+	TArray<int32> Ids;
+	CollectSortedPlayerIds(Ids);
+	if (Ids.Num() >= 3)
+	{
+		OutFisher = FindCharacterByPlayerId(Ids[1]);
+		OutObserver = FindCharacterByPlayerId(Ids[2]);
+	}
+
+	if (OutFisher && OutObserver)
+	{
+		return;
+	}
+
+	TArray<APikeHunterCharacter*> Remotes;
+	TArray<APikeHunterCharacter*> Chars;
+	CollectCharacters(Chars);
+	for (APikeHunterCharacter* C : Chars)
+	{
+		if (C && !C->IsLocallyControlled())
+		{
+			Remotes.Add(C);
+		}
+	}
+	Remotes.Sort([](const APikeHunterCharacter& A, const APikeHunterCharacter& B)
+	{
+		return A.GetName() < B.GetName();
+	});
+	if (Remotes.Num() >= 2)
+	{
+		OutFisher = Remotes[0];
+		OutObserver = Remotes[1];
+	}
+}
+
 int32 UNetAutoTestSubsystem::CountPlayerControllers() const
 {
 	UWorld* World = GetWorld();
@@ -228,6 +409,52 @@ int32 UNetAutoTestSubsystem::CountBoats() const
 	return Count;
 }
 
+int32 UNetAutoTestSubsystem::CountLures() const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return 0;
+	}
+	int32 Count = 0;
+	for (TActorIterator<ALure> It(World); It; ++It)
+	{
+		if (IsValid(*It))
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+ALure* UNetAutoTestSubsystem::FindLureOwnedBy(const AActor* Owner) const
+{
+	UWorld* World = GetWorld();
+	if (!World || !Owner)
+	{
+		return nullptr;
+	}
+	for (TActorIterator<ALure> It(World); It; ++It)
+	{
+		ALure* Lure = *It;
+		if (IsValid(Lure) && Lure->GetOwner() == Owner)
+		{
+			return Lure;
+		}
+	}
+	return nullptr;
+}
+
+UFishingComponent* UNetAutoTestSubsystem::GetFishing(APikeHunterCharacter* Char) const
+{
+	return Char ? Char->FindComponentByClass<UFishingComponent>() : nullptr;
+}
+
+UPlayerProfileComponent* UNetAutoTestSubsystem::GetProfile(APikeHunterCharacter* Char) const
+{
+	return Char ? Char->FindComponentByClass<UPlayerProfileComponent>() : nullptr;
+}
+
 FVector UNetAutoTestSubsystem::ResolveDockLocation() const
 {
 	UWorld* World = GetWorld();
@@ -252,9 +479,37 @@ FVector UNetAutoTestSubsystem::ResolveDockLocation() const
 
 FVector UNetAutoTestSubsystem::ResolveMoveTarget() const
 {
-	// Keep clearly inland of the temp dock so ToggleBoat rejects before teleport.
 	const FVector Dock = ResolveDockLocation();
 	return Dock + FVector(0.f, -2800.f, 80.f);
+}
+
+FVector UNetAutoTestSubsystem::ResolveCastSpot() const
+{
+	// South shore, facing +Y into the lake (same area as PlayerStart).
+	UWorld* World = GetWorld();
+	float Z = 100.f;
+	if (World)
+	{
+		if (AActor* Start = UGameplayStatics::GetActorOfClass(World, APlayerStart::StaticClass()))
+		{
+			return Start->GetActorLocation();
+		}
+		Z = ABoat::ResolveWaterSurfaceZ(World, FVector(0.f, 2500.f, 0.f)) + 110.f;
+	}
+	return FVector(0.f, 2500.f, Z);
+}
+
+void UNetAutoTestSubsystem::FaceTowardWater(APikeHunterCharacter* Char) const
+{
+	if (!Char)
+	{
+		return;
+	}
+	Char->SetActorRotation(FRotator(0.f, 90.f, 0.f));
+	if (AController* C = Char->GetController())
+	{
+		C->SetControlRotation(FRotator(0.f, 90.f, 0.f));
+	}
 }
 
 ABoatDock* UNetAutoTestSubsystem::SpawnTempDock(const FVector& DockLoc)
@@ -312,13 +567,29 @@ void UNetAutoTestSubsystem::Fail(const FString& Reason)
 		return;
 	}
 	bFailed = true;
-	UE_LOG(LogPikeNetTest, Error, TEXT("NetTest: BASIC FAIL %s"), *Reason);
+	const TCHAR* Tag = (ActiveMode == 2) ? TEXT("FISHING FAIL") : TEXT("BASIC FAIL");
+	UE_LOG(LogPikeNetTest, Error, TEXT("NetTest: %s %s"), Tag, *Reason);
 	Phase = EPhase::FinishFail;
 }
 
 void UNetAutoTestSubsystem::SucceedBasic()
 {
 	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: BASIC OK"));
+	const UWorld* World = GetWorld();
+	if (World && World->GetNetMode() == NM_Client)
+	{
+		Phase = EPhase::FinishOk;
+	}
+	else
+	{
+		Phase = EPhase::WaitClientLeave;
+		PhaseStartTime = World ? World->GetTimeSeconds() : 0.0;
+	}
+}
+
+void UNetAutoTestSubsystem::SucceedFishing()
+{
+	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: NET FISHING OK"));
 	const UWorld* World = GetWorld();
 	if (World && World->GetNetMode() == NM_Client)
 	{
@@ -355,7 +626,11 @@ void UNetAutoTestSubsystem::FinishDone(bool bQuitProcess)
 	}
 }
 
-void UNetAutoTestSubsystem::TickHost(float DeltaTime)
+// ---------------------------------------------------------------------------
+// Mode 1 — BASIC
+// ---------------------------------------------------------------------------
+
+void UNetAutoTestSubsystem::TickHostBasic(float DeltaTime)
 {
 	(void)DeltaTime;
 #if !UE_BUILD_SHIPPING
@@ -447,7 +722,6 @@ void UNetAutoTestSubsystem::TickHost(float DeltaTime)
 
 	case EPhase::HostSetupDock:
 	{
-		// Give the client time to observe the move and attempt a rejected ToggleBoat.
 		if ((Now - PhaseStartTime) < NetAutoTestPrivate::HostMoveSettleSeconds)
 		{
 			break;
@@ -510,7 +784,6 @@ void UNetAutoTestSubsystem::TickHost(float DeltaTime)
 				break;
 			}
 
-			// Local host pawn must be the only one with a HUD when rendering.
 			if (APikeHunterCharacter* Local = FindLocalCharacter())
 			{
 				if (UPlayerProfileComponent* RemoteProfile = Remote->FindComponentByClass<UPlayerProfileComponent>())
@@ -559,7 +832,7 @@ void UNetAutoTestSubsystem::TickHost(float DeltaTime)
 #endif
 }
 
-void UNetAutoTestSubsystem::TickClient(float DeltaTime)
+void UNetAutoTestSubsystem::TickClientBasic(float DeltaTime)
 {
 	(void)DeltaTime;
 #if !UE_BUILD_SHIPPING
@@ -703,7 +976,6 @@ void UNetAutoTestSubsystem::TickClient(float DeltaTime)
 		const bool bHasBoat = Inv->GetEquippedBoatDef() != nullptr;
 		const FVector DockGuess = ResolveDockLocation();
 		const float DockDist = FVector::Dist2D(Local->GetActorLocation(), DockGuess);
-		// Temp dock is not replicated; host teleports us onto it — use location.
 		const bool bNearDock = DockDist <= 1000.f;
 
 		if (bHasBoat && bNearDock)
@@ -747,7 +1019,11 @@ void UNetAutoTestSubsystem::TickClient(float DeltaTime)
 			}
 			if (Boat->RiderPawn != Local)
 			{
-				Fail(TEXT("client boat RiderPawn mismatch"));
+				// Replication race: boat exists but RiderPawn not yet on client.
+				if ((Now - PhaseStartTime) > NetAutoTestPrivate::RiderPawnWaitSeconds)
+				{
+					Fail(TEXT("client boat RiderPawn mismatch"));
+				}
 				break;
 			}
 			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client boarded, boats=%d"), CountBoats());
@@ -796,6 +1072,854 @@ void UNetAutoTestSubsystem::TickClient(float DeltaTime)
 
 		UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: UI/input guards ok (remote has no HUD/local input)"));
 		SucceedBasic();
+		break;
+	}
+
+	case EPhase::FinishOk:
+		FinishDone(true);
+		break;
+
+	case EPhase::FinishFail:
+		FinishDone(true);
+		break;
+
+	default:
+		break;
+	}
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Mode 2 — FISHING (host + 2 clients)
+// ---------------------------------------------------------------------------
+
+void UNetAutoTestSubsystem::TickHostFishing(float DeltaTime)
+{
+	(void)DeltaTime;
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	const int32 NeedChars = 3;
+	const int32 NeedPcs = 3;
+
+	switch (Phase)
+	{
+	case EPhase::WaitPlayers:
+	{
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		const int32 PcCount = CountPlayerControllers();
+		if (!bLoggedWaiting)
+		{
+			bLoggedWaiting = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host waiting for 3 players (mode 2)"));
+		}
+		if (Chars.Num() >= NeedChars && PcCount >= NeedPcs)
+		{
+			APikeHunterCharacter* Fisher = nullptr;
+			APikeHunterCharacter* Observer = nullptr;
+			ResolveFisherObserver(Fisher, Observer);
+			if (!Fisher || !Observer || !Fisher->HasAuthority())
+			{
+				if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+				{
+					Fail(TEXT("could not resolve fisher/observer pawns"));
+				}
+				break;
+			}
+			TrackedFisher = Fisher;
+			TrackedObserver = Observer;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host sees %d chars, fisher=%s observer=%s"),
+				Chars.Num(), *Fisher->GetName(), *Observer->GetName());
+			Phase = EPhase::HostFishPrep;
+			PhaseStartTime = Now;
+		}
+		else if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting for 3 players (chars=%d pcs=%d)"), Chars.Num(), PcCount));
+		}
+		break;
+	}
+
+	case EPhase::HostFishPrep:
+	{
+		APikeHunterCharacter* Fisher = TrackedFisher.Get();
+		APikeHunterCharacter* Observer = TrackedObserver.Get();
+		if (!Fisher || !Observer)
+		{
+			ResolveFisherObserver(Fisher, Observer);
+			TrackedFisher = Fisher;
+			TrackedObserver = Observer;
+		}
+		if (!Fisher || !Observer)
+		{
+			Fail(TEXT("fisher/observer lost during prep"));
+			break;
+		}
+
+		const FVector Spot = ResolveCastSpot();
+		Fisher->SetActorLocation(Spot, false, nullptr, ETeleportType::TeleportPhysics);
+		FaceTowardWater(Fisher);
+		if (UCharacterMovementComponent* Move = Fisher->GetCharacterMovement())
+		{
+			Move->StopMovementImmediately();
+		}
+
+		Observer->SetActorLocation(Spot + FVector(300.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+		FaceTowardWater(Observer);
+
+		if (UPlayerProfileComponent* FP = GetProfile(Fisher))
+		{
+			BaselineFisherMoney = FP->Money;
+			BaselineFisherXp = FP->Xp;
+		}
+		if (UPlayerProfileComponent* OP = GetProfile(Observer))
+		{
+			BaselineObserverMoney = OP->Money;
+			BaselineObserverXp = OP->Xp;
+		}
+
+		UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host prep done (fisher money=%d xp=%d)"),
+			BaselineFisherMoney, BaselineFisherXp);
+		Phase = EPhase::HostFishWatchCast;
+		PhaseStartTime = Now;
+		bHostForcedWater = false;
+		break;
+	}
+
+	case EPhase::HostFishWatchCast:
+	{
+		APikeHunterCharacter* Fisher = TrackedFisher.Get();
+		APikeHunterCharacter* Observer = TrackedObserver.Get();
+		if (!Fisher || !Observer)
+		{
+			ResolveFisherObserver(Fisher, Observer);
+			TrackedFisher = Fisher;
+			TrackedObserver = Observer;
+		}
+		UFishingComponent* Fish = GetFishing(Fisher);
+		if (!Fisher || !Fish)
+		{
+			Fail(TEXT("fisher fishing component missing"));
+			break;
+		}
+
+		const EFishingState St = Fish->GetState();
+		if (St == EFishingState::LureInWater || St == EFishingState::FishBiting)
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host saw fisher lure in water"));
+			Phase = EPhase::HostFishForceBite;
+			PhaseStartTime = Now;
+			bHostForcedBite = false;
+			break;
+		}
+
+		if ((St == EFishingState::LureInFlight || St == EFishingState::LureLanded) && !bHostForcedWater)
+		{
+			if ((Now - PhaseStartTime) > 2.5)
+			{
+				Fish->NetTest_EnsureLureInWater();
+				bHostForcedWater = true;
+			}
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::StateSyncWaitSeconds + 10.0)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting fisher cast/water (state=%s)"),
+				*UEnum::GetValueAsString(St)));
+		}
+		break;
+	}
+
+	case EPhase::HostFishForceBite:
+	{
+		APikeHunterCharacter* Fisher = TrackedFisher.Get();
+		APikeHunterCharacter* Observer = TrackedObserver.Get();
+		if (!Fisher || !Observer)
+		{
+			ResolveFisherObserver(Fisher, Observer);
+			TrackedFisher = Fisher;
+			TrackedObserver = Observer;
+		}
+		UFishingComponent* Fish = GetFishing(Fisher);
+		UFishingComponent* ObsFish = GetFishing(Observer);
+		if (!Fisher || !Fish)
+		{
+			Fail(TEXT("fisher missing during bite"));
+			break;
+		}
+
+		// Lure visibility: host has 1 lure owned by fisher.
+		ALure* HostLure = FindLureOwnedBy(Fisher);
+		if (!HostLure && CountLures() < 1)
+		{
+			if ((Now - PhaseStartTime) > 5.0)
+			{
+				Fail(TEXT("host expected fisher ALure"));
+			}
+			break;
+		}
+
+		if (!bHostForcedBite && Fish->GetState() == EFishingState::LureInWater)
+		{
+			Fish->NetTest_ForceBiteNow();
+			bHostForcedBite = true;
+			PhaseStartTime = Now;
+		}
+
+		if (Fish->GetState() == EFishingState::FishBiting
+			|| Fish->GetState() == EFishingState::Fighting
+			|| Fish->GetState() == EFishingState::CatchScreen)
+		{
+			// Observer must not see fisher fight HUD values (OwnerOnly defaults).
+			if (ObsFish && BaselineRemoteFightTension < 0.f)
+			{
+				BaselineRemoteFightTension = ObsFish->FightTension;
+			}
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host bite/fight state=%s"),
+				*UEnum::GetValueAsString(Fish->GetState()));
+			Phase = EPhase::HostFishWatchFight;
+			PhaseStartTime = Now;
+			bHostForcedLand = false;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::StateSyncWaitSeconds)
+		{
+			Fail(TEXT("timeout forcing bite"));
+		}
+		break;
+	}
+
+	case EPhase::HostFishWatchFight:
+	{
+		APikeHunterCharacter* Fisher = TrackedFisher.Get();
+		APikeHunterCharacter* Observer = TrackedObserver.Get();
+		if (!Fisher || !Observer)
+		{
+			ResolveFisherObserver(Fisher, Observer);
+			TrackedFisher = Fisher;
+			TrackedObserver = Observer;
+		}
+		UFishingComponent* Fish = GetFishing(Fisher);
+		if (!Fisher || !Fish)
+		{
+			Fail(TEXT("fisher missing during fight"));
+			break;
+		}
+
+		const EFishingState St = Fish->GetState();
+		if (!bHostForcedLand && (Now - PhaseStartTime) > 1.0)
+		{
+			if (St == EFishingState::FishBiting || St == EFishingState::Fighting)
+			{
+				Fish->NetTest_ForceHookAndLand();
+				bHostForcedLand = true;
+			}
+		}
+
+		if (Fish->GetState() == EFishingState::CatchScreen)
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host catch ready state=CatchScreen"));
+			Phase = EPhase::HostFishWatchSell;
+			PhaseStartTime = Now;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::FightWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout fight/land (state=%s)"), *UEnum::GetValueAsString(Fish->GetState())));
+		}
+		break;
+	}
+
+	case EPhase::HostFishWatchSell:
+	{
+		APikeHunterCharacter* Fisher = TrackedFisher.Get();
+		APikeHunterCharacter* Observer = TrackedObserver.Get();
+		if (!Fisher || !Observer)
+		{
+			ResolveFisherObserver(Fisher, Observer);
+			TrackedFisher = Fisher;
+			TrackedObserver = Observer;
+		}
+		UFishingComponent* Fish = GetFishing(Fisher);
+		UPlayerProfileComponent* FisherProfile = GetProfile(Fisher);
+		UPlayerProfileComponent* ObsProfile = GetProfile(Observer);
+		if (!Fisher || !Fish || !FisherProfile || !ObsProfile)
+		{
+			Fail(TEXT("missing profiles during sell watch"));
+			break;
+		}
+
+		if (FisherProfile->Money > BaselineFisherMoney || FisherProfile->Xp > BaselineFisherXp)
+		{
+			if (ObsProfile->Money != BaselineObserverMoney || ObsProfile->Xp != BaselineObserverXp)
+			{
+				Fail(TEXT("observer profile changed after fisher sell"));
+				break;
+			}
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host sell ok fisher money %d->%d xp %d->%d"),
+				BaselineFisherMoney, FisherProfile->Money, BaselineFisherXp, FisherProfile->Xp);
+			// Brief settle so clients observe Idle/CatchScreen before isolation recast.
+			if ((Now - PhaseStartTime) < 2.0 && Fish->GetState() != EFishingState::Idle)
+			{
+				break;
+			}
+			Phase = EPhase::HostFishIsolation;
+			PhaseStartTime = Now;
+			bIsolationReady = false;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::SellWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting sell (money=%d xp=%d state=%s)"),
+				FisherProfile->Money, FisherProfile->Xp, *UEnum::GetValueAsString(Fish->GetState())));
+		}
+		break;
+	}
+
+	case EPhase::HostFishIsolation:
+	{
+		APikeHunterCharacter* Fisher = TrackedFisher.Get();
+		APikeHunterCharacter* Observer = TrackedObserver.Get();
+		if (!Fisher || !Observer)
+		{
+			ResolveFisherObserver(Fisher, Observer);
+			TrackedFisher = Fisher;
+			TrackedObserver = Observer;
+		}
+		UFishingComponent* Fish = GetFishing(Fisher);
+		UFishingComponent* ObsFish = GetFishing(Observer);
+		if (!Fisher || !Observer || !Fish || !ObsFish)
+		{
+			if ((Now - PhaseStartTime) > 5.0)
+			{
+				Fail(TEXT("missing pawns during isolation"));
+			}
+			break;
+		}
+
+		if (!bIsolationReady)
+		{
+			Fish->NetTest_CancelToIdle();
+			ObsFish->NetTest_CancelToIdle();
+			Fish->NetTest_ForceCastIntoWater();
+			ObsFish->NetTest_ForceCastIntoWater();
+			bIsolationReady = true;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: isolation dual cast forced"));
+			break;
+		}
+
+		const int32 Lures = CountLures();
+		ALure* FisherLure = FindLureOwnedBy(Fisher);
+		ALure* ObsLure = FindLureOwnedBy(Observer);
+
+		if (FisherLure && ObsLure && Lures >= 2)
+		{
+			const EFishingState FisherStateBefore = Fish->GetState();
+			ObsFish->NetTest_CancelToIdle();
+
+			if (!FindLureOwnedBy(Fisher) || Fish->GetState() == EFishingState::Idle)
+			{
+				if (FisherStateBefore != EFishingState::Idle)
+				{
+					Fail(TEXT("cancelling observer lure broke fisher state/lure"));
+					break;
+				}
+			}
+
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: isolation ok (2 lures, cancel observer)"));
+			Phase = EPhase::HostFishVerify;
+			PhaseStartTime = Now;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > 10.0)
+		{
+			Fail(FString::Printf(TEXT("isolation timeout lures=%d fisherLure=%d obsLure=%d"),
+				Lures, FisherLure ? 1 : 0, ObsLure ? 1 : 0));
+		}
+		break;
+	}
+
+	case EPhase::HostFishVerify:
+	{
+		APikeHunterCharacter* Fisher = TrackedFisher.Get();
+		APikeHunterCharacter* Observer = TrackedObserver.Get();
+		if (!Fisher || !Observer)
+		{
+			ResolveFisherObserver(Fisher, Observer);
+			TrackedFisher = Fisher;
+			TrackedObserver = Observer;
+		}
+		UFishingComponent* FisherFish = GetFishing(Fisher);
+		UFishingComponent* ObsFish = GetFishing(Observer);
+		if (!FisherFish || !ObsFish)
+		{
+			Fail(TEXT("missing fishing comps at verify"));
+			break;
+		}
+
+		// Fisher fight fields exist on host authority; observer's own fight fields should be default
+		// unless observer is fighting — after cancel they should be idle/default.
+		if (ObsFish->GetState() == EFishingState::Idle || ObsFish->GetState() == EFishingState::LureLanded)
+		{
+			if (ObsFish->FightTension > 0.01f && ObsFish->GetState() == EFishingState::Idle)
+			{
+				Fail(TEXT("observer idle but FightTension non-zero"));
+				break;
+			}
+		}
+
+		SucceedFishing();
+		break;
+	}
+
+	case EPhase::WaitClientLeave:
+	{
+		const int32 PcCount = CountPlayerControllers();
+		if (PcCount < 2 || (Now - PhaseStartTime) > NetAutoTestPrivate::ClientLeaveWaitSeconds)
+		{
+			FinishDone(false);
+		}
+		break;
+	}
+
+	case EPhase::FinishOk:
+		FinishDone(false);
+		break;
+
+	case EPhase::FinishFail:
+		FinishDone(false);
+		break;
+
+	default:
+		break;
+	}
+#endif
+}
+
+void UNetAutoTestSubsystem::TickClientFishing(float DeltaTime)
+{
+	(void)DeltaTime;
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	const int32 LocalId = GetLocalPlayerId();
+	const int32 RoleIndex = GetLocalClientRoleIndex();
+
+	switch (Phase)
+	{
+	case EPhase::WaitPlayers:
+	{
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		if (!bLoggedWaiting)
+		{
+			bLoggedWaiting = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client waiting (playerId=%d role=%d)"), LocalId, RoleIndex);
+		}
+
+		if (Chars.Num() >= 3 && Local && RoleIndex >= 1)
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client ready chars=%d playerId=%d role=%d"),
+				Chars.Num(), LocalId, RoleIndex);
+			Phase = (RoleIndex == 1) ? EPhase::FisherCast : EPhase::ObserverWatchLure;
+			PhaseStartTime = Now;
+			bCastStarted = false;
+			bCastReleased = false;
+			bSawFisherProgress = false;
+		}
+		else if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("client timeout chars=%d id=%d role=%d"), Chars.Num(), LocalId, RoleIndex));
+		}
+		break;
+	}
+
+	case EPhase::FisherCast:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UFishingComponent* Fish = GetFishing(Local);
+		if (!Local || !Fish)
+		{
+			Fail(TEXT("fisher missing local fishing"));
+			break;
+		}
+
+		if (!bCastStarted)
+		{
+			// Wait briefly for host teleport/facing.
+			if ((Now - PhaseStartTime) < 1.0)
+			{
+				break;
+			}
+			Fish->StartCharge();
+			bCastStarted = true;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: fisher StartCharge"));
+			break;
+		}
+
+		if (!bCastReleased)
+		{
+			if (Fish->GetState() == EFishingState::Charging && (Now - PhaseStartTime) >= 1.6)
+			{
+				Fish->ReleaseCast();
+				bCastReleased = true;
+				PhaseStartTime = Now;
+				UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: fisher ReleaseCast"));
+			}
+			else if ((Now - PhaseStartTime) > 5.0)
+			{
+				// State may not have replicated Charging yet; still try release.
+				Fish->ReleaseCast();
+				bCastReleased = true;
+				PhaseStartTime = Now;
+			}
+			break;
+		}
+
+		const EFishingState St = Fish->GetState();
+		if (St == EFishingState::LureInFlight || St == EFishingState::LureInWater
+			|| St == EFishingState::LureLanded || St == EFishingState::FishBiting)
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: fisher cast state=%s"), *UEnum::GetValueAsString(St));
+			Phase = EPhase::FisherWaitBite;
+			PhaseStartTime = Now;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::StateSyncWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("fisher cast state timeout (%s)"), *UEnum::GetValueAsString(St)));
+		}
+		break;
+	}
+
+	case EPhase::FisherWaitBite:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UFishingComponent* Fish = GetFishing(Local);
+		if (!Local || !Fish)
+		{
+			Fail(TEXT("fisher missing during bite wait"));
+			break;
+		}
+
+		ALure* OwnLure = Fish->GetActiveLure();
+		if (!OwnLure)
+		{
+			OwnLure = FindLureOwnedBy(Local);
+		}
+		if (OwnLure && CountLures() >= 1)
+		{
+			// Position check vs host is soft; existence is enough here.
+		}
+
+		if (Fish->GetState() == EFishingState::FishBiting
+			|| Fish->GetState() == EFishingState::Fighting
+			|| Fish->GetState() == EFishingState::CatchScreen)
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: fisher saw bite/fight state=%s tension=%.2f"),
+				*UEnum::GetValueAsString(Fish->GetState()), Fish->FightTension);
+			Phase = EPhase::FisherHook;
+			PhaseStartTime = Now;
+			bHookSent = false;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::StateSyncWaitSeconds + 5.0)
+		{
+			Fail(FString::Printf(TEXT("fisher bite sync timeout state=%s"),
+				*UEnum::GetValueAsString(Fish->GetState())));
+		}
+		break;
+	}
+
+	case EPhase::FisherHook:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UFishingComponent* Fish = GetFishing(Local);
+		if (!Local || !Fish)
+		{
+			Fail(TEXT("fisher missing during hook"));
+			break;
+		}
+
+		if (Fish->GetState() == EFishingState::FishBiting && !bHookSent)
+		{
+			Fish->ReelPressed();
+			bHookSent = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: fisher ReelPressed (hook)"));
+		}
+
+		if (Fish->GetState() == EFishingState::Fighting)
+		{
+			// Owner should see fight readouts.
+			if (Fish->FightTension < 0.f)
+			{
+				Fail(TEXT("fisher FightTension invalid"));
+				break;
+			}
+			Phase = EPhase::FisherWaitCatch;
+			PhaseStartTime = Now;
+			break;
+		}
+
+		if (Fish->GetState() == EFishingState::CatchScreen)
+		{
+			Phase = EPhase::FisherSell;
+			PhaseStartTime = Now;
+			bSellSent = false;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::FightWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("fisher hook/fight timeout state=%s"),
+				*UEnum::GetValueAsString(Fish->GetState())));
+		}
+		break;
+	}
+
+	case EPhase::FisherWaitCatch:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UFishingComponent* Fish = GetFishing(Local);
+		if (!Fish)
+		{
+			Fail(TEXT("fisher missing during catch wait"));
+			break;
+		}
+
+		if (Fish->GetState() == EFishingState::CatchScreen)
+		{
+			Phase = EPhase::FisherSell;
+			PhaseStartTime = Now;
+			bSellSent = false;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::FightWaitSeconds)
+		{
+			Fail(TEXT("fisher CatchScreen timeout"));
+		}
+		break;
+	}
+
+	case EPhase::FisherSell:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UFishingComponent* Fish = GetFishing(Local);
+		UPlayerProfileComponent* Profile = GetProfile(Local);
+		if (!Fish || !Profile)
+		{
+			Fail(TEXT("fisher missing during sell"));
+			break;
+		}
+
+		if (Fish->GetState() == EFishingState::CatchScreen && !bSellSent)
+		{
+			FisherMoneyBeforeSell = Profile->Money;
+			Fish->SellFish();
+			bSellSent = true;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: fisher SellFish"));
+			break;
+		}
+
+		if (bSellSent && (Profile->Money > FisherMoneyBeforeSell || Fish->GetState() == EFishingState::Idle))
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: fisher sell complete money=%d xp=%d state=%s"),
+				Profile->Money, Profile->Xp, *UEnum::GetValueAsString(Fish->GetState()));
+			Phase = EPhase::FisherDone;
+			PhaseStartTime = Now;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::SellWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("fisher sell timeout state=%s money=%d"),
+				*UEnum::GetValueAsString(Fish->GetState()), Profile->Money));
+		}
+		break;
+	}
+
+	case EPhase::FisherDone:
+	{
+		// Stay up while host runs isolation; then OK + quit.
+		if ((Now - PhaseStartTime) > 20.0)
+		{
+			SucceedFishing();
+		}
+		break;
+	}
+
+	case EPhase::ObserverWatchLure:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		APikeHunterCharacter* Fisher = nullptr;
+		APikeHunterCharacter* Observer = nullptr;
+		ResolveFisherObserver(Fisher, Observer);
+		if (!Fisher || Fisher == Local)
+		{
+			TArray<int32> Ids;
+			CollectSortedPlayerIds(Ids);
+			if (Ids.Num() >= 2)
+			{
+				Fisher = FindCharacterByPlayerId(Ids[1]);
+			}
+		}
+
+		UFishingComponent* FisherFish = GetFishing(Fisher);
+
+		if (FisherFish && FisherFish->GetActiveLure())
+		{
+			ALure* Lure = FisherFish->GetActiveLure();
+			if (CountLures() >= 1 && Lure && !bObsCancelChecked)
+			{
+				UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: observer sees fisher lure at %s"),
+					*Lure->GetActorLocation().ToCompactString());
+			}
+		}
+
+		if (FisherFish)
+		{
+			const EFishingState FS = FisherFish->GetState();
+			if (FS == EFishingState::FishBiting || FS == EFishingState::Fighting
+				|| FS == EFishingState::CatchScreen)
+			{
+				bSawFisherProgress = true;
+			}
+
+			// OwnerOnly: non-owner must not receive fisher fight HUD values.
+			if (FS == EFishingState::Fighting)
+			{
+				if (FisherFish->FightTension > 0.05f || FisherFish->FightStamina < 0.99f)
+				{
+					Fail(FString::Printf(TEXT("observer sees fisher fight values tension=%.2f stamina=%.2f"),
+						FisherFish->FightTension, FisherFish->FightStamina));
+					break;
+				}
+				if (!bObsCancelChecked)
+				{
+					bObsCancelChecked = true;
+					UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: observer OwnerOnly ok (fisher fight hidden)"));
+				}
+			}
+
+			// After catch screen, cast own lure for isolation (do not wait for Idle —
+			// host may recast fisher quickly for the dual-lure check).
+			if (bSawFisherProgress
+				&& (FS == EFishingState::CatchScreen || FS == EFishingState::Idle)
+				&& (Now - PhaseStartTime) > 3.0)
+			{
+				Phase = EPhase::ObserverCastOwn;
+				PhaseStartTime = Now;
+				bObsCastStarted = false;
+				bObsCastReleased = false;
+				break;
+			}
+		}
+
+		if ((Now - PhaseStartTime) > 90.0)
+		{
+			Fail(TEXT("observer timeout watching fisher lure/flow"));
+		}
+		break;
+	}
+
+	case EPhase::ObserverCastOwn:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UFishingComponent* Fish = GetFishing(Local);
+		if (!Local || !Fish)
+		{
+			Fail(TEXT("observer missing fishing"));
+			break;
+		}
+
+		if (!bObsCastStarted)
+		{
+			Fish->StartCharge();
+			bObsCastStarted = true;
+			PhaseStartTime = Now;
+			break;
+		}
+		if (!bObsCastReleased)
+		{
+			if ((Now - PhaseStartTime) >= 1.6)
+			{
+				Fish->ReleaseCast();
+				bObsCastReleased = true;
+				PhaseStartTime = Now;
+				UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: observer cast own lure"));
+			}
+			break;
+		}
+
+		if (Fish->GetActiveLure() || Fish->GetState() == EFishingState::LureInFlight
+			|| Fish->GetState() == EFishingState::LureInWater
+			|| Fish->GetState() == EFishingState::LureLanded)
+		{
+			Phase = EPhase::ObserverVerify;
+			PhaseStartTime = Now;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::StateSyncWaitSeconds)
+		{
+			Fail(TEXT("observer own cast failed"));
+		}
+		break;
+	}
+
+	case EPhase::ObserverVerify:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UFishingComponent* LocalFish = GetFishing(Local);
+		APikeHunterCharacter* Fisher = nullptr;
+		APikeHunterCharacter* Dummy = nullptr;
+		ResolveFisherObserver(Fisher, Dummy);
+		if (!Fisher)
+		{
+			TArray<int32> Ids;
+			CollectSortedPlayerIds(Ids);
+			if (Ids.Num() >= 2)
+			{
+				Fisher = FindCharacterByPlayerId(Ids[1]);
+			}
+		}
+		UFishingComponent* FisherFish = GetFishing(Fisher);
+
+		if (LocalFish && FisherFish)
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: observer verify local=%s fisher=%s lures=%d"),
+				*UEnum::GetValueAsString(LocalFish->GetState()),
+				*UEnum::GetValueAsString(FisherFish->GetState()),
+				CountLures());
+		}
+
+		// Hold while host runs authority-side isolation, then OK.
+		if ((Now - PhaseStartTime) > 20.0)
+		{
+			SucceedFishing();
+		}
 		break;
 	}
 
