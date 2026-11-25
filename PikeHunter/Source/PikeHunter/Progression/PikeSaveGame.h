@@ -93,6 +93,12 @@ public:
 	/** Slot used by listen-server host during pike.net.autotest. */
 	static const FString AutoTestNetHostSlotName;
 
-	/** Slot used by the client process during pike.net.autotest. */
+	/** Slot used by the client process during pike.net.autotest (client index 1). */
 	static const FString AutoTestNetClientSlotName;
+
+	/**
+	 * Per-client net autotest slot: index 1 → AutoTest_Net_Client,
+	 * index N>1 → AutoTest_Net_Client_N (avoids 3 clients sharing one save).
+	 */
+	static FString MakeAutoTestNetClientSlotName(int32 ClientIndex);
 };

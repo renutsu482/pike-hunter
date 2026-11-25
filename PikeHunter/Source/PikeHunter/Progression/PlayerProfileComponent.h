@@ -130,8 +130,9 @@ public:
 	void NetTest_AttemptBadReupload();
 
 	/**
-	 * Non-shipping: if -PikeNetSeed=3, write AutoTest_Net_Client with known values
-	 * before the client uploads (called from module PostEngineInit).
+	 * Non-shipping: if -PikeNetSeed=3 or 5, write the per-client AutoTest_Net_Client[_N]
+	 * slot with known values before the client uploads (module PostEngineInit).
+	 * Client index from -PikeNetClient=N (default 1).
 	 */
 	static void MaybeSeedNetClientSaveFromCommandLine();
 #endif

@@ -21,6 +21,7 @@
 #include "Misc/CommandLine.h"
 #include "Net/PikeSessionSubsystem.h"
 #include "PikeHunterCharacter.h"
+#include "PikeHunterGameMode.h"
 #include "Progression/PikeSaveGame.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Weather/TimeWeatherActor.h"
@@ -35,12 +36,13 @@ DEFINE_LOG_CATEGORY(LogPikeNetTest);
 static TAutoConsoleVariable<int32> CVarNetAutoTest(
 	TEXT("pike.net.autotest"),
 	0,
-	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING, 3=PROFILE, 4=SESSION). Non-shipping only."),
+	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING, 3=PROFILE, 4=SESSION, 5=FOUR). Non-shipping only."),
 	ECVF_Default);
 
 namespace NetAutoTestPrivate
 {
 	constexpr float PlayerWaitSeconds = 90.f;
+	constexpr float FourPlayerWaitSeconds = 150.f;
 	constexpr float WeatherWaitSeconds = 10.f;
 	constexpr float MoveWaitSeconds = 5.f;
 	constexpr float BoardWaitSeconds = 25.f;
@@ -61,6 +63,10 @@ namespace NetAutoTestPrivate
 	constexpr float SessionFindTimeoutSeconds = 60.f;
 	constexpr float SessionJoinWaitSeconds = 45.f;
 	constexpr float SessionLeaveWaitSeconds = 45.f;
+	constexpr float FourFishWaitSeconds = 60.f;
+	constexpr float FourBoatWaitSeconds = 40.f;
+	constexpr float FourReconnectWaitSeconds = 90.f;
+	constexpr float FourTravelWaitSeconds = 120.f;
 
 	/** Only one world per process may own the net test (avoids double-start on client travel). */
 	static TWeakObjectPtr<UWorld> GClaimedWorld;
@@ -72,11 +78,42 @@ namespace NetAutoTestPrivate
 	 */
 	static int32 GSessionStep = 0;
 
+	/**
+	 * Mode 5 progress survives ServerTravel (world subsystem is recreated).
+	 * Per-process: 0 = pre-travel, 1 = expect post-travel verify, 2 = finished.
+	 */
+	static int32 GFourStep = 0;
+	static int32 GFourMoneyBeforeTravel[4] = {0, 0, 0, 0};
+	static int32 GFourXpBeforeTravel[4] = {0, 0, 0, 0};
+	static bool GFourBaselinesStored = false;
+	/** Client marked that the pre-travel sequence finished (boat/reconnect); next world is post-travel. */
+	static bool GFourClientAwaitingTravel = false;
+
 	/** run_net_test.ps1 passes -PikeNetSeed only to client processes. */
 	bool IsSessionClientProcess()
 	{
 		int32 Seed = 0;
 		return FParse::Value(FCommandLine::Get(), TEXT("PikeNetSeed="), Seed);
+	}
+
+	int32 GetPikeNetClientIndex()
+	{
+		int32 Idx = 1;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("PikeNetClient="), Idx))
+		{
+			Idx = 1;
+		}
+		return FMath::Max(1, Idx);
+	}
+
+	bool IsPikeNetReconnect()
+	{
+		int32 Flag = 0;
+		if (FParse::Value(FCommandLine::Get(), TEXT("PikeNetReconnect="), Flag))
+		{
+			return Flag != 0;
+		}
+		return FParse::Param(FCommandLine::Get(), TEXT("PikeNetReconnect"));
 	}
 
 	int32 GetMode()
@@ -147,6 +184,12 @@ void UNetAutoTestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	bSessionJoinRequested = false;
 	bSessionLeaveRequested = false;
 	bSessionUnitChecked = false;
+	bFourFishForced = false;
+	bFourBoatSetup = false;
+	bFourTravelRequested = false;
+	bFourBoatInputSent = false;
+	bFourDisembarkTried = false;
+	bFourHostLevelBoosted = false;
 	SessionFindStartedAt = 0.0;
 	SessionLastFindAt = 0.0;
 	ProfileMoneyAfterReady = 0;
@@ -219,7 +262,7 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-	if (ActiveMode != 1 && ActiveMode != 2 && ActiveMode != 3 && ActiveMode != 4)
+	if (ActiveMode < 1 || ActiveMode > 5)
 	{
 		Fail(FString::Printf(TEXT("unsupported mode %d"), ActiveMode));
 		return;
@@ -236,6 +279,17 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		else
 		{
 			TickHostSession(DeltaTime);
+		}
+	}
+	else if (ActiveMode == 5)
+	{
+		if (NetMode == NM_Client)
+		{
+			TickClientFour(DeltaTime);
+		}
+		else
+		{
+			TickHostFour(DeltaTime);
 		}
 	}
 	else if (NetMode == NM_ListenServer || NetMode == NM_Standalone)
@@ -638,6 +692,10 @@ void UNetAutoTestSubsystem::Fail(const FString& Reason)
 	{
 		Tag = TEXT("SESSION FAIL");
 	}
+	else if (ActiveMode == 5)
+	{
+		Tag = TEXT("FOUR FAIL");
+	}
 	UE_LOG(LogPikeNetTest, Error, TEXT("NetTest: %s %s"), Tag, *Reason);
 	Phase = EPhase::FinishFail;
 }
@@ -691,6 +749,139 @@ void UNetAutoTestSubsystem::SucceedSession()
 {
 	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: SESSION OK"));
 	Phase = EPhase::FinishOk;
+}
+
+void UNetAutoTestSubsystem::SucceedFour()
+{
+	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: NET FOUR OK"));
+	const UWorld* World = GetWorld();
+	if (World && World->GetNetMode() == NM_Client)
+	{
+		Phase = EPhase::FinishOk;
+	}
+	else
+	{
+		Phase = EPhase::WaitClientLeave;
+		PhaseStartTime = World ? World->GetTimeSeconds() : 0.0;
+	}
+}
+
+void UNetAutoTestSubsystem::FinishDoneReconnect()
+{
+	if (Phase == EPhase::Done)
+	{
+		return;
+	}
+	Phase = EPhase::Done;
+	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: DONE"));
+	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: RECONNECT NOW"));
+	if (UWorld* World = GetWorld())
+	{
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			PC->ConsoleCommand(TEXT("quit"));
+		}
+		else
+		{
+			FGenericPlatformMisc::RequestExit(false);
+		}
+	}
+}
+
+bool UNetAutoTestSubsystem::AllProfilesReady(int32 ExpectedChars) const
+{
+	TArray<APikeHunterCharacter*> Chars;
+	CollectCharacters(Chars);
+	if (Chars.Num() < ExpectedChars)
+	{
+		return false;
+	}
+	for (APikeHunterCharacter* C : Chars)
+	{
+		UPlayerProfileComponent* P = GetProfile(C);
+		if (!P || !P->bProfileReady)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void UNetAutoTestSubsystem::ResolveFourRemotes(
+	APikeHunterCharacter*& OutA,
+	APikeHunterCharacter*& OutB,
+	APikeHunterCharacter*& OutC) const
+{
+	OutA = nullptr;
+	OutB = nullptr;
+	OutC = nullptr;
+	TArray<int32> Ids;
+	CollectSortedPlayerIds(Ids);
+	if (Ids.Num() >= 4)
+	{
+		OutA = FindCharacterByPlayerId(Ids[1]);
+		OutB = FindCharacterByPlayerId(Ids[2]);
+		OutC = FindCharacterByPlayerId(Ids[3]);
+		if (OutA && OutB && OutC)
+		{
+			return;
+		}
+	}
+
+	// Fallback: any non-local pawns (works after a disconnect drops below 4).
+	TArray<APikeHunterCharacter*> Remotes;
+	TArray<APikeHunterCharacter*> Chars;
+	CollectCharacters(Chars);
+	for (APikeHunterCharacter* Char : Chars)
+	{
+		if (Char && !Char->IsLocallyControlled())
+		{
+			Remotes.Add(Char);
+		}
+	}
+	Remotes.Sort([](const APikeHunterCharacter& A, const APikeHunterCharacter& B)
+	{
+		return A.GetName() < B.GetName();
+	});
+	if (Remotes.Num() >= 1)
+	{
+		OutA = Remotes[0];
+	}
+	if (Remotes.Num() >= 2)
+	{
+		OutB = Remotes[1];
+	}
+	if (Remotes.Num() >= 3)
+	{
+		OutC = Remotes[2];
+	}
+}
+
+void UNetAutoTestSubsystem::RunFullRoomUnitCheck()
+{
+	UWorld* World = GetWorld();
+	APikeHunterGameMode* GM = World ? World->GetAuthGameMode<APikeHunterGameMode>() : nullptr;
+	if (!GM)
+	{
+		Fail(TEXT("full room: missing game mode"));
+		return;
+	}
+
+	const int32 Num = GM->GetNumPlayers();
+	if (Num < 4)
+	{
+		Fail(FString::Printf(TEXT("full room: expected 4 players before reject, got %d"), Num));
+		return;
+	}
+
+	FString ErrorMessage;
+	GM->PreLogin(TEXT(""), TEXT("127.0.0.1"), FUniqueNetIdRepl(), ErrorMessage);
+	if (ErrorMessage != TEXT("Room is full"))
+	{
+		Fail(FString::Printf(TEXT("full room: PreLogin expected 'Room is full', got '%s'"), *ErrorMessage));
+		return;
+	}
+	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: full room PreLogin rejected ok (players=%d)"), Num);
 }
 
 void UNetAutoTestSubsystem::RunSessionUnitChecks()
@@ -2832,6 +3023,978 @@ void UNetAutoTestSubsystem::TickClientProfile(float DeltaTime)
 		if ((Now - PhaseStartTime) > 2.0)
 		{
 			SucceedProfile();
+		}
+		break;
+	}
+
+	case EPhase::FinishOk:
+		FinishDone(true);
+		break;
+
+	case EPhase::FinishFail:
+		FinishDone(true);
+		break;
+
+	default:
+		break;
+	}
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// Mode 5 — FOUR (1 host + 3 clients)
+// ---------------------------------------------------------------------------
+
+void UNetAutoTestSubsystem::TickHostFour(float DeltaTime)
+{
+	(void)DeltaTime;
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+
+	// Resume after ServerTravel (subsystem recreated; statics survive).
+	if (NetAutoTestPrivate::GFourStep >= 1 && Phase == EPhase::WaitPlayers)
+	{
+		Phase = EPhase::HostFourAfterTravel;
+		PhaseStartTime = Now;
+		bLoggedWaiting = false;
+		bFourBoatSetup = false; // reused below: saw 4 players after travel
+		UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host resumed after travel (step=%d)"),
+			NetAutoTestPrivate::GFourStep);
+	}
+
+	switch (Phase)
+	{
+	case EPhase::WaitPlayers:
+	case EPhase::HostFourWaitReady:
+	{
+		Phase = EPhase::HostFourWaitReady;
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		const int32 PcCount = CountPlayerControllers();
+		if (!bLoggedWaiting)
+		{
+			bLoggedWaiting = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host waiting for 4 players (mode 5)"));
+		}
+
+		APikeHunterCharacter* RemoteA = nullptr;
+		APikeHunterCharacter* RemoteB = nullptr;
+		APikeHunterCharacter* RemoteC = nullptr;
+		ResolveFourRemotes(RemoteA, RemoteB, RemoteC);
+
+		if (Chars.Num() >= 4 && PcCount >= 4 && RemoteA && RemoteB && RemoteC && AllProfilesReady(4))
+		{
+			TrackedFisher = RemoteA;
+			TrackedRemoteB = RemoteB;
+			TrackedRemoteC = RemoteC;
+
+			if (!bFourHostLevelBoosted)
+			{
+				if (APikeHunterCharacter* Local = FindLocalCharacter())
+				{
+					if (UPlayerProfileComponent* HP = GetProfile(Local))
+					{
+						HP->ApplyQuestReward(0, 20000);
+						HP->SaveProfile();
+						bFourHostLevelBoosted = true;
+						UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host level boosted to %d for lake_02"),
+							HP->GetLevel());
+					}
+				}
+			}
+
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host 4 ready (chars=%d profiles ok)"), Chars.Num());
+			Phase = EPhase::HostFourFish;
+			PhaseStartTime = Now;
+			bFourFishForced = false;
+			bLoggedWaiting = false;
+		}
+		else if ((Now - TestStartTime) > NetAutoTestPrivate::FourPlayerWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting 4 ready (chars=%d pcs=%d)"), Chars.Num(), PcCount));
+		}
+		break;
+	}
+
+	case EPhase::HostFourFish:
+	{
+		APikeHunterCharacter* Fisher = TrackedFisher.Get();
+		APikeHunterCharacter* Obs = TrackedRemoteB.Get();
+		APikeHunterCharacter* Third = TrackedRemoteC.Get();
+		if (!Fisher || !Obs || !Third)
+		{
+			ResolveFourRemotes(Fisher, Obs, Third);
+			TrackedFisher = Fisher;
+			TrackedRemoteB = Obs;
+			TrackedRemoteC = Third;
+		}
+		UFishingComponent* FishA = GetFishing(Fisher);
+		UFishingComponent* FishB = GetFishing(Obs);
+		UFishingComponent* FishC = GetFishing(Third);
+		if (!Fisher || !Obs || !Third || !FishA || !FishB || !FishC)
+		{
+			if ((Now - PhaseStartTime) > 10.0)
+			{
+				Fail(TEXT("missing remotes during four-fish"));
+			}
+			break;
+		}
+
+		const FVector Spot = ResolveCastSpot();
+		if ((Now - PhaseStartTime) < 0.5)
+		{
+			Fisher->SetActorLocation(Spot, false, nullptr, ETeleportType::TeleportPhysics);
+			Obs->SetActorLocation(Spot + FVector(250.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Third->SetActorLocation(Spot + FVector(-250.f, 0.f, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+			FaceTowardWater(Fisher);
+			FaceTowardWater(Obs);
+			FaceTowardWater(Third);
+		}
+
+		const int32 Lures = CountLures();
+		// Backup: if clients are slow, force casts from authority.
+		if (!bFourFishForced && Lures < 3 && (Now - PhaseStartTime) > 12.0)
+		{
+			if (!FindLureOwnedBy(Fisher))
+			{
+				FishA->NetTest_ForceCastIntoWater();
+			}
+			if (!FindLureOwnedBy(Obs))
+			{
+				FishB->NetTest_ForceCastIntoWater();
+			}
+			if (!FindLureOwnedBy(Third))
+			{
+				FishC->NetTest_ForceCastIntoWater();
+			}
+		}
+
+		if (Lures >= 3 && !bFourFishForced)
+		{
+			FishA->NetTest_EnsureLureInWater();
+			FishA->NetTest_ForceBiteNow();
+			FishA->NetTest_ForceHookAndLand();
+			FishB->NetTest_CancelToIdle();
+			FishC->NetTest_CancelToIdle();
+			bFourFishForced = true;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host four-fish forced (lures=%d)"), Lures);
+			break;
+		}
+
+		if (bFourFishForced)
+		{
+			const bool bLandedOrCatch =
+				FishA->GetState() == EFishingState::CatchScreen
+				|| FishA->GetState() == EFishingState::Landed
+				|| FishA->GetState() == EFishingState::Idle;
+			const bool bOthersIdle =
+				(FishB->GetState() == EFishingState::Idle || FishB->GetState() == EFishingState::LureLanded)
+				&& (FishC->GetState() == EFishingState::Idle || FishC->GetState() == EFishingState::LureLanded);
+
+			if (FishA->GetState() == EFishingState::CatchScreen)
+			{
+				if ((Now - PhaseStartTime) > 8.0)
+				{
+					FishA->NetTest_CancelToIdle();
+				}
+			}
+
+			if (bLandedOrCatch && bOthersIdle && (Now - PhaseStartTime) > 3.0)
+			{
+				FishA->NetTest_CancelToIdle();
+				UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host four-fish ok"));
+				Phase = EPhase::HostFourBoat;
+				PhaseStartTime = Now;
+				bFourBoatSetup = false;
+				break;
+			}
+
+			if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourFishWaitSeconds)
+			{
+				Fail(FString::Printf(TEXT("four-fish resolve timeout a=%s b=%s c=%s"),
+					*UEnum::GetValueAsString(FishA->GetState()),
+					*UEnum::GetValueAsString(FishB->GetState()),
+					*UEnum::GetValueAsString(FishC->GetState())));
+			}
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourFishWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting 3 lures (have %d)"), Lures));
+		}
+		break;
+	}
+
+	case EPhase::HostFourBoat:
+	{
+		APikeHunterCharacter* RemoteA = TrackedFisher.Get();
+		APikeHunterCharacter* RemoteB = TrackedRemoteB.Get();
+		APikeHunterCharacter* RemoteC = TrackedRemoteC.Get();
+		if (!RemoteA || !RemoteB)
+		{
+			ResolveFourRemotes(RemoteA, RemoteB, RemoteC);
+			TrackedFisher = RemoteA;
+			TrackedRemoteB = RemoteB;
+			TrackedRemoteC = RemoteC;
+		}
+
+		if (!bFourBoatSetup)
+		{
+			if (!RemoteA || !RemoteB)
+			{
+				if ((Now - PhaseStartTime) > 10.0)
+				{
+					Fail(TEXT("remotes missing for boat setup"));
+				}
+				break;
+			}
+
+			DockLocation = ResolveDockLocation();
+			ABoatDock* Dock = SpawnTempDock(DockLocation);
+			if (!Dock)
+			{
+				Fail(TEXT("temp dock spawn failed (mode 5)"));
+				break;
+			}
+			TempDock = Dock;
+
+			// Teleport every remote to the dock so PikeNetClient index vs PlayerId order cannot miss.
+			TArray<APikeHunterCharacter*> Chars;
+			CollectCharacters(Chars);
+			int32 Offset = 0;
+			for (APikeHunterCharacter* Char : Chars)
+			{
+				if (!Char || Char->IsLocallyControlled())
+				{
+					continue;
+				}
+				PrepareClientBoatLoadout(Char);
+				Char->SetActorLocation(
+					Dock->GetActorLocation() + FVector(static_cast<float>((Offset % 3) - 1) * 100.f, 0.f, 0.f),
+					false, nullptr, ETeleportType::TeleportPhysics);
+				if (UCharacterMovementComponent* Move = Char->GetCharacterMovement())
+				{
+					Move->StopMovementImmediately();
+				}
+				++Offset;
+			}
+			bFourBoatSetup = true;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host dock ready for two boarders (remotes=%d)"), Offset);
+			break;
+		}
+
+		// Count boarded remotes (need two distinct boats).
+		int32 Boarded = 0;
+		ABoat* Boat1 = nullptr;
+		ABoat* Boat2 = nullptr;
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		for (APikeHunterCharacter* Char : Chars)
+		{
+			if (!Char || Char->IsLocallyControlled())
+			{
+				continue;
+			}
+			UBoatRiderComponent* Rider = Char->FindComponentByClass<UBoatRiderComponent>();
+			ABoat* Boat = Rider && Rider->IsOnBoat() ? Rider->GetBoat() : nullptr;
+			if (!Boat || Boat->RiderPawn != Char)
+			{
+				continue;
+			}
+			++Boarded;
+			if (!Boat1)
+			{
+				Boat1 = Boat;
+			}
+			else if (Boat != Boat1)
+			{
+				Boat2 = Boat;
+			}
+		}
+
+		if (Boarded >= 2 && Boat1 && Boat2 && CountBoats() >= 2)
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host saw dual board boats=%d boarded=%d"),
+				CountBoats(), Boarded);
+			// Park at dock (zero speed) then disembark so travel is not Busy and clients do not Fail.
+			ABoatDock* Dock = TempDock.Get();
+			const FVector DockLoc = Dock ? Dock->GetActorLocation() : DockLocation;
+			for (APikeHunterCharacter* Char : Chars)
+			{
+				if (!Char || Char->IsLocallyControlled())
+				{
+					continue;
+				}
+				UBoatRiderComponent* Rider = Char->FindComponentByClass<UBoatRiderComponent>();
+				if (!Rider || !Rider->IsOnBoat())
+				{
+					continue;
+				}
+				Rider->Server_SetBoatInput(0.f, 0.f);
+				if (ABoat* Boat = Rider->GetBoat())
+				{
+					FBoatSimState& Sim = Boat->GetSimStateMutable();
+					Sim.Speed = 0.f;
+					Sim.Pos = FVector2D(DockLoc.X, DockLoc.Y);
+					Boat->Speed = 0.f;
+					Boat->ApplySimToActor();
+					Boat->SetActorLocation(DockLoc + FVector(0.f, 50.f, 0.f),
+						false, nullptr, ETeleportType::TeleportPhysics);
+				}
+				Rider->Server_ToggleBoat();
+			}
+			Phase = EPhase::HostFourWaitDisconnect;
+			PhaseStartTime = Now;
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourBoatWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout dual board (boats=%d boarded=%d)"), CountBoats(), Boarded));
+		}
+		break;
+	}
+
+	case EPhase::HostFourWaitDisconnect:
+	{
+		AGameModeBase* GM = World->GetAuthGameMode();
+		const int32 Num = GM ? GM->GetNumPlayers() : 0;
+		if (Num <= 3)
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host saw disconnect NumPlayers=%d boats=%d lures=%d"),
+				Num, CountBoats(), CountLures());
+			Phase = EPhase::HostFourWaitReconnect;
+			PhaseStartTime = Now;
+			break;
+		}
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourReconnectWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting disconnect (players=%d)"), Num));
+		}
+		break;
+	}
+
+	case EPhase::HostFourWaitReconnect:
+	{
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		AGameModeBase* GM = World->GetAuthGameMode();
+		const int32 Num = GM ? GM->GetNumPlayers() : 0;
+		if (Num >= 4 && Chars.Num() >= 4 && AllProfilesReady(4))
+		{
+			APikeHunterCharacter* RemoteA = nullptr;
+			APikeHunterCharacter* RemoteB = nullptr;
+			APikeHunterCharacter* RemoteC = nullptr;
+			ResolveFourRemotes(RemoteA, RemoteB, RemoteC);
+			TrackedFisher = RemoteA;
+			TrackedRemoteB = RemoteB;
+			TrackedRemoteC = RemoteC;
+
+			if (APikeHunterCharacter* Local = FindLocalCharacter())
+			{
+				if (UPlayerProfileComponent* P = GetProfile(Local))
+				{
+					NetAutoTestPrivate::GFourMoneyBeforeTravel[0] = P->Money;
+					NetAutoTestPrivate::GFourXpBeforeTravel[0] = P->Xp;
+				}
+			}
+			APikeHunterCharacter* Remotes[3] = {RemoteA, RemoteB, RemoteC};
+			for (int32 i = 0; i < 3; ++i)
+			{
+				if (UPlayerProfileComponent* P = GetProfile(Remotes[i]))
+				{
+					NetAutoTestPrivate::GFourMoneyBeforeTravel[i + 1] = P->Money;
+					NetAutoTestPrivate::GFourXpBeforeTravel[i + 1] = P->Xp;
+				}
+			}
+			NetAutoTestPrivate::GFourBaselinesStored = true;
+
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host reconnect complete players=4; traveling"));
+			Phase = EPhase::HostFourTravel;
+			PhaseStartTime = Now;
+			bFourTravelRequested = false;
+			break;
+		}
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourReconnectWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting reconnect (players=%d chars=%d)"), Num, Chars.Num()));
+		}
+		break;
+	}
+
+	case EPhase::HostFourTravel:
+	{
+		if (!bFourTravelRequested)
+		{
+			TArray<APikeHunterCharacter*> Chars;
+			CollectCharacters(Chars);
+			for (APikeHunterCharacter* Char : Chars)
+			{
+				if (UBoatRiderComponent* Rider = Char ? Char->FindComponentByClass<UBoatRiderComponent>() : nullptr)
+				{
+					if (Rider->IsOnBoat())
+					{
+						Rider->Server_ToggleBoat();
+					}
+				}
+				if (UFishingComponent* Fish = GetFishing(Char))
+				{
+					if (Fish->GetState() != EFishingState::Idle)
+					{
+						Fish->NetTest_CancelToIdle();
+					}
+				}
+			}
+
+			APikeHunterCharacter* Local = FindLocalCharacter();
+			UInventoryComponent* Inv = Local ? Local->FindComponentByClass<UInventoryComponent>() : nullptr;
+			UPlayerProfileComponent* HP = GetProfile(Local);
+			if (!Inv || !HP)
+			{
+				Fail(TEXT("host missing inventory/profile for travel"));
+				break;
+			}
+			if (HP->GetLevel() < 5)
+			{
+				HP->ApplyQuestReward(0, 20000);
+				HP->SaveProfile();
+			}
+
+			NetAutoTestPrivate::GFourStep = 1;
+			Inv->TravelToLake(FName(TEXT("lake_02")));
+			bFourTravelRequested = true;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host Server_TravelToLake(lake_02)"));
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourTravelWaitSeconds)
+		{
+			Fail(TEXT("timeout waiting ServerTravel to lake_02"));
+		}
+		break;
+	}
+
+	case EPhase::HostFourAfterTravel:
+	{
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		AGameModeBase* GM = World->GetAuthGameMode();
+		const int32 Num = GM ? GM->GetNumPlayers() : 0;
+		const FLakeDef* Current = ULakeCatalog::GetCurrent(World);
+		const FName LakeId = Current ? Current->LakeId : NAME_None;
+
+		if (!bLoggedWaiting)
+		{
+			bLoggedWaiting = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host after travel lake=%s chars=%d"),
+				*LakeId.ToString(), Chars.Num());
+		}
+
+		if (LakeId != FName(TEXT("lake_02")))
+		{
+			if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourTravelWaitSeconds)
+			{
+				Fail(FString::Printf(TEXT("after travel expected lake_02 got %s"), *LakeId.ToString()));
+			}
+			break;
+		}
+
+		if (Num >= 4 && Chars.Num() >= 4 && AllProfilesReady(4))
+		{
+			bFourBoatSetup = true; // reused: saw 4 after travel
+			// Full-room check must run while 4 are still connected.
+			RunFullRoomUnitCheck();
+			if (bFailed)
+			{
+				break;
+			}
+		}
+
+		const bool bEnough =
+			(bFourBoatSetup && AllProfilesReady(FMath::Min(Chars.Num(), 4)))
+			|| (Num >= 4 && Chars.Num() >= 4 && AllProfilesReady(4));
+
+		if (bEnough && LakeId == FName(TEXT("lake_02")))
+		{
+			UTimeWeatherSubsystem* Tw = UTimeWeatherSubsystem::Get(World);
+			if (!Tw || !Tw->GetActor())
+			{
+				if ((Now - PhaseStartTime) > 20.0)
+				{
+					Fail(TEXT("TimeWeather missing after travel"));
+				}
+				break;
+			}
+
+			for (APikeHunterCharacter* Char : Chars)
+			{
+				if (!Char || Char->IsLocallyControlled())
+				{
+					continue;
+				}
+				UPlayerProfileComponent* P = GetProfile(Char);
+				if (!P || !P->bProfileReady)
+				{
+					continue;
+				}
+				if (P->Money < 500 || P->Xp < 3000)
+				{
+					Fail(FString::Printf(TEXT("profile wiped after travel money=%d xp=%d"),
+						P->Money, P->Xp));
+					return;
+				}
+			}
+
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host after travel ok (players=%d chars=%d lake_02)"),
+				Num, Chars.Num());
+			NetAutoTestPrivate::GFourStep = 2;
+			SucceedFour();
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourTravelWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("after travel timeout chars=%d players=%d"), Chars.Num(), Num));
+		}
+		break;
+	}
+
+	case EPhase::HostFourFullRoom:
+	{
+		// Full-room is checked in HostFourAfterTravel while 4 players are present.
+		NetAutoTestPrivate::GFourStep = 2;
+		SucceedFour();
+		break;
+	}
+
+	case EPhase::WaitClientLeave:
+	{
+		const int32 PcCount = CountPlayerControllers();
+		if (PcCount < 2 || (Now - PhaseStartTime) > NetAutoTestPrivate::ClientLeaveWaitSeconds)
+		{
+			FinishDone(false);
+		}
+		break;
+	}
+
+	case EPhase::FinishOk:
+		FinishDone(false);
+		break;
+
+	case EPhase::FinishFail:
+		FinishDone(false);
+		break;
+
+	default:
+		break;
+	}
+#endif
+}
+
+void UNetAutoTestSubsystem::TickClientFour(float DeltaTime)
+{
+	(void)DeltaTime;
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	const int32 ClientIdx = NetAutoTestPrivate::GetPikeNetClientIndex();
+	const bool bReconnect = NetAutoTestPrivate::IsPikeNetReconnect();
+
+	if (NetAutoTestPrivate::GFourClientAwaitingTravel && Phase == EPhase::WaitPlayers)
+	{
+		Phase = EPhase::ClientFourAfterTravel;
+		PhaseStartTime = Now;
+		bLoggedWaiting = false;
+		NetAutoTestPrivate::GFourClientAwaitingTravel = false;
+		UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client%d resumed after travel"), ClientIdx);
+	}
+	else if (bReconnect && Phase == EPhase::WaitPlayers)
+	{
+		Phase = EPhase::ClientFourReconnect;
+		PhaseStartTime = Now;
+	}
+
+	switch (Phase)
+	{
+	case EPhase::WaitPlayers:
+	case EPhase::ClientFourWaitReady:
+	{
+		Phase = EPhase::ClientFourWaitReady;
+		if (World->GetNetMode() != NM_Client)
+		{
+			Fail(TEXT("client four: NetMode is not NM_Client"));
+			break;
+		}
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UPlayerProfileComponent* Profile = GetProfile(Local);
+		if (!bLoggedWaiting)
+		{
+			bLoggedWaiting = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client%d waiting (reconnect=%d)"),
+				ClientIdx, bReconnect ? 1 : 0);
+		}
+
+		if (Chars.Num() >= 4 && Local && Profile && Profile->bProfileReady
+			&& Profile->Money >= 500 && Profile->Xp >= 3000)
+		{
+			ProfileMoneyAfterReady = Profile->Money;
+			ProfileXpAfterReady = Profile->Xp;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client%d ready money=%d xp=%d"),
+				ClientIdx, Profile->Money, Profile->Xp);
+			Phase = EPhase::ClientFourFish;
+			PhaseStartTime = Now;
+			bCastStarted = false;
+			bCastReleased = false;
+			bSellSent = false;
+			bLoggedWaiting = false;
+		}
+		else if ((Now - TestStartTime) > NetAutoTestPrivate::FourPlayerWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("client%d timeout ready chars=%d"), ClientIdx, Chars.Num()));
+		}
+		break;
+	}
+
+	case EPhase::ClientFourFish:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UFishingComponent* Fish = GetFishing(Local);
+		if (!Local || !Fish)
+		{
+			Fail(TEXT("client four missing fishing"));
+			break;
+		}
+
+		if (!bCastStarted)
+		{
+			if ((Now - PhaseStartTime) < 1.0)
+			{
+				break;
+			}
+			Fish->StartCharge();
+			bCastStarted = true;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client%d StartCharge"), ClientIdx);
+			break;
+		}
+
+		if (!bCastReleased)
+		{
+			if (Fish->GetState() == EFishingState::Charging && (Now - PhaseStartTime) >= 1.6)
+			{
+				Fish->ReleaseCast();
+				bCastReleased = true;
+				PhaseStartTime = Now;
+				UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client%d ReleaseCast"), ClientIdx);
+			}
+			else if ((Now - PhaseStartTime) > 5.0)
+			{
+				Fish->ReleaseCast();
+				bCastReleased = true;
+				PhaseStartTime = Now;
+			}
+			break;
+		}
+
+		const EFishingState St = Fish->GetState();
+		if (ClientIdx == 1)
+		{
+			if (St == EFishingState::CatchScreen && !bSellSent)
+			{
+				Fish->SellFish();
+				bSellSent = true;
+				PhaseStartTime = Now;
+				break;
+			}
+			if (bSellSent && (St == EFishingState::Idle || (Now - PhaseStartTime) > 5.0))
+			{
+				Phase = EPhase::ClientFourBoat;
+				PhaseStartTime = Now;
+				break;
+			}
+			// Host may force land; also advance once Idle after cast window.
+			if (!bSellSent && St == EFishingState::Idle && (Now - PhaseStartTime) > 12.0)
+			{
+				Phase = EPhase::ClientFourBoat;
+				PhaseStartTime = Now;
+				break;
+			}
+			if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourFishWaitSeconds)
+			{
+				Fail(FString::Printf(TEXT("client1 fish timeout state=%s"), *UEnum::GetValueAsString(St)));
+			}
+		}
+		else
+		{
+			// Host cancels these; wait for Idle (or timeout) then boat/disconnect path.
+			const bool bSawLure =
+				St == EFishingState::LureInWater || St == EFishingState::LureInFlight
+				|| St == EFishingState::FishBiting || St == EFishingState::LureLanded
+				|| St == EFishingState::Idle;
+			if (bSawLure && (St == EFishingState::Idle || (Now - PhaseStartTime) > 8.0))
+			{
+				Phase = EPhase::ClientFourBoat;
+				PhaseStartTime = Now;
+				break;
+			}
+			if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourFishWaitSeconds)
+			{
+				Phase = EPhase::ClientFourBoat;
+				PhaseStartTime = Now;
+			}
+		}
+		break;
+	}
+
+	case EPhase::ClientFourBoat:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UBoatRiderComponent* Rider = Local ? Local->FindComponentByClass<UBoatRiderComponent>() : nullptr;
+		UInventoryComponent* Inv = Local ? Local->FindComponentByClass<UInventoryComponent>() : nullptr;
+		if (!Local || !Rider || !Inv)
+		{
+			Fail(TEXT("client four missing rider/inventory"));
+			break;
+		}
+
+		// Client 3: wait until peers have boarded (and host has observed), then disconnect.
+		if (ClientIdx == 3)
+		{
+			if (CountBoats() >= 2)
+			{
+				bFourBoatInputSent = true; // reused: saw dual boats
+			}
+			if ((bFourBoatInputSent && (Now - PhaseStartTime) > 6.0)
+				|| (Now - PhaseStartTime) > NetAutoTestPrivate::FourBoatWaitSeconds + 15.0)
+			{
+				Phase = EPhase::ClientFourDisconnect;
+				PhaseStartTime = Now;
+			}
+			break;
+		}
+
+		const FVector DockGuess = ResolveDockLocation();
+		const float DockDist = FVector::Dist2D(Local->GetActorLocation(), DockGuess);
+		const bool bHasBoat = Inv->GetEquippedBoatDef() != nullptr || Inv->OwnsItem(FName(TEXT("boat_rowboat")));
+
+		if (!Rider->IsOnBoat())
+		{
+			if (bHasBoat && DockDist <= 1500.f)
+			{
+				Rider->ToggleBoat();
+			}
+			// Host may already have forced disembark after verifying dual board.
+			if (!Rider->IsOnBoat() && CountBoats() == 0 && (Now - PhaseStartTime) > 5.0
+				&& DockDist <= 1500.f && bFourBoatInputSent)
+			{
+				NetAutoTestPrivate::GFourClientAwaitingTravel = true;
+				Phase = EPhase::ClientFourWaitTravel;
+				PhaseStartTime = Now;
+				break;
+			}
+			if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourBoatWaitSeconds)
+			{
+				Fail(FString::Printf(TEXT("client%d board timeout dist=%.0f hasBoat=%d"),
+					ClientIdx, DockDist, bHasBoat ? 1 : 0));
+			}
+			break;
+		}
+
+		if (Rider->GetBoat() && Rider->GetBoat()->RiderPawn != Local
+			&& (Now - PhaseStartTime) < NetAutoTestPrivate::RiderPawnWaitSeconds)
+		{
+			break;
+		}
+
+		if (!bFourBoatInputSent)
+		{
+			// Brief distinct inputs, then stop so we stay inside the dock zone for disembark.
+			Rider->SetBoatInput(0.35f, ClientIdx == 1 ? 0.25f : -0.25f);
+			bFourBoatInputSent = true;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client%d boarded + input"), ClientIdx);
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > 0.75)
+		{
+			Rider->SetBoatInput(0.f, 0.f);
+			Phase = EPhase::ClientFourDisembark;
+			PhaseStartTime = Now;
+			bFourDisembarkTried = false;
+		}
+		break;
+	}
+
+	case EPhase::ClientFourDisembark:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UBoatRiderComponent* Rider = Local ? Local->FindComponentByClass<UBoatRiderComponent>() : nullptr;
+		if (!Local || !Rider)
+		{
+			Fail(TEXT("client four missing rider at disembark"));
+			break;
+		}
+
+		if (!Rider->IsOnBoat())
+		{
+			NetAutoTestPrivate::GFourClientAwaitingTravel = true;
+			Phase = EPhase::ClientFourWaitTravel;
+			PhaseStartTime = Now;
+			break;
+		}
+
+		Rider->SetBoatInput(0.f, 0.f);
+		if (!bFourDisembarkTried && (Now - PhaseStartTime) > 1.0)
+		{
+			Rider->ToggleBoat();
+			bFourDisembarkTried = true;
+			PhaseStartTime = Now;
+			break;
+		}
+
+		// Host force-disembarks after dual-board verify; do not fail the whole stress test here.
+		if ((Now - PhaseStartTime) > 20.0)
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client%d disembark soft-continue (still on boat)"),
+				ClientIdx);
+			NetAutoTestPrivate::GFourClientAwaitingTravel = true;
+			Phase = EPhase::ClientFourWaitTravel;
+			PhaseStartTime = Now;
+		}
+		break;
+	}
+
+	case EPhase::ClientFourWaitTravel:
+	{
+		const FLakeDef* Current = ULakeCatalog::GetCurrent(World);
+		if (Current && Current->LakeId == FName(TEXT("lake_02")))
+		{
+			Phase = EPhase::ClientFourAfterTravel;
+			PhaseStartTime = Now;
+			break;
+		}
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourTravelWaitSeconds)
+		{
+			Fail(TEXT("client timeout waiting lake travel"));
+		}
+		break;
+	}
+
+	case EPhase::ClientFourAfterTravel:
+	{
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UPlayerProfileComponent* Profile = GetProfile(Local);
+		const FLakeDef* Current = ULakeCatalog::GetCurrent(World);
+		const FName LakeId = Current ? Current->LakeId : NAME_None;
+
+		// Already verified: hold so host can finish full-room while we stay connected.
+		if (bFourTravelRequested)
+		{
+			const float HoldSec = bReconnect ? 45.f : 8.f;
+			if ((Now - PhaseStartTime) >= HoldSec)
+			{
+				SucceedFour();
+			}
+			break;
+		}
+
+		// Accept 3+ while replication catches up; reconnect wants a clean 4 once.
+		const int32 MinChars = bReconnect ? 4 : 3;
+		if (Chars.Num() >= MinChars && Local && Profile && Profile->bProfileReady
+			&& LakeId == FName(TEXT("lake_02")))
+		{
+			UTimeWeatherSubsystem* Tw = UTimeWeatherSubsystem::Get(World);
+			if (!Tw)
+			{
+				if ((Now - PhaseStartTime) > 20.0)
+				{
+					Fail(TEXT("client weather missing after travel"));
+				}
+				break;
+			}
+
+			if (Profile->Money < 500 || Profile->Xp < 3000)
+			{
+				Fail(FString::Printf(TEXT("client%d profile wiped after travel money=%d xp=%d"),
+					ClientIdx, Profile->Money, Profile->Xp));
+				break;
+			}
+
+			bFourTravelRequested = true; // reused: after-travel verified
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client%d after travel ok money=%d xp=%d chars=%d"),
+				ClientIdx, Profile->Money, Profile->Xp, Chars.Num());
+			break;
+		}
+
+		if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourTravelWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("client%d after travel timeout chars=%d lake=%s ready=%d"),
+				ClientIdx, Chars.Num(), *LakeId.ToString(),
+				(Profile && Profile->bProfileReady) ? 1 : 0));
+		}
+		break;
+	}
+
+	case EPhase::ClientFourDisconnect:
+	{
+		if ((Now - PhaseStartTime) < 2.0)
+		{
+			break;
+		}
+		UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client%d disconnecting for reconnect test"), ClientIdx);
+		FinishDoneReconnect();
+		break;
+	}
+
+	case EPhase::ClientFourReconnect:
+	{
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UPlayerProfileComponent* Profile = GetProfile(Local);
+		if (!bLoggedWaiting)
+		{
+			bLoggedWaiting = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: reconnect client%d waiting"), ClientIdx);
+		}
+
+		// Stay connected through lake travel so post-travel still has 4 players.
+		if (Chars.Num() >= 4 && Local && Profile && Profile->bProfileReady
+			&& Profile->Money >= 500 && Profile->Xp >= 3000)
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: reconnect client%d joined ok money=%d xp=%d; await travel"),
+				ClientIdx, Profile->Money, Profile->Xp);
+			NetAutoTestPrivate::GFourClientAwaitingTravel = true;
+			Phase = EPhase::ClientFourWaitTravel;
+			PhaseStartTime = Now;
+			bLoggedWaiting = false;
+			break;
+		}
+
+		if ((Now - TestStartTime) > NetAutoTestPrivate::FourReconnectWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("reconnect timeout chars=%d"), Chars.Num()));
 		}
 		break;
 	}

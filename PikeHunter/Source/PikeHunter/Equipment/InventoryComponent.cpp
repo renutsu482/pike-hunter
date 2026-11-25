@@ -1335,7 +1335,14 @@ void UInventoryComponent::Server_TravelToLake_Implementation(FName LakeId)
 
 	if (UWorld* World = GetWorld())
 	{
-		World->ServerTravel(Target->MapPath, true);
+		// Listen server must re-advertise ?listen after ServerTravel or clients time out
+		// and the host falls back to Standalone (netMode 0).
+		FString TravelURL = Target->MapPath;
+		if (World->GetNetMode() == NM_ListenServer && !TravelURL.Contains(TEXT("listen")))
+		{
+			TravelURL += TEXT("?listen");
+		}
+		World->ServerTravel(TravelURL, true);
 	}
 }
 

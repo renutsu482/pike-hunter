@@ -31,6 +31,9 @@ DEFINE_LOG_CATEGORY(LogPikeSave);
 /** Process-lifetime guard so startup lake travel runs at most once. */
 static bool GbStartupLakeTravelDone = false;
 
+/** Process-lifetime: only wipe net autotest host slot once (survives ServerTravel). */
+static bool GbNetAutoTestHostSlotCleared = false;
+
 namespace PlayerProfilePrivate
 {
 	float RarityMultiplier(const TArray<float>& Values, EFishRarity Rarity, float Fallback)
@@ -227,7 +230,12 @@ void UPlayerProfileComponent::BeginPlay()
 			const int32 NetAutoTestMode = PlayerProfilePrivate::GetNetAutoTestMode();
 			if (NetAutoTestMode > 0)
 			{
-				DeleteSlot(GetSaveSlotName());
+				// Deleting on every BeginPlay would wipe Level/LastLakeId after ServerTravel.
+				if (!GbNetAutoTestHostSlotCleared)
+				{
+					DeleteSlot(GetSaveSlotName());
+					GbNetAutoTestHostSlotCleared = true;
+				}
 			}
 			else if (AutoTestMode > 0
 				&& AutoTestMode != 10
@@ -338,7 +346,12 @@ FString UPlayerProfileComponent::GetSaveSlotName() const
 		const UWorld* World = GetWorld();
 		if (World && World->GetNetMode() == NM_Client)
 		{
-			return UPikeSaveGame::AutoTestNetClientSlotName;
+			int32 ClientIdx = 1;
+			if (!FParse::Value(FCommandLine::Get(), TEXT("PikeNetClient="), ClientIdx))
+			{
+				ClientIdx = 1;
+			}
+			return UPikeSaveGame::MakeAutoTestNetClientSlotName(ClientIdx);
 		}
 		return UPikeSaveGame::AutoTestNetHostSlotName;
 	}
@@ -425,16 +438,26 @@ void UPlayerProfileComponent::MaybeSeedNetClientSaveFromCommandLine()
 	const bool bHasSeed = FParse::Value(FCommandLine::Get(), TEXT("PikeNetSeed="), Seed);
 	const int32 NetMode = PlayerProfilePrivate::GetNetAutoTestMode();
 
-	// Modes 1/2 must start without a leftover AutoTest_Net_Client (shared SaveGames folder).
-	if ((NetMode > 0 || bHasSeed) && Seed != 3)
+	int32 ClientIdx = 1;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("PikeNetClient="), ClientIdx))
+	{
+		ClientIdx = 1;
+	}
+	const FString Slot = UPikeSaveGame::MakeAutoTestNetClientSlotName(ClientIdx);
+
+	const bool bSeedProfile = bHasSeed && (Seed == 3 || Seed == 5);
+
+	// Modes 1/2/4 must start without leftover client slots (shared SaveGames folder).
+	if ((NetMode > 0 || bHasSeed) && !bSeedProfile)
 	{
 		DeleteSlot(UPikeSaveGame::AutoTestNetClientSlotName);
-		UE_LOG(LogPikeSave, Log, TEXT("PikeNetSeed=%d: cleared stale slot '%s'"),
-			Seed, *UPikeSaveGame::AutoTestNetClientSlotName);
+		DeleteSlot(UPikeSaveGame::MakeAutoTestNetClientSlotName(2));
+		DeleteSlot(UPikeSaveGame::MakeAutoTestNetClientSlotName(3));
+		UE_LOG(LogPikeSave, Log, TEXT("PikeNetSeed=%d: cleared stale net client slots"), Seed);
 		return;
 	}
 
-	if (!bHasSeed || Seed != 3)
+	if (!bSeedProfile)
 	{
 		return;
 	}
@@ -479,10 +502,10 @@ void UPlayerProfileComponent::MaybeSeedNetClientSaveFromCommandLine()
 		SaveObject->EquippedItems[BoatIdx] = FName(TEXT("boat_rowboat"));
 	}
 
-	const FString Slot = UPikeSaveGame::AutoTestNetClientSlotName;
 	const bool bOk = UGameplayStatics::SaveGameToSlot(SaveObject, Slot, UPikeSaveGame::UserIndex);
-	UE_LOG(LogPikeSave, Log, TEXT("PikeNetSeed=3: wrote slot '%s' money=500 xp=3000 boat_rowboat -> %s"),
-		*Slot, bOk ? TEXT("ok") : TEXT("FAILED"));
+	UE_LOG(LogPikeSave, Log,
+		TEXT("PikeNetSeed=%d: wrote slot '%s' money=500 xp=3000 boat_rowboat -> %s"),
+		Seed, *Slot, bOk ? TEXT("ok") : TEXT("FAILED"));
 }
 
 void UPlayerProfileComponent::NetTest_AttemptBadReupload()

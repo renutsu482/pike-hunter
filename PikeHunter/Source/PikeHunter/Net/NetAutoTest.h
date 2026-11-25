@@ -22,6 +22,8 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPikeNetTest, Log, All);
  * Mode 4: SESSION — HostSession / FindSessions / JoinSession / LeaveSession (LAN Null).
  *          Progress across OpenLevel/?listen/ClientTravel is kept in process statics
  *          (GameInstance subsystems also survive; world subsystem is recreated).
+ * Mode 5: FOUR — 1 host + 3 clients: concurrent fish, dual boat, disconnect/reconnect,
+ *          host lake travel, full-room PreLogin reject. Statics survive ServerTravel.
  */
 UCLASS()
 class UNetAutoTestSubsystem : public UTickableWorldSubsystem
@@ -110,7 +112,25 @@ private:
 		SessionClientJoinWait,
 		SessionClientVerify,
 		SessionClientLeave,
-		SessionClientAfterLeave
+		SessionClientAfterLeave,
+
+		// Mode 5 host / client (four-player stress)
+		HostFourWaitReady,
+		HostFourFish,
+		HostFourBoat,
+		HostFourWaitDisconnect,
+		HostFourWaitReconnect,
+		HostFourTravel,
+		HostFourAfterTravel,
+		HostFourFullRoom,
+		ClientFourWaitReady,
+		ClientFourFish,
+		ClientFourBoat,
+		ClientFourDisembark,
+		ClientFourWaitTravel,
+		ClientFourAfterTravel,
+		ClientFourDisconnect,
+		ClientFourReconnect
 	};
 
 	void TickHostBasic(float DeltaTime);
@@ -121,8 +141,18 @@ private:
 	void TickClientProfile(float DeltaTime);
 	void TickHostSession(float DeltaTime);
 	void TickClientSession(float DeltaTime);
+	void TickHostFour(float DeltaTime);
+	void TickClientFour(float DeltaTime);
 	void SucceedSession();
+	void SucceedFour();
+	void FinishDoneReconnect();
 	void RunSessionUnitChecks();
+	void RunFullRoomUnitCheck();
+	bool AllProfilesReady(int32 ExpectedChars) const;
+	void ResolveFourRemotes(
+		APikeHunterCharacter*& OutA,
+		APikeHunterCharacter*& OutB,
+		APikeHunterCharacter*& OutC) const;
 
 	void CollectCharacters(TArray<APikeHunterCharacter*>& OutChars) const;
 	APikeHunterCharacter* FindLocalCharacter() const;
@@ -189,6 +219,12 @@ private:
 	bool bSessionJoinRequested = false;
 	bool bSessionLeaveRequested = false;
 	bool bSessionUnitChecked = false;
+	bool bFourFishForced = false;
+	bool bFourBoatSetup = false;
+	bool bFourTravelRequested = false;
+	bool bFourBoatInputSent = false;
+	bool bFourDisembarkTried = false;
+	bool bFourHostLevelBoosted = false;
 	double SessionFindStartedAt = 0.0;
 	double SessionLastFindAt = 0.0;
 
@@ -199,4 +235,6 @@ private:
 	TWeakObjectPtr<APikeHunterCharacter> TrackedRemote;
 	TWeakObjectPtr<APikeHunterCharacter> TrackedFisher;
 	TWeakObjectPtr<APikeHunterCharacter> TrackedObserver;
+	TWeakObjectPtr<APikeHunterCharacter> TrackedRemoteB;
+	TWeakObjectPtr<APikeHunterCharacter> TrackedRemoteC;
 };

@@ -19,9 +19,12 @@ Editör kapalı. Port **7777**. Host ve istemci ayrı `UnrealEditor.exe -game -n
 & .\Tools\run_net_test.ps1 -Mode 4 -Sessions
 # gerekirse: -TimeoutSec 240  -Map /Game/Lake/Lvl_Lake01  -Clients 1  -Port 7777
 # -Sessions: host ?listen'siz, istemci IP'siz başlar; oturum HostSession/Find/Join ile kurulur.
+
+& .\Tools\run_net_test.ps1 -Mode 5 -Clients 3 -TimeoutSec 420
+# 1 host + 3 istemci; kopma sonrası betik `net_client_reconnect.log` açar.
 ```
 
-Loglar: `PikeHunter\Saved\Logs\net_host.log`, `net_client1.log` (, `net_client2.log` mod 2'de).
+Loglar: `PikeHunter\Saved\Logs\net_host.log`, `net_client1.log` (, `net_client2.log` / `net_client3.log`, mod 5'te ayrıca `net_client_reconnect.log`).
 
 Modlar:
 - `pike.net.autotest 1` = **BASIC** — iki `APikeHunterCharacter` + iki PC; zaman/hava senkronu (host `8.0` + `rain`, istemci ≤10 sn); uzak pawn hareketi (≤150 cm / 5 sn); uzak pawn'da HUD/girdi yok; istemci `ToggleBoat` → `Server_ToggleBoat` (uzaksa red, iskele+tekne hazırsa biner, `ABoat` + `RiderPawn` replike; istemci `RiderPawn` için en çok 5 sn bekler). Beklenen: her iki logda `NetTest: BASIC OK` ve `NetTest: DONE`, `FAIL` yok.
@@ -29,12 +32,13 @@ Modlar:
 - `pike.net.autotest 3` = **NET PROFILE** — 1 host + 1 istemci; istemci `-PikeNetSeed=3` ile bağlanmadan önce `AutoTest_Net_Client` yazar (Money 500, Xp 3000, `boat_rowboat` + starter'lar, bir tür kaydı, bir görev ilerlemesi). İstemci kaydı host'a parçalı yükler; host doğrular → `bProfileReady`, host kendi profili varsayılan kalır. Host istemci pawn'ına ödül uygular; istemci ≤10 sn içinde kendi slotunda güncel Money/Xp görür. İkinci (kötü) yükleme reddedilir; host `AutoTest_Net_Host` slotunda istemci verisi yoktur. Beklenen: her iki logda `NetTest: NET PROFILE OK` ve `NetTest: DONE`, `FAIL` yok. HUD'da hazır olana kadar `Profile syncing`.
 - `pike.net.autotest 4` = **SESSION** (`-Sessions`) — `UPikeSessionSubsystem` + OnlineSubsystem **Null (LAN)**. Host `HostSession("TestRoom", 4, true)` → harita `?listen` ile yeniden açılır; istemci ~10 sn sonra `FindSessions` (en çok 60 sn, 3 sn aralık), `TestRoom` + `bVersionOk` + `MaxPlayers==4` → `JoinSession` → `InSession`, 2 karakter; istemci `LeaveSession` → `Offline`, host `Hosting` kalır (`GetNumPlayers()==1`). Birim: `PikeClampMaxPlayers` / `PikeIsVersionCompatible`. Beklenen: her iki logda `NetTest: SESSION OK` ve `NetTest: DONE`, `FAIL` yok. Elle: `pike.net.host [Ad]`, `pike.net.find`, `pike.net.join <i>`, `pike.net.leave`. Tab → Online sayfası (Q/E).
   - **Null LAN aynı makine:** Windows UDP broadcast (`255.255.255.255`) aynı süreçler arası genelde iletilmez; host ayrıca `Saved/PikeLanBeacon.txt` yazar (`127.0.0.1:port`), istemci `FindSessions` sonucuna bunu birleştirir. Gerçek LAN / Steam'de OSS sonucu yeter.
+- `pike.net.autotest 5` = **NET FOUR** — 1 host + 3 istemci (`-Clients 3`, `-TimeoutSec 420`). Her istemci `-PikeNetClient=N` ile ayrı slot (`AutoTest_Net_Client`, `_2`, `_3`), `-PikeNetSeed=5` ile Money 500 / Xp 3000. Eşzamanlı atış (3 yem); C1 Sell, C2/C3 iptal; iki istemci aynı iskeleye biner (`Server_SetBoatInput`); C3 `DONE` + `RECONNECT NOW` + `quit` → betik aynı indeksle `-PikeNetReconnect=1` açar; host `GetNumPlayers` 3→4; host `Server_TravelToLake(lake_02)` (herkes geçer, profiller korunur); `PreLogin` dolu oda `"Room is full"`. Beklenen: host + 3 istemci + reconnect loglarında `NetTest: NET FOUR OK` ve `NetTest: DONE`, `FAIL` yok.
 
 **Steam (Faz 7, yalnız yapılandırma):** `OnlineSubsystemSteam` eklentisini aç, `DefaultEngine.ini` içinde `DefaultPlatformService=Steam` + Steam AppID; oturum kodu aynı kalır (`bLan=false` ile internet araması). Bu görevde Steam **etkin değil**.
 
-Kayıt: net autotest açıkken yuvalar `AutoTest_Net_Host` (listen server) / `AutoTest_Net_Client` (istemci süreci). Gerçek `Profile.sav` dokunulmaz. `pike.fishing.autotest` altyapısından ayrıdır. Her oyuncunun profili kendi diskindedir; host oyun içi sonucu doğrular ve istemciye anlık görüntü yollar.
+Kayıt: net autotest açıkken yuvalar `AutoTest_Net_Host` (listen server) / `AutoTest_Net_Client` (+ `_2` / `_3` mod 5). Gerçek `Profile.sav` dokunulmaz. `pike.fishing.autotest` altyapısından ayrıdır. Her oyuncunun profili kendi diskindedir; host oyun içi sonucu doğrular ve istemciye anlık görüntü yollar.
 
-Not: süreçler bazen geç açılır; zaman aşımı için `-TimeoutSec 240` (mod 1/3/4) / `300` (mod 2) kullan. Host `DONE`'u istemci ayrıldıktan (veya kısa beklemeden) sonra yazar; istemci `DONE` sonrası `quit` eder.
+Not: süreçler bazen geç açılır; zaman aşımı için `-TimeoutSec 240` (mod 1/3/4) / `300` (mod 2) / `420` (mod 5) kullan. Host `DONE`'u istemci ayrıldıktan (veya kısa beklemeden) sonra yazar; istemci `DONE` sonrası `quit` eder.
 
 ## Komut (PowerShell)
 
