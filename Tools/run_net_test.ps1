@@ -1,0 +1,52 @@
+# Runs a 2-process network test: one listen server (host) and one client, both headless (-nullrhi), and reports the NetTest lines.
+# Usage:  & .\Tools\run_net_test.ps1 -Mode 1 [-Map /Game/Lake/Lvl_Lake01] [-TimeoutSec 180] [-Clients 1]
+# Both processes run `pike.net.autotest <Mode>`. Each prints "NetTest: ... OK|FAIL" lines and finally "NetTest: DONE".
+# Logs: PikeHunter\Saved\Logs\net_host.log, net_client1.log, ... (separate files via -abslog). Editor must be closed.
+param(
+    [int]$Mode = 1,
+    [string]$Map = "/Game/Lake/Lvl_Lake01",
+    [int]$TimeoutSec = 180,
+    [int]$Clients = 1,
+    [int]$Port = 7777
+)
+$exe = "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe"
+$proj = "D:\pike-hunter\PikeHunter\PikeHunter.uproject"
+$logDir = "D:\pike-hunter\PikeHunter\Saved\Logs"
+Get-Process UnrealEditor -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 2
+$hostLog = Join-Path $logDir "net_host.log"
+Remove-Item (Join-Path $logDir "net_*.log") -Force -ErrorAction SilentlyContinue
+$common = @("-game", "-nullrhi", "-nosound", "-unattended", "-log", "-NoVerifyGC")
+$hostArgs = @($proj, "$Map`?listen", "-port=$Port", "-abslog=`"$hostLog`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
+$procs = @()
+$hostProc = Start-Process $exe -ArgumentList $hostArgs -PassThru
+$procs += $hostProc
+Start-Sleep 12
+$clientLogs = @()
+for ($i = 1; $i -le $Clients; $i++) {
+    $cl = Join-Path $logDir ("net_client{0}.log" -f $i)
+    $clientLogs += $cl
+    $cArgs = @($proj, "127.0.0.1:$Port", "-abslog=`"$cl`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
+    $procs += Start-Process $exe -ArgumentList $cArgs -PassThru
+    Start-Sleep 4
+}
+$allLogs = @($hostLog) + $clientLogs
+$start = Get-Date
+$done = $false
+while (((Get-Date) - $start).TotalSeconds -lt $TimeoutSec) {
+    Start-Sleep 3
+    $count = 0
+    foreach ($l in $allLogs) {
+        if ((Test-Path $l) -and (Select-String -Path $l -Pattern "NetTest: DONE" -Quiet)) { $count++ }
+    }
+    if ($count -eq $allLogs.Count) { $done = $true; break }
+}
+Start-Sleep 2
+foreach ($p in $procs) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+Write-Output ("=== NET MODE {0} done={1} ({2:N0}s)" -f $Mode, $done, ((Get-Date) - $start).TotalSeconds)
+foreach ($l in $allLogs) {
+    Write-Output ("--- " + (Split-Path $l -Leaf))
+    if (Test-Path $l) {
+        Select-String -Path $l -Pattern "NetTest:|Error:" | ForEach-Object { $_.Line -replace '^\[[^\]]*\]\[[^\]]*\]', '' } | Select-Object -Last 25
+    } else { Write-Output "NO LOG" }
+}
