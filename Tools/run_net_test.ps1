@@ -1,5 +1,6 @@
 # Runs a 2-process network test: one listen server (host) and one client, both headless (-nullrhi), and reports the NetTest lines.
-# Usage:  & .\Tools\run_net_test.ps1 -Mode 1 [-Map /Game/Lake/Lvl_Lake01] [-TimeoutSec 180] [-Clients 1]
+# Usage:  & .\Tools\run_net_test.ps1 -Mode 1 [-Map /Game/Lake/Lvl_Lake01] [-TimeoutSec 180] [-Clients 1] [-Sessions]
+# -Sessions: the host starts WITHOUT ?listen and the clients WITHOUT an IP; the test code itself hosts / finds / joins a LAN session (mode 4+).
 # Both processes run `pike.net.autotest <Mode>`. Each prints "NetTest: ... OK|FAIL" lines and finally "NetTest: DONE".
 # Logs: PikeHunter\Saved\Logs\net_host.log, net_client1.log, ... (separate files via -abslog). Editor must be closed.
 param(
@@ -7,7 +8,8 @@ param(
     [string]$Map = "/Game/Lake/Lvl_Lake01",
     [int]$TimeoutSec = 180,
     [int]$Clients = 1,
-    [int]$Port = 7777
+    [int]$Port = 7777,
+    [switch]$Sessions
 )
 $exe = "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe"
 $proj = "D:\pike-hunter\PikeHunter\PikeHunter.uproject"
@@ -17,7 +19,8 @@ Start-Sleep 2
 $hostLog = Join-Path $logDir "net_host.log"
 Remove-Item (Join-Path $logDir "net_*.log") -Force -ErrorAction SilentlyContinue
 $common = @("-game", "-nullrhi", "-nosound", "-unattended", "-log", "-NoVerifyGC")
-$hostArgs = @($proj, "$Map`?listen", "-port=$Port", "-abslog=`"$hostLog`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
+$mapArg = if ($Sessions) { $Map } else { "$Map`?listen" }
+$hostArgs = @($proj, $mapArg, "-port=$Port", "-abslog=`"$hostLog`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
 $procs = @()
 $hostProc = Start-Process $exe -ArgumentList $hostArgs -PassThru
 $procs += $hostProc
@@ -26,7 +29,8 @@ $clientLogs = @()
 for ($i = 1; $i -le $Clients; $i++) {
     $cl = Join-Path $logDir ("net_client{0}.log" -f $i)
     $clientLogs += $cl
-    $cArgs = @($proj, "127.0.0.1:$Port", "-PikeNetSeed=$Mode", "-abslog=`"$cl`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
+    $joinArg = if ($Sessions) { $Map } else { "127.0.0.1:$Port" }
+    $cArgs = @($proj, $joinArg, "-PikeNetSeed=$Mode", "-abslog=`"$cl`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
     $procs += Start-Process $exe -ArgumentList $cArgs -PassThru
     Start-Sleep 4
 }
