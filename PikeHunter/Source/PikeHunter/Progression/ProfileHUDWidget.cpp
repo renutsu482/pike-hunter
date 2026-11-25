@@ -131,6 +131,12 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 		.Visibility(EVisibility::Collapsed);
 	BoatSpeedText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
 
+	ZoneText = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.35f, 0.95f, 0.9f)))
+		.Visibility(EVisibility::Collapsed);
+	ZoneText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
+
 	ActivityText = SNew(STextBlock)
 		.Text(NSLOCTEXT("ProfileHUD", "ActivityDefault", "Bite activity: Normal"))
 		.ColorAndOpacity(FSlateColor(FLinearColor::White));
@@ -211,6 +217,10 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
 				[
 					BoatSpeedText.ToSharedRef()
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
+				[
+					ZoneText.ToSharedRef()
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
 				[
@@ -334,6 +344,29 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		else
 		{
 			BoatSpeedText->SetVisibility(EVisibility::Collapsed);
+		}
+	}
+
+	if (ZoneText.IsValid())
+	{
+		FText ZoneName = FText::GetEmpty();
+		if (AActor* OwnerActor = Profile->GetOwner())
+		{
+			if (const UFishingComponent* Fishing = OwnerActor->FindComponentByClass<UFishingComponent>())
+			{
+				ZoneName = Fishing->GetActiveZoneDisplayName();
+			}
+		}
+
+		if (!ZoneName.IsEmpty())
+		{
+			ZoneText->SetText(FText::Format(
+				NSLOCTEXT("ProfileHUD", "ZoneLine", "Zone: {0}"), ZoneName));
+			ZoneText->SetVisibility(EVisibility::Visible);
+		}
+		else
+		{
+			ZoneText->SetVisibility(EVisibility::Collapsed);
 		}
 	}
 

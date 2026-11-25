@@ -20,6 +20,44 @@ struct FLakeSpeciesEntry
 	float WeightMultiplier = 1.f;
 };
 
+/**
+ * Boat-only offshore fishing zone. Shore casts ignore these.
+ * Missing SpeciesMultipliers keys count as 1.0; lake weight 0 stays 0 (zones do not add species).
+ */
+USTRUCT(BlueprintType)
+struct FOffshoreZone
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lake")
+	FName ZoneId = NAME_None;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lake")
+	FText DisplayName;
+
+	/** World XY center in cm. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lake")
+	FVector2D Center = FVector2D::ZeroVector;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lake", meta=(ClampMin="0"))
+	float RadiusCm = 0.f;
+
+	/**
+	 * Boat EffectiveMaxSpeed must be >= this to unlock the zone.
+	 * 0 = any boat; higher values lock out slow boats (e.g. rowboat).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lake", meta=(ClampMin="0"))
+	float MinBoatMaxSpeedCmPerSec = 0.f;
+
+	/** Per-species weight multipliers. Missing = 1.0. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lake")
+	TMap<FName, float> SpeciesMultipliers;
+
+	/** Added to Eff.SizeBias when fighting from this zone (result clamped 0..0.9). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lake")
+	float SizeBiasBonus = 0.f;
+};
+
 USTRUCT(BlueprintType)
 struct FLakeDef
 {
@@ -50,6 +88,10 @@ struct FLakeDef
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lake")
 	TMap<FName, float> WeatherWeightMultipliers;
+
+	/** Boat-reachable offshore zones (empty = none). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lake")
+	TArray<FOffshoreZone> OffshoreZones;
 };
 
 /** Server-validated travel result (Busy is set by the caller while fishing). */
@@ -107,6 +149,21 @@ public:
 
 	/** Weight multiplier for SpeciesId in this lake; 0 if not listed. */
 	static float GetSpeciesWeight(const FLakeDef& Lake, FName SpeciesId);
+
+	/**
+	 * Pure: zone containing XY whose MinBoatMaxSpeed <= BoatMaxSpeed.
+	 * If several match, returns the one with the nearest center; else nullptr.
+	 */
+	static const FOffshoreZone* FindOffshoreZone(
+		const FLakeDef& Lake,
+		const FVector2D& XY,
+		float BoatMaxSpeedCmPerSec);
+
+	/** Species multiplier from zone; missing key = 1.0. */
+	static float GetZoneSpeciesMultiplier(const FOffshoreZone& Zone, FName SpeciesId);
+
+	/** Find zone by id inside a lake def, or nullptr. */
+	static const FOffshoreZone* FindZoneById(const FLakeDef& Lake, FName ZoneId);
 
 	/** Short package name without PIE prefix (e.g. Lvl_Lake01). */
 	static FString StripMapName(const FString& MapName);

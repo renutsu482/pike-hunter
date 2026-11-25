@@ -57,6 +57,7 @@ private:
 	TSharedPtr<STextBlock> SavedText;
 	TSharedPtr<STextBlock> TimeWeatherText;
 	TSharedPtr<STextBlock> BoatSpeedText;
+	TSharedPtr<STextBlock> ZoneText;
 	TSharedPtr<STextBlock> ActivityText;
 	TSharedPtr<STextBlock> TransientMessageText;
 

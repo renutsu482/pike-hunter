@@ -46,7 +46,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist, 34=quests, 35=quest persist (after 34), 36=journal/trophies, 37=lake weather weights, 38=lake02 map, 39=lake03 map, 40=boat catalog+shop, 41=boat persist (after 40), 42=boat sim, 43=boat live dock/drive"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist, 34=quests, 35=quest persist (after 34), 36=journal/trophies, 37=lake weather weights, 38=lake02 map, 39=lake03 map, 40=boat catalog+shop, 41=boat persist (after 40), 42=boat sim, 43=boat live dock/drive, 44=offshore zones (Lvl_Lake03)"),
 	ECVF_Default);
 #endif
 
@@ -72,6 +72,7 @@ void UFishingComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(UFishingComponent, LastLossReason);
 	DOREPLIFETIME(UFishingComponent, LastFightResultBanner);
 	DOREPLIFETIME(UFishingComponent, LastCatch);
+	DOREPLIFETIME(UFishingComponent, ActiveZoneId);
 }
 
 void UFishingComponent::BeginPlay()
@@ -626,7 +627,15 @@ void UFishingComponent::StartFight()
 
 	FRandomStream SizeRng(Seed);
 	const float SizeSkew = FMath::Max(Fish->SizeSkew, KINDA_SMALL_NUMBER);
-	const float SizeExponent = FMath::Max(0.5f, SizeSkew * (1.f - Eff.SizeBias));
+	float SizeBias = Eff.SizeBias;
+	if (IsOffshoreZoneEffectEnabled())
+	{
+		if (const FOffshoreZone* Zone = GetActiveOffshoreZoneDef())
+		{
+			SizeBias = FMath::Clamp(Eff.SizeBias + Zone->SizeBiasBonus, 0.f, 0.9f);
+		}
+	}
+	const float SizeExponent = FMath::Max(0.5f, SizeSkew * (1.f - SizeBias));
 	PendingSizeAlpha = FMath::Pow(SizeRng.FRand(), SizeExponent);
 
 	const float PullScale = FMath::Lerp(Fish->PullScaleAtMinSize, Fish->PullScaleAtMaxSize, PendingSizeAlpha);
@@ -754,6 +763,7 @@ void UFishingComponent::HandleLureEnteredWater()
 	if (State == EFishingState::LureInFlight)
 	{
 		ClearFlightTimer();
+		ResolveActiveOffshoreZone();
 		State = EFishingState::LureInWater;
 		ScheduleBite();
 	}
@@ -910,6 +920,8 @@ void UFishingComponent::DestroyActiveLure()
 		ActiveLure->Destroy();
 		ActiveLure = nullptr;
 	}
+
+	ActiveZoneId = NAME_None;
 }
 
 // ---------------------------------------------------------------------------
@@ -952,7 +964,8 @@ const UFishData* UFishingComponent::PickWeightedSpecies(
 	const FLakeDef* Lake,
 	bool bApplyActivity,
 	float Hours,
-	FName WeatherId)
+	FName WeatherId,
+	const FOffshoreZone* Zone)
 {
 	float TotalWeight = 0.f;
 	TArray<float> Weights;
@@ -971,6 +984,10 @@ const UFishData* UFishingComponent::PickWeightedSpecies(
 			if (bApplyActivity)
 			{
 				Weight *= FFishActivity::ComputeSpeciesActivity(*Entry, Hours, WeatherId);
+			}
+			if (Zone)
+			{
+				Weight *= ULakeCatalog::GetZoneSpeciesMultiplier(*Zone, Entry->SpeciesId);
 			}
 		}
 		Weights.Add(Weight);
@@ -1022,6 +1039,86 @@ bool UFishingComponent::IsBiteOffEnabled() const
 	}
 #endif
 	return true;
+}
+
+bool UFishingComponent::IsOffshoreZoneEffectEnabled() const
+{
+#if !UE_BUILD_SHIPPING
+	if (IsAutoTestActive())
+	{
+		return CVarFishingAutoTest.GetValueOnGameThread() == 44;
+	}
+#endif
+	return true;
+}
+
+void UFishingComponent::ResolveActiveOffshoreZone()
+{
+	ActiveZoneId = NAME_None;
+
+	if (!ActiveLure)
+	{
+		return;
+	}
+
+	AActor* OwnerActor = GetOwner();
+	const UBoatRiderComponent* Rider = OwnerActor
+		? OwnerActor->FindComponentByClass<UBoatRiderComponent>()
+		: nullptr;
+	if (!Rider || !Rider->IsOnBoat())
+	{
+		return;
+	}
+
+	const FLakeDef* Lake = ULakeCatalog::GetCurrent(GetWorld());
+	if (!Lake)
+	{
+		return;
+	}
+
+	float BoatMaxSpeed = 0.f;
+	if (const ABoat* Boat = Rider->GetBoat())
+	{
+		if (const UBoatCatalog* Boats = UBoatCatalog::Get())
+		{
+			if (const FBoatDef* Def = Boats->Find(Boat->BoatId))
+			{
+				BoatMaxSpeed = UBoatCatalog::EffectiveMaxSpeed(*Def);
+			}
+		}
+	}
+
+	const FVector Loc = ActiveLure->GetActorLocation();
+	if (const FOffshoreZone* Zone = ULakeCatalog::FindOffshoreZone(
+		*Lake, FVector2D(Loc.X, Loc.Y), BoatMaxSpeed))
+	{
+		ActiveZoneId = Zone->ZoneId;
+	}
+}
+
+const FOffshoreZone* UFishingComponent::GetActiveOffshoreZoneDef() const
+{
+	if (ActiveZoneId.IsNone())
+	{
+		return nullptr;
+	}
+
+	const FLakeDef* Lake = ULakeCatalog::GetCurrent(GetWorld());
+	if (!Lake)
+	{
+		return nullptr;
+	}
+
+	return ULakeCatalog::FindZoneById(*Lake, ActiveZoneId);
+}
+
+FText UFishingComponent::GetActiveZoneDisplayName() const
+{
+	if (const FOffshoreZone* Zone = GetActiveOffshoreZoneDef())
+	{
+		return Zone->DisplayName;
+	}
+	return FText::GetEmpty();
 }
 
 bool UFishingComponent::TryGetActivityClock(float& OutHours, FName& OutWeatherId) const
@@ -1138,9 +1235,9 @@ const UFishData* UFishingComponent::SelectSpeciesForBite()
 	int32 Seed = FMath::Rand();
 	if (IsAutoTestActive())
 	{
-		// Mode 30 samples many picks; advance the seed so each call differs.
+		// Mode 30/38/39/44 sample many picks; advance the seed so each call differs.
 		const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
-		Seed = (Mode == 30 || Mode == 38 || Mode == 39)
+		Seed = (Mode == 30 || Mode == 38 || Mode == 39 || Mode == 44)
 			? (4321 + AutoTestSpecies5LivePickIndex++)
 			: 4321;
 	}
@@ -1158,7 +1255,14 @@ const UFishData* UFishingComponent::SelectSpeciesForBite()
 		bApplyActivity = true;
 	}
 
-	return PickWeightedSpecies(*Catalog, Eff.SpeciesAttraction, SpeciesRng, Lake, bApplyActivity, Hours, WeatherId);
+	const FOffshoreZone* Zone = nullptr;
+	if (IsOffshoreZoneEffectEnabled())
+	{
+		Zone = GetActiveOffshoreZoneDef();
+	}
+
+	return PickWeightedSpecies(
+		*Catalog, Eff.SpeciesAttraction, SpeciesRng, Lake, bApplyActivity, Hours, WeatherId, Zone);
 }
 
 UPlayerProfileComponent* UFishingComponent::ResolveProfile() const
@@ -5755,6 +5859,445 @@ void UFishingComponent::AutoTest_RunBoatLive()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunOffshoreZone()
+{
+	const ULakeCatalog* Lakes = ULakeCatalog::Get();
+	const FLakeDef* Lake03 = Lakes ? Lakes->Find(FName(TEXT("lake_03"))) : nullptr;
+	const bool bMapExists = Lake03 && FPackageName::DoesPackageExist(Lake03->MapPath);
+	const FLakeDef* Current = ULakeCatalog::GetCurrent(GetWorld());
+
+	if (!bMapExists)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("AutoTest: ZONE SKIP (map missing)"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	if (!Current || Current->LakeId != FName(TEXT("lake_03")))
+	{
+		UE_LOG(LogPikeFishing, Warning,
+			TEXT("AutoTest: ZONE SKIP (wrong map, need Lvl_Lake03; current=%s)"),
+			Current ? *Current->LakeId.ToString() : TEXT("null"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	UInventoryComponent* Inventory = ResolveInventory();
+	UBoatRiderComponent* Rider = Character
+		? Character->FindComponentByClass<UBoatRiderComponent>()
+		: nullptr;
+	const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+	const UBoatCatalog* Boats = UBoatCatalog::Get();
+
+	if (!World || !Character || !Inventory || !Rider || !SpeciesCat || !Boats || !Lake03)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ZONE FAIL missing deps"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	const FName DeepHoleId(TEXT("deep_hole"));
+	const FName FarReefId(TEXT("far_reef"));
+	const FOffshoreZone* DeepHole = ULakeCatalog::FindZoneById(*Lake03, DeepHoleId);
+	const FOffshoreZone* FarReef = ULakeCatalog::FindZoneById(*Lake03, FarReefId);
+	if (!DeepHole || !FarReef)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ZONE FAIL missing lake_03 zones"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	// --- FindOffshoreZone unit checks ---
+	{
+		const FOffshoreZone* AtCenter = ULakeCatalog::FindOffshoreZone(*Lake03, DeepHole->Center, 320.f);
+		if (!AtCenter || AtCenter->ZoneId != DeepHoleId)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ZONE FAIL FindOffshoreZone center want deep_hole got %s"),
+				AtCenter ? *AtCenter->ZoneId.ToString() : TEXT("null"));
+			bOk = false;
+		}
+
+		const FOffshoreZone* FarAway = ULakeCatalog::FindOffshoreZone(
+			*Lake03, FVector2D(50000.f, 50000.f), 2000.f);
+		if (FarAway)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ZONE FAIL FindOffshoreZone far away got %s"),
+				*FarAway->ZoneId.ToString());
+			bOk = false;
+		}
+
+		const FOffshoreZone* ReefLocked = ULakeCatalog::FindOffshoreZone(
+			*Lake03, FarReef->Center, 320.f);
+		if (ReefLocked)
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: ZONE FAIL far_reef unlocked for rowboat speed got %s"),
+				*ReefLocked->ZoneId.ToString());
+			bOk = false;
+		}
+
+		const FOffshoreZone* ReefOpen = ULakeCatalog::FindOffshoreZone(
+			*Lake03, FarReef->Center, 1000.f);
+		if (!ReefOpen || ReefOpen->ZoneId != FarReefId)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ZONE FAIL far_reef Max>=1000 want far_reef got %s"),
+				ReefOpen ? *ReefOpen->ZoneId.ToString() : TEXT("null"));
+			bOk = false;
+		}
+
+		// Overlap: pick a point nearer to deep_hole than far_reef that still sits in both radii if possible.
+		const FVector2D Mid =
+			DeepHole->Center + (FarReef->Center - DeepHole->Center) * 0.35f;
+		const FOffshoreZone* Nearest = ULakeCatalog::FindOffshoreZone(*Lake03, Mid, 2000.f);
+		if (Nearest)
+		{
+			const float DDeep = FVector2D::Distance(Mid, DeepHole->Center);
+			const float DReef = FVector2D::Distance(Mid, FarReef->Center);
+			const FName Expect = (DDeep <= DReef) ? DeepHoleId : FarReefId;
+			if (Nearest->ZoneId != Expect)
+			{
+				UE_LOG(LogPikeFishing, Error,
+					TEXT("AutoTest: ZONE FAIL overlap nearest want %s got %s (dDeep=%.0f dReef=%.0f)"),
+					*Expect.ToString(), *Nearest->ZoneId.ToString(), DDeep, DReef);
+				bOk = false;
+			}
+		}
+	}
+
+	// --- Species mix sampling ---
+	// Spoon: low catfish attraction → deep_hole ×3 clearly lifts catfish share (≥1.8×).
+	// Boilie-like: carp-heavy → far_reef pike ×2 lifts pike share (≥1.5×) while carp stays ×1.
+	auto CountSpecies = [&](const TMap<FName, float>& Attraction, const FOffshoreZone* Zone,
+		int32 Samples, int32 SeedBase) -> TMap<FName, int32>
+	{
+		TMap<FName, int32> Counts;
+		for (int32 i = 0; i < Samples; ++i)
+		{
+			FRandomStream Rng(SeedBase + i);
+			if (const UFishData* Picked = PickWeightedSpecies(
+				*SpeciesCat, Attraction, Rng, Lake03, false, 12.f, NAME_None, Zone))
+			{
+				Counts.FindOrAdd(Picked->SpeciesId)++;
+			}
+		}
+		return Counts;
+	};
+
+	TMap<FName, float> SpoonAttraction;
+	SpoonAttraction.Add(FName(TEXT("pike")), 1.0f);
+	SpoonAttraction.Add(FName(TEXT("perch")), 1.0f);
+	SpoonAttraction.Add(FName(TEXT("zander")), 0.5f);
+	SpoonAttraction.Add(FName(TEXT("carp")), 0.1f);
+	SpoonAttraction.Add(FName(TEXT("catfish")), 0.05f);
+
+	TMap<FName, float> BoilieAttraction;
+	BoilieAttraction.Add(FName(TEXT("carp")), 3.0f);
+	BoilieAttraction.Add(FName(TEXT("perch")), 0.1f);
+	BoilieAttraction.Add(FName(TEXT("pike")), 0.03f);
+	BoilieAttraction.Add(FName(TEXT("zander")), 0.05f);
+	BoilieAttraction.Add(FName(TEXT("catfish")), 0.4f);
+
+	constexpr int32 MixSamples = 4000;
+	const TMap<FName, int32> SpoonShore = CountSpecies(SpoonAttraction, nullptr, MixSamples, 9001);
+	const TMap<FName, int32> SpoonDeep = CountSpecies(SpoonAttraction, DeepHole, MixSamples, 9001);
+	const TMap<FName, int32> BoilieShore = CountSpecies(BoilieAttraction, nullptr, MixSamples, 9101);
+	const TMap<FName, int32> BoilieReef = CountSpecies(BoilieAttraction, FarReef, MixSamples, 9101);
+
+	const float ShoreCat = static_cast<float>(SpoonShore.FindRef(FName(TEXT("catfish"))));
+	const float DeepCat = static_cast<float>(SpoonDeep.FindRef(FName(TEXT("catfish"))));
+	const float ShorePike = static_cast<float>(BoilieShore.FindRef(FName(TEXT("pike"))));
+	const float ReefPike = static_cast<float>(BoilieReef.FindRef(FName(TEXT("pike"))));
+	const float CatRatio = (ShoreCat > 0.f) ? (DeepCat / ShoreCat) : 0.f;
+	const float PikeRatio = (ShorePike > 0.f) ? (ReefPike / ShorePike) : 0.f;
+
+	UE_LOG(LogPikeFishing, Log,
+		TEXT("AutoTest: ZONE mix catfish shore=%.0f deep=%.0f (x%.2f) pike shore=%.0f reef=%.0f (x%.2f)"),
+		ShoreCat, DeepCat, CatRatio, ShorePike, ReefPike, PikeRatio);
+
+	if (CatRatio < 1.8f)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ZONE FAIL catfish deep/shore ratio %.2f (want >= 1.8)"),
+			CatRatio);
+		bOk = false;
+	}
+	if (PikeRatio < 1.5f)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ZONE FAIL pike reef/shore ratio %.2f (want >= 1.5)"),
+			PikeRatio);
+		bOk = false;
+	}
+
+	// Shore cast ignores zone: SelectSpeciesForBite with ActiveZoneId cleared matches
+	// PickWeightedSpecies(..., Zone=nullptr) under the same advancing seed + lure attraction.
+	{
+		Inventory->EnsureStarters();
+		ActiveZoneId = NAME_None;
+		const FEffectiveTackle Eff = GetActiveEffectiveTackle();
+		AutoTestSpecies5LivePickIndex = 0;
+		TMap<FName, int32> LiveShore;
+		for (int32 i = 0; i < MixSamples; ++i)
+		{
+			if (const UFishData* Picked = SelectSpeciesForBite())
+			{
+				LiveShore.FindOrAdd(Picked->SpeciesId)++;
+			}
+		}
+
+		TMap<FName, int32> PickShore;
+		for (int32 i = 0; i < MixSamples; ++i)
+		{
+			FRandomStream Rng(4321 + i);
+			if (const UFishData* Picked = PickWeightedSpecies(
+				*SpeciesCat, Eff.SpeciesAttraction, Rng, Lake03, false, 12.f, NAME_None, nullptr))
+			{
+				PickShore.FindOrAdd(Picked->SpeciesId)++;
+			}
+		}
+
+		for (const auto& Pair : PickShore)
+		{
+			const int32 Live = LiveShore.FindRef(Pair.Key);
+			if (Live != Pair.Value)
+			{
+				UE_LOG(LogPikeFishing, Error,
+					TEXT("AutoTest: ZONE FAIL shore SelectSpecies mismatch %s pick=%d live=%d"),
+					*Pair.Key.ToString(), Pair.Value, Live);
+				bOk = false;
+				break;
+			}
+		}
+	}
+
+	// Size alpha: same seed stream, mean rises with SizeBiasBonus +0.30 (far_reef).
+	{
+		const UFishData* Pike = SpeciesCat->Find(FName(TEXT("pike")));
+		const float SizeSkew = Pike ? FMath::Max(Pike->SizeSkew, KINDA_SMALL_NUMBER) : 2.2f;
+		auto MeanAlpha = [&](float SizeBias) -> float
+		{
+			FRandomStream Rng(1234);
+			double Sum = 0.0;
+			constexpr int32 N = 2000;
+			const float Bias = FMath::Clamp(SizeBias, 0.f, 0.9f);
+			const float Exp = FMath::Max(0.5f, SizeSkew * (1.f - Bias));
+			for (int32 i = 0; i < N; ++i)
+			{
+				Sum += FMath::Pow(Rng.FRand(), Exp);
+			}
+			return static_cast<float>(Sum / static_cast<double>(N));
+		};
+
+		const float MeanShore = MeanAlpha(0.f);
+		const float MeanReef = MeanAlpha(FarReef->SizeBiasBonus);
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: ZONE size mean shore=%.3f reef=%.3f"),
+			MeanShore, MeanReef);
+		if (!(MeanReef > MeanShore + 0.03f))
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: ZONE FAIL size mean reef %.3f not clearly above shore %.3f"),
+				MeanReef, MeanShore);
+			bOk = false;
+		}
+	}
+
+	// --- Live: board rowboat, place at deep_hole, force lure into water ---
+	const FName BoatRow(TEXT("boat_rowboat"));
+	const FName BoatNone(TEXT("boat_none"));
+
+	auto Cleanup = [&]()
+	{
+		DestroyActiveLure();
+		if (Rider->Boat)
+		{
+			ABoat* B = Rider->Boat;
+			Rider->Boat = nullptr;
+			Rider->bOnBoat = false;
+			Character->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+			if (UCharacterMovementComponent* Move = Character->GetCharacterMovement())
+			{
+				Move->SetMovementMode(MOVE_Walking);
+			}
+			B->Destroy();
+		}
+		for (TActorIterator<ABoatDock> It(World); It; ++It)
+		{
+			It->Destroy();
+		}
+		for (TActorIterator<ABoat> It(World); It; ++It)
+		{
+			It->Destroy();
+		}
+	};
+
+	Cleanup();
+	Inventory->EnsureStarters();
+	Inventory->GrantItem(BoatRow, false);
+	Inventory->EquipItem(BoatRow);
+
+	const FVector ApproxCenter(DeepHole->Center.X, DeepHole->Center.Y, 0.f);
+	const float WaterZ = ABoat::ResolveWaterSurfaceZ(World, ApproxCenter);
+	float ShoreY = 7000.f;
+	for (float Y = 13000.f; Y > 500.f; Y -= 50.f)
+	{
+		if (!ABoat::IsWaterAt(World, FVector2D(0.f, Y), WaterZ))
+		{
+			ShoreY = Y + 50.f;
+			break;
+		}
+	}
+
+	const FVector DockLoc(0.f, ShoreY, WaterZ);
+	FActorSpawnParameters DockParams;
+	DockParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ABoatDock* Dock = World->SpawnActor<ABoatDock>(
+		ABoatDock::StaticClass(),
+		DockLoc,
+		FRotator(0.f, 90.f, 0.f),
+		DockParams);
+	if (!Dock)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ZONE FAIL dock spawn"));
+		Cleanup();
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	Dock->DockZoneRadiusCm = 900.f;
+	if (Dock->BoatSpawn)
+	{
+		Dock->BoatSpawn->SetRelativeLocation(FVector(400.f, 0.f, 5.f));
+	}
+	Character->SetActorLocation(Dock->GetActorLocation());
+	Rider->Server_ToggleBoat_Implementation();
+	ABoat* LiveBoat = Rider->GetBoat();
+	if (!Rider->IsOnBoat() || !LiveBoat)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ZONE FAIL board"));
+		bOk = false;
+	}
+	else
+	{
+		LiveBoat->GetSimStateMutable().Pos = DeepHole->Center;
+		LiveBoat->GetSimStateMutable().Speed = 0.f;
+		LiveBoat->Speed = 0.f;
+		LiveBoat->ApplySimToActor();
+
+		Server_StartCharge_Implementation();
+		if (State != EFishingState::Charging)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ZONE FAIL charge from boat"));
+			bOk = false;
+		}
+		else
+		{
+			ChargeStartServerTime = static_cast<float>(GetServerNow()) - 10.f;
+			Server_ReleaseCast_Implementation();
+
+			AFishingWater* Water = nullptr;
+			for (TActorIterator<AFishingWater> It(World); It; ++It)
+			{
+				Water = *It;
+				break;
+			}
+
+			if (!ActiveLure || !Water)
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ZONE FAIL lure/water after cast"));
+				bOk = false;
+			}
+			else
+			{
+				const FVector DropLoc(DeepHole->Center.X, DeepHole->Center.Y, WaterZ);
+				ActiveLure->SetActorLocation(DropLoc);
+				ActiveLure->EnterWater(Water);
+
+				if (ActiveZoneId != DeepHoleId)
+				{
+					UE_LOG(LogPikeFishing, Error,
+						TEXT("AutoTest: ZONE FAIL ActiveZoneId want deep_hole got %s"),
+						*ActiveZoneId.ToString());
+					bOk = false;
+				}
+
+				DestroyActiveLure();
+				if (!ActiveZoneId.IsNone())
+				{
+					UE_LOG(LogPikeFishing, Error,
+						TEXT("AutoTest: ZONE FAIL ActiveZoneId not cleared after lure destroy"));
+					bOk = false;
+				}
+				State = EFishingState::Idle;
+			}
+		}
+
+		// Shore cast at deep_hole center must not set ActiveZoneId.
+		Rider->Server_ToggleBoat_Implementation(); // may fail far from dock — force disembark
+		if (Rider->IsOnBoat())
+		{
+			ABoat* B = Rider->Boat;
+			Rider->Boat = nullptr;
+			Rider->bOnBoat = false;
+			Character->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+			if (UCharacterMovementComponent* Move = Character->GetCharacterMovement())
+			{
+				Move->SetMovementMode(MOVE_Walking);
+			}
+			if (B)
+			{
+				B->Destroy();
+			}
+		}
+
+		Character->SetActorLocation(FVector(DeepHole->Center.X, DeepHole->Center.Y - 200.f, WaterZ + 100.f));
+		Server_StartCharge_Implementation();
+		ChargeStartServerTime = static_cast<float>(GetServerNow()) - 10.f;
+		Server_ReleaseCast_Implementation();
+		AFishingWater* Water = nullptr;
+		for (TActorIterator<AFishingWater> It(World); It; ++It)
+		{
+			Water = *It;
+			break;
+		}
+		if (ActiveLure && Water)
+		{
+			ActiveLure->SetActorLocation(FVector(DeepHole->Center.X, DeepHole->Center.Y, WaterZ));
+			ActiveLure->EnterWater(Water);
+			if (!ActiveZoneId.IsNone())
+			{
+				UE_LOG(LogPikeFishing, Error,
+					TEXT("AutoTest: ZONE FAIL shore cast set ActiveZoneId=%s"),
+					*ActiveZoneId.ToString());
+				bOk = false;
+			}
+		}
+		DestroyActiveLure();
+		State = EFishingState::Idle;
+	}
+
+	Cleanup();
+	Inventory->EquipItem(BoatNone);
+	ActiveZoneId = NAME_None;
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: ZONE OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ZONE FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_RunQuest()
 {
 	UQuestComponent* Quests = GetOwner()
@@ -7378,6 +7921,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestBoatLiveQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running boat live checks"));
 					AutoTest_RunBoatLive();
+				}
+			}
+			else if (AutoTestMode == 44)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestOffshoreZoneQueued)
+				{
+					bAutoTestOffshoreZoneQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running offshore zone checks"));
+					AutoTest_RunOffshoreZone();
 				}
 			}
 			else

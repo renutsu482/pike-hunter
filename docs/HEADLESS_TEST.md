@@ -52,12 +52,13 @@ Modlar:
 - `pike.fishing.autotest 41` = savaş yok; **ayrı süreçte**, mod 40'ın bıraktığı tekne kalıcılığı → `BOAT PERSIST OK`
 - `pike.fishing.autotest 42` = savaş yok; saf `FBoatSim` (hızlanma / sürüklenme / fren / dönüş / dairesel göl) → `BOATSIM OK`
 - `pike.fishing.autotest 43` = savaş yok; canlı iskele binme / sürüş / kıyı sekme / atış kuralı / inme / travel Busy → `BOAT OK` (geçici dock; kalıcılık yok)
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–43 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 44` = savaş yok; **yalnız `Lvl_Lake03`** (yanlış/yoksa `ZONE SKIP`) → `FindOffshoreZone` birimi + tür/boy örnekleme + tekneden yem → `ZONE OK` (açık su bölgeleri autotest'te yalnız bu modda etkili)
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–44 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest"`
-- Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30/38/39 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
-- Harita seçimi: `Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02` (mod 39 için `Lvl_Lake03`)
+- Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30/38/39/44 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
+- Harita seçimi: `Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02` (mod 39/44 için `Lvl_Lake03`)
 - Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21, 23, 33, 35 ve 41 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
-- Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç). Bite-off autotest'te kapalı (mod 31 hariç). Görevler autotest'te kapalı (mod 34–35 hariç).
+- Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç). Bite-off autotest'te kapalı (mod 31 hariç). Görevler autotest'te kapalı (mod 34–35 hariç). Açık su bölgeleri autotest'te kapalı (mod 44 hariç).
 - Kayıt sürümü: **7** (tekne; v1–v6 yüklemede `EquippedItems` 6 slota tamamlanır + `boat_none`; quest/Leader davranışı aynı). Zaman/hava/aktivite kayda yazılmaz. `SpeciesRecords` kayda yazılmaz (TMap'lerden yüklemede yeniden üretilir).
 - Ekipman: 6 kategori (Rod/Reel/Line/Lure/Leader/Boat). Mod 11: Rod/Reel/Line/Leader=3, Lure=6, Boat=4. Tab sayfaları: Inventory → Shop → Map → Quests → Journal → Trophies.
 - Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`, `pike.quest.day` (>0 ise görev gün numarası)
@@ -568,9 +569,16 @@ Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02
 Tools\run_autotests.ps1 -Modes 39 -Map /Game/Lake/Lvl_Lake03
 & "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake03 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 39"
 # DONE → LAKE03 OK (Lvl_Lake01'de: LAKE03 SKIP)
+
+# Açık su bölgeleri (yalnız Lvl_Lake03)
+Tools\run_autotests.ps1 -Modes 44 -Map /Game/Lake/Lvl_Lake03
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake03 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 44"
+# DONE → ZONE OK (Lvl_Lake01'de: ZONE SKIP)
 ```
 
 Beklenen (37): lake_02'de fog en yüksek ve clear'dan büyük; lake_03'te fog en düşük / clear en yüksek; lake_01 dağılımı eski `PickNext` ile aynı; önceki hava tekrarlanmaz; `SyncLastLakeIdFromWorld` → `LastLakeId == GetCurrent`.
+
+Beklenen (44): `deep_hole` merkezde bulunur, uzakta nullptr; `far_reef` yalnız MaxSpeed ≥ 1000; rowboat 320 ile kilitli; örtüşmede en yakın merkez; catfish payı deep_hole'de kıyıya göre ≥ 1.8×; pike payı far_reef'te ≥ 1.5×; boyut ortalaması +0.30 ile artar; kıyıdan atış bölgeyi yok sayar; tekneden deep_hole'de yem → `ActiveZoneId=deep_hole`, yem iptalinde temizlenir.
 
 Not: `-ExecCmds="pike.fishing.autotest N"` bu projede dünya yüklenmeden önce CVar'ı set ediyor; ekstra `-ini` gerekmedi.
 Hata ayıklama: `pike.save.reset` gerçek `Profile` slotunu siler ve oyun sürerken profili başlangıç değerlerine döndürür (shipping dışı).

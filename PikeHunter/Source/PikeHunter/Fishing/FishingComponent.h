@@ -98,6 +98,14 @@ public:
 	UFUNCTION(BlueprintPure, Category="Fishing")
 	float GetCurrentLakeActivity() const;
 
+	/** Offshore zone id resolved when the lure entered water (none = shore / locked / no zone). */
+	UFUNCTION(BlueprintPure, Category="Fishing")
+	FName GetActiveZoneId() const { return ActiveZoneId; }
+
+	/** Display name for the active offshore zone; empty when none. */
+	UFUNCTION(BlueprintPure, Category="Fishing")
+	FText GetActiveZoneDisplayName() const;
+
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -134,6 +142,13 @@ public:
 	/** Last landed fish (shown on catch screen). */
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Catch")
 	FCaughtFish LastCatch;
+
+	/**
+	 * Offshore zone id for the current lure (set on enter water from a boat; cleared with the lure).
+	 * Replicated for the profile HUD zone line.
+	 */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fishing")
+	FName ActiveZoneId = NAME_None;
 
 protected:
 
@@ -224,6 +239,7 @@ protected:
 	 * Weighted pick helper (shared by bite selection and autotests).
 	 * When Lake is non-null, multiplies each weight by the lake table entry (missing = 0).
 	 * When bApplyActivity is true, also multiplies by FFishActivity::ComputeSpeciesActivity.
+	 * When Zone is non-null, multiplies by GetZoneSpeciesMultiplier (missing = 1).
 	 * All-zero weights → first catalog species (never crashes).
 	 */
 	static const UFishData* PickWeightedSpecies(
@@ -233,7 +249,8 @@ protected:
 		const struct FLakeDef* Lake = nullptr,
 		bool bApplyActivity = false,
 		float Hours = 12.f,
-		FName WeatherId = NAME_None);
+		FName WeatherId = NAME_None,
+		const struct FOffshoreZone* Zone = nullptr);
 
 	/** Attraction for SpeciesId; missing key = 1.0. */
 	static float GetSpeciesAttraction(const TMap<FName, float>& Attraction, FName SpeciesId);
@@ -243,6 +260,21 @@ protected:
 	 * Autotest modes keep activity off except 26 and 27.
 	 */
 	bool IsActivityEnabled() const;
+
+	/**
+	 * True when offshore zone multipliers / size bias apply.
+	 * Autotest keeps zones off except mode 44.
+	 */
+	bool IsOffshoreZoneEffectEnabled() const;
+
+	/**
+	 * Server: resolve ActiveZoneId from boat + lure XY (clears when shore / locked / no zone).
+	 * Snapshot at lure-enter-water; cleared when the lure is destroyed.
+	 */
+	void ResolveActiveOffshoreZone();
+
+	/** Look up ActiveZoneId in the current lake; nullptr if none. */
+	const struct FOffshoreZone* GetActiveOffshoreZoneDef() const;
 
 	/**
 	 * True when live fights apply species BiteOffRiskPerSec.
@@ -377,6 +409,9 @@ protected:
 	/** Auto-test mode 43: live dock / board / drive / cast / travel Busy on Lvl_Lake01. */
 	void AutoTest_RunBoatLive();
 
+	/** Auto-test mode 44: offshore zones on Lvl_Lake03 only (SKIP on other maps). */
+	void AutoTest_RunOffshoreZone();
+
 	/** Auto-test mode 34: quest catalog, daily pick, events, day roll, save v6, Quests menu (leaves slot). */
 	void AutoTest_RunQuest();
 
@@ -478,6 +513,7 @@ protected:
 	bool bAutoTestBoatQueued = false;
 	bool bAutoTestBoatSimQueued = false;
 	bool bAutoTestBoatLiveQueued = false;
+	bool bAutoTestOffshoreZoneQueued = false;
 	bool bAutoTestQuestQueued = false;
 	bool bAutoTestJournalQueued = false;
 	bool bAutoTestLakeWeatherQueued = false;

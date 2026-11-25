@@ -18,6 +18,21 @@ ULakeCatalog::ULakeCatalog()
 		Lake.Species.Add({FName(TEXT("perch")), 1.f});
 		Lake.Species.Add({FName(TEXT("zander")), 1.f});
 		Lake.Species.Add({FName(TEXT("carp")), 0.5f});
+		{
+			FOffshoreZone Zone;
+			Zone.ZoneId = FName(TEXT("deep_hole"));
+			Zone.DisplayName = NSLOCTEXT("LakeCatalog", "ZoneDeepHole", "Deep Hole");
+			Zone.Center = FVector2D(0.f, 9000.f);
+			Zone.RadiusCm = 2200.f;
+			Zone.MinBoatMaxSpeedCmPerSec = 0.f;
+			Zone.SpeciesMultipliers.Add(FName(TEXT("pike")), 1.5f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("perch")), 0.4f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("zander")), 1.8f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("carp")), 1.5f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("catfish")), 2.5f);
+			Zone.SizeBiasBonus = 0.15f;
+			Lake.OffshoreZones.Add(Zone);
+		}
 		Lakes.Add(Lake);
 	}
 
@@ -37,6 +52,21 @@ ULakeCatalog::ULakeCatalog()
 		Lake.WeatherWeightMultipliers.Add(FName(TEXT("fog")), 4.f);
 		Lake.WeatherWeightMultipliers.Add(FName(TEXT("clear")), 0.6f);
 		Lake.WeatherWeightMultipliers.Add(FName(TEXT("cloudy")), 1.2f);
+		{
+			FOffshoreZone Zone;
+			Zone.ZoneId = FName(TEXT("misty_deep"));
+			Zone.DisplayName = NSLOCTEXT("LakeCatalog", "ZoneMistyDeep", "Misty Deep");
+			Zone.Center = FVector2D(0.f, 7500.f);
+			Zone.RadiusCm = 1800.f;
+			Zone.MinBoatMaxSpeedCmPerSec = 0.f;
+			Zone.SpeciesMultipliers.Add(FName(TEXT("pike")), 1.4f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("perch")), 0.5f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("zander")), 2.0f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("carp")), 1.5f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("catfish")), 2.5f);
+			Zone.SizeBiasBonus = 0.15f;
+			Lake.OffshoreZones.Add(Zone);
+		}
 		Lakes.Add(Lake);
 	}
 
@@ -55,6 +85,35 @@ ULakeCatalog::ULakeCatalog()
 		Lake.WeatherWeightMultipliers.Add(FName(TEXT("clear")), 1.3f);
 		Lake.WeatherWeightMultipliers.Add(FName(TEXT("rain")), 0.8f);
 		Lake.WeatherWeightMultipliers.Add(FName(TEXT("fog")), 0.4f);
+		{
+			FOffshoreZone Zone;
+			Zone.ZoneId = FName(TEXT("deep_hole"));
+			Zone.DisplayName = NSLOCTEXT("LakeCatalog", "ZoneDeepHole", "Deep Hole");
+			Zone.Center = FVector2D(0.f, 13000.f);
+			Zone.RadiusCm = 3500.f;
+			Zone.MinBoatMaxSpeedCmPerSec = 0.f;
+			Zone.SpeciesMultipliers.Add(FName(TEXT("pike")), 1.3f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("perch")), 0.3f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("zander")), 2.0f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("carp")), 1.6f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("catfish")), 3.0f);
+			Zone.SizeBiasBonus = 0.20f;
+			Lake.OffshoreZones.Add(Zone);
+		}
+		{
+			FOffshoreZone Zone;
+			Zone.ZoneId = FName(TEXT("far_reef"));
+			Zone.DisplayName = NSLOCTEXT("LakeCatalog", "ZoneFarReef", "Far Reef");
+			Zone.Center = FVector2D(-5500.f, 12000.f);
+			Zone.RadiusCm = 2500.f;
+			Zone.MinBoatMaxSpeedCmPerSec = 1000.f;
+			Zone.SpeciesMultipliers.Add(FName(TEXT("pike")), 2.0f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("zander")), 1.5f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("catfish")), 1.5f);
+			Zone.SpeciesMultipliers.Add(FName(TEXT("perch")), 0.2f);
+			Zone.SizeBiasBonus = 0.30f;
+			Lake.OffshoreZones.Add(Zone);
+		}
 		Lakes.Add(Lake);
 	}
 }
@@ -191,4 +250,57 @@ float ULakeCatalog::GetSpeciesWeight(const FLakeDef& Lake, FName SpeciesId)
 		}
 	}
 	return 0.f;
+}
+
+const FOffshoreZone* ULakeCatalog::FindOffshoreZone(
+	const FLakeDef& Lake,
+	const FVector2D& XY,
+	float BoatMaxSpeedCmPerSec)
+{
+	const FOffshoreZone* Best = nullptr;
+	float BestDistSq = TNumericLimits<float>::Max();
+
+	for (const FOffshoreZone& Zone : Lake.OffshoreZones)
+	{
+		if (BoatMaxSpeedCmPerSec + KINDA_SMALL_NUMBER < Zone.MinBoatMaxSpeedCmPerSec)
+		{
+			continue;
+		}
+
+		const float DistSq = FVector2D::DistSquared(XY, Zone.Center);
+		const float RadiusSq = Zone.RadiusCm * Zone.RadiusCm;
+		if (DistSq <= RadiusSq && DistSq < BestDistSq)
+		{
+			BestDistSq = DistSq;
+			Best = &Zone;
+		}
+	}
+
+	return Best;
+}
+
+float ULakeCatalog::GetZoneSpeciesMultiplier(const FOffshoreZone& Zone, FName SpeciesId)
+{
+	if (const float* Found = Zone.SpeciesMultipliers.Find(SpeciesId))
+	{
+		return *Found;
+	}
+	return 1.f;
+}
+
+const FOffshoreZone* ULakeCatalog::FindZoneById(const FLakeDef& Lake, FName ZoneId)
+{
+	if (ZoneId.IsNone())
+	{
+		return nullptr;
+	}
+
+	for (const FOffshoreZone& Zone : Lake.OffshoreZones)
+	{
+		if (Zone.ZoneId == ZoneId)
+		{
+			return &Zone;
+		}
+	}
+	return nullptr;
 }
