@@ -6,10 +6,12 @@
 #include "Boats/BoatRiderComponent.h"
 #include "Engine/GameInstance.h"
 #include "Equipment/InventoryComponent.h"
+#include "Fishing/FishVisual.h"
 #include "Fishing/FishingComponent.h"
 #include "Fishing/FishingTypes.h"
 #include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
+#include "Components/StaticMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
@@ -555,6 +557,43 @@ ALure* UNetAutoTestSubsystem::FindLureOwnedBy(const AActor* Owner) const
 		}
 	}
 	return nullptr;
+}
+
+AFishVisual* UNetAutoTestSubsystem::FindFishVisualOwnedBy(const AActor* Owner) const
+{
+	UWorld* World = GetWorld();
+	if (!World || !Owner)
+	{
+		return nullptr;
+	}
+	for (TActorIterator<AFishVisual> It(World); It; ++It)
+	{
+		AFishVisual* Fish = *It;
+		if (IsValid(Fish) && Fish->GetOwner() == Owner)
+		{
+			return Fish;
+		}
+	}
+	return nullptr;
+}
+
+int32 UNetAutoTestSubsystem::CountFishVisualsOwnedBy(const AActor* Owner) const
+{
+	UWorld* World = GetWorld();
+	if (!World || !Owner)
+	{
+		return 0;
+	}
+	int32 Count = 0;
+	for (TActorIterator<AFishVisual> It(World); It; ++It)
+	{
+		AFishVisual* Fish = *It;
+		if (IsValid(Fish) && Fish->GetOwner() == Owner)
+		{
+			++Count;
+		}
+	}
+	return Count;
 }
 
 UFishingComponent* UNetAutoTestSubsystem::GetFishing(APikeHunterCharacter* Char) const
@@ -2455,6 +2494,16 @@ void UNetAutoTestSubsystem::TickClientFishing(float DeltaTime)
 				UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: observer sees fisher lure at %s"),
 					*Lure->GetActorLocation().ToCompactString());
 			}
+			if (Lure && !bObsVisualChecked)
+			{
+				UStaticMeshComponent* LureMesh = Lure->GetVisualMesh();
+				if (LureMesh && LureMesh->GetStaticMesh())
+				{
+					bObsVisualChecked = true;
+					UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: observer sees fisher lure mesh '%s'"),
+						*GetNameSafe(LureMesh->GetStaticMesh()));
+				}
+			}
 		}
 
 		if (FisherFish)
@@ -2482,12 +2531,76 @@ void UNetAutoTestSubsystem::TickClientFishing(float DeltaTime)
 				}
 			}
 
+			// Visual catch prop: observer must see fisher's AFishVisual with mesh + scale.
+			if (FS == EFishingState::CatchScreen && Fisher && !bObsFishVisualSeen)
+			{
+				AFishVisual* FishVis = FindFishVisualOwnedBy(Fisher);
+				if (FishVis)
+				{
+					UStaticMeshComponent* Mesh = FishVis->GetFishMesh();
+					const float ExpectedScale = FishVis->GetLengthCm() / 100.f;
+					const float ActualScale = FishVis->GetActorScale3D().X;
+					if (!Mesh || !Mesh->GetStaticMesh())
+					{
+						Fail(TEXT("observer fisher AFishVisual mesh empty"));
+						break;
+					}
+					if (!FMath::IsNearlyEqual(ActualScale, ExpectedScale, ExpectedScale * 0.01f + 0.001f))
+					{
+						Fail(FString::Printf(TEXT("observer AFishVisual scale %.4f want %.4f"),
+							ActualScale, ExpectedScale));
+						break;
+					}
+					if (FishVis->GetSpeciesId().IsNone())
+					{
+						Fail(TEXT("observer AFishVisual SpeciesId none"));
+						break;
+					}
+					bObsFishVisualSeen = true;
+					TrackedFisherFishVisual = FishVis;
+					UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: observer sees fisher AFishVisual species=%s len=%.0f"),
+						*FishVis->GetSpeciesId().ToString(), FishVis->GetLengthCm());
+				}
+				else if ((Now - PhaseStartTime) > 8.0)
+				{
+					Fail(TEXT("observer never saw fisher AFishVisual"));
+					break;
+				}
+			}
+
+			// After sell: catch prop must be gone.
+			if (bObsFishVisualSeen && FS == EFishingState::Idle)
+			{
+				if (TrackedFisherFishVisual.IsValid() || CountFishVisualsOwnedBy(Fisher) > 0)
+				{
+					if ((Now - PhaseStartTime) > 5.0)
+					{
+						Fail(TEXT("observer still sees fisher AFishVisual after decision"));
+						break;
+					}
+					break; // wait for destroy replication
+				}
+			}
+
+			if (bSawFisherProgress && FS == EFishingState::Idle && !bObsFishVisualSeen
+				&& (Now - PhaseStartTime) > 5.0)
+			{
+				Fail(TEXT("observer missed fisher AFishVisual before Idle"));
+				break;
+			}
+
 			// After catch screen, cast own lure for isolation (do not wait for Idle —
 			// host may recast fisher quickly for the dual-lure check).
-			if (bSawFisherProgress
+			const bool bVisualGateOk = bObsFishVisualSeen && bObsVisualChecked;
+			if (bSawFisherProgress && bVisualGateOk
 				&& (FS == EFishingState::CatchScreen || FS == EFishingState::Idle)
 				&& (Now - PhaseStartTime) > 3.0)
 			{
+				if (FS == EFishingState::Idle
+					&& (TrackedFisherFishVisual.IsValid() || CountFishVisualsOwnedBy(Fisher) > 0))
+				{
+					break; // still waiting for destroy
+				}
 				Phase = EPhase::ObserverCastOwn;
 				PhaseStartTime = Now;
 				bObsCastStarted = false;

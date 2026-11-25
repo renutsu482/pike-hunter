@@ -5,13 +5,17 @@
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Engine/StaticMesh.h"
 #include "PikeHunter.h"
 #include "Boats/BoatRiderComponent.h"
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/FishingComponent.h"
+#include "Fishing/FishingLineComponent.h"
+#include "Fishing/FishingTypes.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Quests/QuestComponent.h"
 
@@ -62,6 +66,101 @@ APikeHunterCharacter::APikeHunterCharacter()
 
 	// Boat boarding / driving
 	BoatRiderComponent = CreateDefaultSubobject<UBoatRiderComponent>(TEXT("BoatRiderComponent"));
+
+	// Visual rod / cap / line (meshes loaded at BeginPlay)
+	static const FName HandGripR(TEXT("HandGrip_R"));
+	static const FName HeadSocket(TEXT("head"));
+
+	FirstPersonRod = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FirstPersonRod"));
+	FirstPersonRod->SetupAttachment(FirstPersonMesh, HandGripR);
+	FirstPersonRod->SetOnlyOwnerSee(true);
+	FirstPersonRod->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
+	FirstPersonRod->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FirstPersonRod->SetGenerateOverlapEvents(false);
+	FirstPersonRod->SetCastShadow(false);
+	FirstPersonRod->SetCanEverAffectNavigation(false);
+	FirstPersonRod->SetRelativeLocation(RodFPLocation);
+	FirstPersonRod->SetRelativeRotation(RodFPRotation);
+
+	ThirdPersonRod = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ThirdPersonRod"));
+	ThirdPersonRod->SetupAttachment(GetMesh(), HandGripR);
+	ThirdPersonRod->SetOwnerNoSee(true);
+	ThirdPersonRod->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+	ThirdPersonRod->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ThirdPersonRod->SetGenerateOverlapEvents(false);
+	ThirdPersonRod->SetCastShadow(true);
+	ThirdPersonRod->SetCanEverAffectNavigation(false);
+	ThirdPersonRod->SetRelativeLocation(RodTPLocation);
+	ThirdPersonRod->SetRelativeRotation(RodTPRotation);
+
+	CapMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CapMesh"));
+	CapMesh->SetupAttachment(GetMesh(), HeadSocket);
+	CapMesh->SetOwnerNoSee(true);
+	CapMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CapMesh->SetGenerateOverlapEvents(false);
+	CapMesh->SetCastShadow(true);
+	CapMesh->SetCanEverAffectNavigation(false);
+	CapMesh->SetRelativeLocation(CapLocation);
+	CapMesh->SetRelativeRotation(CapRotation);
+
+	FishingLineComponent = CreateDefaultSubobject<UFishingLineComponent>(TEXT("FishingLineComponent"));
+}
+
+void APikeHunterCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	LoadVisualMeshes();
+	ApplyVisualAttachTransforms();
+}
+
+void APikeHunterCharacter::LoadVisualMeshes()
+{
+	if (UStaticMesh* RodMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Fishing/Visuals/SM_Rod.SM_Rod")))
+	{
+		if (FirstPersonRod)
+		{
+			FirstPersonRod->SetStaticMesh(RodMesh);
+		}
+		if (ThirdPersonRod)
+		{
+			ThirdPersonRod->SetStaticMesh(RodMesh);
+		}
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("Failed to load SM_Rod; rod visuals skipped"));
+	}
+
+	if (UStaticMesh* Cap = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Characters/Angler/SM_Angler_Cap.SM_Angler_Cap")))
+	{
+		if (CapMesh)
+		{
+			CapMesh->SetStaticMesh(Cap);
+		}
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("Failed to load SM_Angler_Cap; cap visual skipped"));
+	}
+}
+
+void APikeHunterCharacter::ApplyVisualAttachTransforms()
+{
+	if (FirstPersonRod)
+	{
+		FirstPersonRod->SetRelativeLocation(RodFPLocation);
+		FirstPersonRod->SetRelativeRotation(RodFPRotation);
+	}
+	if (ThirdPersonRod)
+	{
+		ThirdPersonRod->SetRelativeLocation(RodTPLocation);
+		ThirdPersonRod->SetRelativeRotation(RodTPRotation);
+	}
+	if (CapMesh)
+	{
+		CapMesh->SetRelativeLocation(CapLocation);
+		CapMesh->SetRelativeRotation(CapRotation);
+	}
 }
 
 bool APikeHunterCharacter::IsInventoryMenuOpen() const

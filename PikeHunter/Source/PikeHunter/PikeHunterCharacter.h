@@ -9,10 +9,12 @@
 
 class UInputComponent;
 class USkeletalMeshComponent;
+class UStaticMeshComponent;
 class UCameraComponent;
 class UInputAction;
 class UBoatRiderComponent;
 class UFishingComponent;
+class UFishingLineComponent;
 class UInventoryComponent;
 class UPlayerProfileComponent;
 class UQuestComponent;
@@ -55,6 +57,22 @@ class APikeHunterCharacter : public ACharacter
 	/** Board / drive / leave boats (server authoritative) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boats", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UBoatRiderComponent> BoatRiderComponent;
+
+	/** First-person rod (owner only), attached to FirstPersonMesh HandGrip_R. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Visuals", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UStaticMeshComponent> FirstPersonRod;
+
+	/** Third-person rod (others only), attached to GetMesh() HandGrip_R. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Visuals", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UStaticMeshComponent> ThirdPersonRod;
+
+	/** Angler cap on third-person head (owner does not see). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Visuals", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UStaticMeshComponent> CapMesh;
+
+	/** Local fishing line from rod tip to lure. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Visuals", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UFishingLineComponent> FishingLineComponent;
 
 protected:
 
@@ -145,7 +163,36 @@ protected:
 public:
 	APikeHunterCharacter();
 
+	virtual void BeginPlay() override;
+
+	/** Relative attach transform for the first-person rod (tune in BP). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Visuals")
+	FVector RodFPLocation = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Visuals")
+	FRotator RodFPRotation = FRotator(20.f, 0.f, 0.f);
+
+	/** Relative attach transform for the third-person rod (tune in BP). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Visuals")
+	FVector RodTPLocation = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Visuals")
+	FRotator RodTPRotation = FRotator(20.f, 0.f, 0.f);
+
+	/** Relative attach transform for the cap on the head socket (tune in BP). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Visuals")
+	FVector CapLocation = FVector(0.f, 0.f, 8.f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Visuals")
+	FRotator CapRotation = FRotator(0.f, 90.f, 0.f);
+
 protected:
+
+	/** Loads SM_Rod / SM_Angler_Cap at runtime (safe no-op if missing). */
+	void LoadVisualMeshes();
+
+	/** Applies EditAnywhere relative transforms to rod/cap attachments. */
+	void ApplyVisualAttachTransforms();
 
 	/** True when the local inventory menu is open (blocks gameplay input). */
 	bool IsInventoryMenuOpen() const;
@@ -206,5 +253,10 @@ public:
 
 	/** Returns first person camera component **/
 	UCameraComponent* GetFirstPersonCameraComponent() const { return FirstPersonCameraComponent; }
+
+	UStaticMeshComponent* GetFirstPersonRod() const { return FirstPersonRod; }
+	UStaticMeshComponent* GetThirdPersonRod() const { return ThirdPersonRod; }
+	UStaticMeshComponent* GetCapMesh() const { return CapMesh; }
+	UFishingLineComponent* GetFishingLineComponent() const { return FishingLineComponent; }
 
 };

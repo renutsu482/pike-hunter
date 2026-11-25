@@ -4,6 +4,8 @@
 #include "Fishing/FishingTypes.h"
 #include "Fishing/FishingWater.h"
 #include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Net/UnrealNetwork.h"
 
@@ -30,6 +32,14 @@ ALure::ALure()
 	ProjectileMovement->InitialSpeed = 0.f;
 	ProjectileMovement->bRotationFollowsVelocity = true;
 	ProjectileMovement->bShouldBounce = false;
+
+	VisualMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("VisualMesh"));
+	VisualMesh->SetupAttachment(CollisionSphere);
+	VisualMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	VisualMesh->SetGenerateOverlapEvents(false);
+	VisualMesh->SetCastShadow(true);
+	VisualMesh->SetCanEverAffectNavigation(false);
+	VisualMesh->SetRelativeScale3D(FVector::OneVector);
 }
 
 void ALure::PostInitializeComponents()
@@ -40,6 +50,91 @@ void ALure::PostInitializeComponents()
 	CollisionSphere->SetSphereRadius(SphereRadius);
 
 	ProjectileMovement->OnProjectileStop.AddDynamic(this, &ALure::HandleProjectileStop);
+	HideBlueprintMeshes();
+}
+
+void ALure::BeginPlay()
+{
+	Super::BeginPlay();
+	HideBlueprintMeshes();
+	ApplyLureVisualMesh();
+}
+
+void ALure::HideBlueprintMeshes()
+{
+	TArray<UStaticMeshComponent*> Meshes;
+	GetComponents<UStaticMeshComponent>(Meshes);
+	for (UStaticMeshComponent* MeshComp : Meshes)
+	{
+		if (MeshComp && MeshComp != VisualMesh)
+		{
+			MeshComp->SetVisibility(false, true);
+			MeshComp->SetHiddenInGame(true, true);
+			MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+	}
+}
+
+void ALure::SetLureVisualId(FName InVisualId)
+{
+	if (!HasAuthority())
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("ALure::SetLureVisualId called on a client, ignoring."));
+		return;
+	}
+
+	LureVisualId = InVisualId;
+	ApplyLureVisualMesh();
+}
+
+void ALure::ApplyLureVisualMesh()
+{
+	if (!VisualMesh)
+	{
+		return;
+	}
+
+	const FString IdLower = LureVisualId.ToString().ToLower();
+	const bool bSpoon = IdLower.Contains(TEXT("spoon"));
+	const TCHAR* Path = bSpoon
+		? TEXT("/Game/Fishing/Visuals/SM_Lure_Spoon.SM_Lure_Spoon")
+		: TEXT("/Game/Fishing/Visuals/SM_Lure_Float.SM_Lure_Float");
+
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Path);
+	if (!Mesh)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("ALure: failed to load lure mesh '%s' (id=%s)"),
+			Path, *LureVisualId.ToString());
+		return;
+	}
+
+	VisualMesh->SetStaticMesh(Mesh);
+	VisualMesh->SetVisibility(true, true);
+	VisualMesh->SetHiddenInGame(false, true);
+	VisualMesh->SetRelativeScale3D(FVector::OneVector);
+}
+
+FVector ALure::GetLineAttachWorldLocation() const
+{
+	if (VisualMesh && VisualMesh->GetStaticMesh())
+	{
+		static const FName LineSocket(TEXT("Line"));
+		static const FName EyeSocket(TEXT("Eye"));
+		if (VisualMesh->DoesSocketExist(LineSocket))
+		{
+			return VisualMesh->GetSocketLocation(LineSocket);
+		}
+		if (VisualMesh->DoesSocketExist(EyeSocket))
+		{
+			return VisualMesh->GetSocketLocation(EyeSocket);
+		}
+	}
+	return GetActorLocation();
+}
+
+void ALure::OnRep_LureVisualId()
+{
+	ApplyLureVisualMesh();
 }
 
 void ALure::Launch(const FVector& InVelocity, float InGravityScale, AActor* InCaster)
@@ -175,4 +270,5 @@ void ALure::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimePro
 	DOREPLIFETIME(ALure, bLanded);
 	DOREPLIFETIME(ALure, bInWater);
 	DOREPLIFETIME(ALure, bBiting);
+	DOREPLIFETIME(ALure, LureVisualId);
 }

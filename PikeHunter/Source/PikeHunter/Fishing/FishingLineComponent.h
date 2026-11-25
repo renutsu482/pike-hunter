@@ -1,0 +1,70 @@
+// Pike Hunter - local-only fishing line visual (rod tip → lure).
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "FishingLineComponent.generated.h"
+
+class UInstancedStaticMeshComponent;
+class UStaticMeshComponent;
+
+/**
+ * Draws a thin sagging line from the active rod tip to the lure.
+ * Computed locally on every client; no new replicated fields.
+ */
+UCLASS(ClassGroup=(Fishing), meta=(BlueprintSpawnableComponent))
+class UFishingLineComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+
+	UFishingLineComponent();
+
+	virtual void BeginPlay() override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	bool IsLineVisible() const { return bLineVisible; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	int32 GetSegmentCount() const { return SegmentCount; }
+
+	/** World position of the first segment start (rod tip), or Zero if hidden. */
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	FVector GetTipWorldLocation() const { return CachedTipLocation; }
+
+	/** World position of the last segment end (lure), or Zero if hidden. */
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	FVector GetLureAttachWorldLocation() const { return CachedLureLocation; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	UInstancedStaticMeshComponent* GetLineMesh() const { return LineISM; }
+
+protected:
+
+	void EnsureLineMesh();
+	bool ResolveEndpoints(FVector& OutTip, FVector& OutLure, float& OutTension) const;
+	void UpdateLineGeometry(const FVector& Tip, const FVector& Lure, float Tension);
+	void SetLineHidden();
+
+	UPROPERTY(VisibleAnywhere, Category="Visuals")
+	TObjectPtr<UInstancedStaticMeshComponent> LineISM;
+
+	/** Number of cylinder segments between tip and lure. */
+	UPROPERTY(EditAnywhere, Category="Visuals", meta=(ClampMin="1", ClampMax="64"))
+	int32 SegmentCount = 16;
+
+	/** Cylinder radius in cm (BasicShapes Cylinder radius is 50). */
+	UPROPERTY(EditAnywhere, Category="Visuals", meta=(ClampMin="0.01"))
+	float LineRadiusCm = 0.12f;
+
+	/** Sag = Distance * SagFactor * (1 - Tension). */
+	UPROPERTY(EditAnywhere, Category="Visuals", meta=(ClampMin="0.0"))
+	float SagFactor = 0.06f;
+
+	bool bLineVisible = false;
+	FVector CachedTipLocation = FVector::ZeroVector;
+	FVector CachedLureLocation = FVector::ZeroVector;
+};

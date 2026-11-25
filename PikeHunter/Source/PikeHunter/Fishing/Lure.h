@@ -8,6 +8,7 @@
 
 class USphereComponent;
 class UProjectileMovementComponent;
+class UStaticMeshComponent;
 class AFishingWater;
 
 /** Broadcast on the server when the lure comes to rest on the ground. */
@@ -17,7 +18,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLureLanded);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLureEnteredWater);
 
 /**
- * Lure thrown by the fishing component. Has no mesh; add one in a Blueprint subclass.
+ * Lure thrown by the fishing component. Visual mesh is chosen from LureVisualId.
  * Launched only on the server, movement is replicated to clients.
  */
 UCLASS()
@@ -37,6 +38,12 @@ public:
 
 	/** Server only. Starts or stops the bite bob visual. */
 	void SetBiting(bool bInBiting);
+
+	/**
+	 * Server only. Sets the replicated visual id (equipped lure item id) and applies the mesh.
+	 * Ids containing "spoon" use SM_Lure_Spoon; otherwise SM_Lure_Float.
+	 */
+	void SetLureVisualId(FName InVisualId);
 
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -60,11 +67,22 @@ public:
 	UPROPERTY(ReplicatedUsing=OnRep_bBiting, BlueprintReadOnly, Category="Fishing")
 	bool bBiting = false;
 
+	/** Equipped lure item id used to pick the visual mesh (replicated). */
+	UPROPERTY(ReplicatedUsing=OnRep_LureVisualId, BlueprintReadOnly, Category="Visuals")
+	FName LureVisualId = NAME_None;
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	UStaticMeshComponent* GetVisualMesh() const { return VisualMesh; }
+
+	/** World point for the fishing line end (Line/Eye socket or actor location). */
+	FVector GetLineAttachWorldLocation() const;
+
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:
 
 	virtual void PostInitializeComponents() override;
+	virtual void BeginPlay() override;
 
 	UFUNCTION()
 	void OnRep_bLanded();
@@ -76,7 +94,13 @@ protected:
 	void OnRep_bBiting();
 
 	UFUNCTION()
+	void OnRep_LureVisualId();
+
+	UFUNCTION()
 	void HandleProjectileStop(const FHitResult& ImpactResult);
+
+	void ApplyLureVisualMesh();
+	void HideBlueprintMeshes();
 
 	/** Collision sphere radius (cm). */
 	UPROPERTY(EditDefaultsOnly, Category="Lure", meta=(ClampMin="0.1"))
@@ -95,6 +119,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
 	TObjectPtr<UProjectileMovementComponent> ProjectileMovement;
+
+	/** Runtime lure model (float or spoon). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
+	TObjectPtr<UStaticMeshComponent> VisualMesh;
 
 	/** Server only. Surface position used as the bite bob origin. */
 	FVector BiteBaseLocation = FVector::ZeroVector;

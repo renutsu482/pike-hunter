@@ -10,6 +10,7 @@
 #include "TimerManager.h"
 #include "FishingComponent.generated.h"
 
+class AFishVisual;
 class ALure;
 class UCatchScreenWidget;
 class UFishData;
@@ -82,6 +83,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Fishing")
 	ALure* GetActiveLure() const { return ActiveLure; }
+
+	/** Landed catch prop (server-spawned, replicated). */
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	AFishVisual* GetActiveCaughtFish() const { return ActiveCaughtFish; }
 
 	/**
 	 * True when a cast can start (Idle, and if aboard a boat then |speed| <= 60 cm/s).
@@ -314,6 +319,18 @@ protected:
 	/** After a catch decision: clear fight readouts and return to Idle. */
 	void ReturnToIdleAfterDecision();
 
+	/** Server: spawn AFishVisual in front of the owner from LastCatch. */
+	void SpawnCaughtFishVisual();
+
+	/**
+	 * Server: remove the catch prop.
+	 * bAnimateRelease slides it toward water then destroys; otherwise Destroy now.
+	 */
+	void DestroyCaughtFishVisual(bool bAnimateRelease);
+
+	/** Server: apply equipped lure id to a newly spawned ALure. */
+	void ApplyLureVisualId(ALure* Lure) const;
+
 	/** Charge power in [0,1] based on server time. Needs valid RodData. */
 	float ComputeChargeAlpha() const;
 
@@ -423,6 +440,9 @@ protected:
 	/** Auto-test mode 44: offshore zones on Lvl_Lake03 only (SKIP on other maps). */
 	void AutoTest_RunOffshoreZone();
 
+	/** Auto-test mode 45: rod/line/lure/fish/cap visuals (Lvl_Lake01). */
+	void AutoTest_RunVisuals();
+
 	/** Auto-test mode 34: quest catalog, daily pick, events, day roll, save v6, Quests menu (leaves slot). */
 	void AutoTest_RunQuest();
 
@@ -462,6 +482,10 @@ protected:
 
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fishing")
 	TObjectPtr<ALure> ActiveLure;
+
+	/** Server-spawned catch prop; not replicated as a pointer (actor itself replicates). */
+	UPROPERTY()
+	TObjectPtr<AFishVisual> ActiveCaughtFish;
 
 	/** Local fight HUD (created only for locally controlled pawns when rendering). */
 	UPROPERTY()
@@ -534,6 +558,7 @@ protected:
 	bool bAutoTestBoatSimQueued = false;
 	bool bAutoTestBoatLiveQueued = false;
 	bool bAutoTestOffshoreZoneQueued = false;
+	bool bAutoTestVisualsQueued = false;
 	bool bAutoTestQuestQueued = false;
 	bool bAutoTestJournalQueued = false;
 	bool bAutoTestLakeWeatherQueued = false;

@@ -5,10 +5,17 @@
 #include "Fishing/FishActivity.h"
 #include "Fishing/FishData.h"
 #include "Fishing/FishSpeciesCatalog.h"
+#include "Fishing/FishVisual.h"
 #include "Fishing/FishingHUDWidget.h"
+#include "Fishing/FishingLineComponent.h"
 #include "Fishing/FishingRodData.h"
 #include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
+#include "PikeHunterCharacter.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Boats/Boat.h"
 #include "Boats/BoatCatalog.h"
 #include "Boats/BoatDock.h"
@@ -46,7 +53,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist, 34=quests, 35=quest persist (after 34), 36=journal/trophies, 37=lake weather weights, 38=lake02 map, 39=lake03 map, 40=boat catalog+shop, 41=boat persist (after 40), 42=boat sim, 43=boat live dock/drive, 44=offshore zones (Lvl_Lake03)"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist, 34=quests, 35=quest persist (after 34), 36=journal/trophies, 37=lake weather weights, 38=lake02 map, 39=lake03 map, 40=boat catalog+shop, 41=boat persist (after 40), 42=boat sim, 43=boat live dock/drive, 44=offshore zones (Lvl_Lake03), 45=visuals rod/line/lure/fish/cap"),
 	ECVF_Default);
 #endif
 
@@ -119,6 +126,12 @@ void UFishingComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	ClearFlightTimer();
 	ClearBiteTimers();
 	ClearEndStateTimer();
+
+	AActor* OwnerActor = GetOwner();
+	if (OwnerActor && OwnerActor->HasAuthority())
+	{
+		DestroyCaughtFishVisual(false);
+	}
 
 	if (FightHUD)
 	{
@@ -335,6 +348,7 @@ void UFishingComponent::Server_ReleaseCast_Implementation()
 		return;
 	}
 
+	ApplyLureVisualId(NewLure);
 	NewLure->OnLureLanded.AddDynamic(this, &UFishingComponent::HandleLureLanded);
 	NewLure->OnLureEnteredWater.AddDynamic(this, &UFishingComponent::HandleLureEnteredWater);
 	NewLure->Launch(AimDirection * CastSpeed, RodData->LureGravityScale, OwnerPawn);
@@ -458,6 +472,98 @@ void UFishingComponent::ReturnToIdleAfterDecision()
 	MarkFishingNetDirty();
 }
 
+void UFishingComponent::ApplyLureVisualId(ALure* Lure) const
+{
+	if (!Lure)
+	{
+		return;
+	}
+
+	FName VisualId = NAME_None;
+	if (const UInventoryComponent* Inv = ResolveInventory())
+	{
+		VisualId = Inv->GetEquipped(EEquipmentCategory::Lure);
+	}
+	Lure->SetLureVisualId(VisualId);
+}
+
+void UFishingComponent::SpawnCaughtFishVisual()
+{
+	AActor* OwnerActor = GetOwner();
+	UWorld* World = GetWorld();
+	APawn* OwnerPawn = Cast<APawn>(OwnerActor);
+	if (!OwnerActor || !OwnerActor->HasAuthority() || !World || !OwnerPawn)
+	{
+		return;
+	}
+
+	DestroyCaughtFishVisual(false);
+
+	if (LastCatch.SpeciesId.IsNone() || LastCatch.LengthCm <= 0.f)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("SpawnCaughtFishVisual: invalid LastCatch"));
+		return;
+	}
+
+	const FVector Forward = OwnerPawn->GetActorForwardVector();
+	FVector Probe = OwnerPawn->GetActorLocation() + Forward * 150.f + FVector(0.f, 0.f, 120.f);
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(CaughtFishGround), false, OwnerActor);
+	Params.AddIgnoredActor(OwnerActor);
+	FVector SpawnLoc = Probe - FVector(0.f, 0.f, 100.f);
+	if (World->LineTraceSingleByChannel(Hit, Probe, Probe - FVector(0.f, 0.f, 400.f), ECC_Visibility, Params))
+	{
+		SpawnLoc = Hit.ImpactPoint + FVector(0.f, 0.f, 4.f);
+	}
+
+	const float YawJitter = FMath::FRandRange(-35.f, 35.f);
+	const float SideFlip = (FMath::RandBool() ? 1.f : -1.f);
+	FRotator SpawnRot = Forward.Rotation();
+	SpawnRot.Yaw += YawJitter + 90.f * SideFlip;
+	SpawnRot.Pitch = 0.f;
+	SpawnRot.Roll = 90.f;
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.Owner = OwnerPawn;
+	SpawnParams.Instigator = OwnerPawn;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AFishVisual* Fish = World->SpawnActor<AFishVisual>(AFishVisual::StaticClass(), SpawnLoc, SpawnRot, SpawnParams);
+	if (!Fish)
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("SpawnCaughtFishVisual: spawn failed"));
+		return;
+	}
+
+	Fish->Configure(LastCatch.SpeciesId, LastCatch.LengthCm);
+	ActiveCaughtFish = Fish;
+}
+
+void UFishingComponent::DestroyCaughtFishVisual(bool bAnimateRelease)
+{
+	AActor* OwnerActor = GetOwner();
+	if (OwnerActor && !OwnerActor->HasAuthority())
+	{
+		return;
+	}
+
+	if (!IsValid(ActiveCaughtFish))
+	{
+		ActiveCaughtFish = nullptr;
+		return;
+	}
+
+	if (bAnimateRelease)
+	{
+		ActiveCaughtFish->BeginReleaseAndDestroy();
+	}
+	else
+	{
+		ActiveCaughtFish->Destroy();
+	}
+	ActiveCaughtFish = nullptr;
+}
+
 void UFishingComponent::Server_SellFish_Implementation()
 {
 	if (!EnsureOwningPlayerAuthority())
@@ -488,6 +594,7 @@ void UFishingComponent::Server_SellFish_Implementation()
 	Profile->ApplySale(LastCatch, *Fish);
 	UE_LOG(LogPikeFishing, Log, TEXT("Decision: Sold (+%d coins, +%d xp)"), Coins, AwardedXp);
 
+	DestroyCaughtFishVisual(false);
 	ReturnToIdleAfterDecision();
 
 #if !UE_BUILD_SHIPPING
@@ -542,6 +649,7 @@ void UFishingComponent::Server_TrophyFish_Implementation()
 		Profile->Trophies.Num(),
 		Capacity);
 
+	DestroyCaughtFishVisual(false);
 	ReturnToIdleAfterDecision();
 
 #if !UE_BUILD_SHIPPING
@@ -587,6 +695,7 @@ void UFishingComponent::Server_ReleaseFish_Implementation()
 	Profile->ApplyRelease(LastCatch, *Fish);
 	UE_LOG(LogPikeFishing, Log, TEXT("Decision: Released (+%d xp)"), AwardedXp);
 
+	DestroyCaughtFishVisual(true);
 	ReturnToIdleAfterDecision();
 
 #if !UE_BUILD_SHIPPING
@@ -787,6 +896,7 @@ void UFishingComponent::FinishFight(EFishingState EndState, bool bLostToSlack, E
 		BuildLastCatch(FightSeconds);
 		State = EFishingState::CatchScreen;
 		MarkFishingNetDirty();
+		SpawnCaughtFishVisual();
 		return;
 	}
 
@@ -1574,6 +1684,7 @@ void UFishingComponent::NetTest_ForceCastIntoWater()
 		return;
 	}
 
+	ApplyLureVisualId(NewLure);
 	NewLure->OnLureLanded.AddDynamic(this, &UFishingComponent::HandleLureLanded);
 	NewLure->OnLureEnteredWater.AddDynamic(this, &UFishingComponent::HandleLureEnteredWater);
 	NewLure->Launch(FVector::ZeroVector, 0.f, OwnerPawn);
@@ -1603,6 +1714,7 @@ void UFishingComponent::NetTest_CancelToIdle()
 	ClearBiteTimers();
 	ClearEndStateTimer();
 	DestroyActiveLure();
+	DestroyCaughtFishVisual(false);
 	ActiveFishData = nullptr;
 	FightTension = 0.f;
 	FightStamina = 1.f;
@@ -4264,6 +4376,7 @@ void UFishingComponent::AutoTest_RunActivityLive()
 		ActiveLure = World->SpawnActor<ALure>(LureClass, FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, SpawnParams);
 		if (ActiveLure)
 		{
+			ApplyLureVisualId(ActiveLure);
 			ScheduleBite();
 			if (!FMath::IsNearlyEqual(AutoTestLastActivityWaitMult, MultDawn, 0.01f))
 			{
@@ -6596,6 +6709,246 @@ void UFishingComponent::AutoTest_RunOffshoreZone()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunVisuals()
+{
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	UInventoryComponent* Inventory = ResolveInventory();
+	UWorld* World = GetWorld();
+
+	if (!Char || !Inventory || !World || !RodData || !RodData->LureClass)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: VISUAL FAIL missing character/inventory/rod"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: VISUAL FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	UStaticMeshComponent* FPRod = Char->GetFirstPersonRod();
+	UStaticMeshComponent* TPRod = Char->GetThirdPersonRod();
+	UStaticMeshComponent* Cap = Char->GetCapMesh();
+	UFishingLineComponent* Line = Char->GetFishingLineComponent();
+
+	if (!FPRod || !TPRod || !Cap || !Line)
+	{
+		Fail(TEXT("missing visual components"));
+	}
+	else
+	{
+		if (!FPRod->GetStaticMesh() || !TPRod->GetStaticMesh())
+		{
+			Fail(TEXT("rod mesh empty"));
+		}
+		if (!Cap->GetStaticMesh())
+		{
+			Fail(TEXT("cap mesh empty"));
+		}
+		if (FPRod->GetStaticMesh())
+		{
+			if (!FPRod->GetStaticMesh()->FindSocket(TEXT("Tip")))
+			{
+				Fail(TEXT("rod Tip socket missing"));
+			}
+		}
+		if (!FPRod->bOnlyOwnerSee)
+		{
+			Fail(TEXT("FirstPersonRod bOnlyOwnerSee false"));
+		}
+		if (!TPRod->bOwnerNoSee)
+		{
+			Fail(TEXT("ThirdPersonRod bOwnerNoSee false"));
+		}
+		if (Line->IsLineVisible())
+		{
+			Fail(TEXT("line visible while Idle"));
+		}
+	}
+
+	// Float visual: equip a non-spoon lure then force cast into water.
+	Inventory->GrantItem(FName(TEXT("lure_jerkbait")), false);
+	if (!Inventory->EquipItem(FName(TEXT("lure_jerkbait"))))
+	{
+		Fail(TEXT("equip lure_jerkbait"));
+	}
+
+	NetTest_CancelToIdle();
+	NetTest_ForceCastIntoWater();
+
+	if (State != EFishingState::LureInWater || !ActiveLure)
+	{
+		Fail(TEXT("force cast into water failed"));
+	}
+	else
+	{
+		UStaticMeshComponent* LureMesh = ActiveLure->GetVisualMesh();
+		UStaticMesh* ExpectedFloat = LoadObject<UStaticMesh>(
+			nullptr, TEXT("/Game/Fishing/Visuals/SM_Lure_Float.SM_Lure_Float"));
+		if (!LureMesh || !LureMesh->GetStaticMesh())
+		{
+			Fail(TEXT("float lure mesh empty"));
+		}
+		else if (ExpectedFloat && LureMesh->GetStaticMesh() != ExpectedFloat)
+		{
+			Fail(TEXT("expected SM_Lure_Float"));
+		}
+
+		// Tick the line once so geometry updates.
+		if (Line)
+		{
+			Line->TickComponent(0.016f, LEVELTICK_All, nullptr);
+			if (!Line->IsLineVisible())
+			{
+				Fail(TEXT("line hidden while lure active"));
+			}
+			else if (Line->GetSegmentCount() != 16)
+			{
+				Fail(*FString::Printf(TEXT("line segments %d (want 16)"), Line->GetSegmentCount()));
+			}
+			else
+			{
+				const FVector Tip = Line->GetTipWorldLocation();
+				const FVector LureLoc = Line->GetLureAttachWorldLocation();
+				FVector RodTip = Tip;
+				if (FPRod && FPRod->DoesSocketExist(TEXT("Tip")))
+				{
+					RodTip = FPRod->GetSocketLocation(TEXT("Tip"));
+				}
+				if (FVector::Dist(Tip, RodTip) > 30.f)
+				{
+					Fail(TEXT("line tip >30cm from rod Tip"));
+				}
+				if (FVector::Dist(LureLoc, ActiveLure->GetLineAttachWorldLocation()) > 30.f)
+				{
+					Fail(TEXT("line end >30cm from lure"));
+				}
+			}
+		}
+	}
+
+	// Spoon visual.
+	Inventory->GrantItem(FName(TEXT("lure_spoon")), false);
+	if (!Inventory->EquipItem(FName(TEXT("lure_spoon"))))
+	{
+		Fail(TEXT("equip lure_spoon"));
+	}
+	NetTest_CancelToIdle();
+	NetTest_ForceCastIntoWater();
+	if (!ActiveLure || !ActiveLure->GetVisualMesh() || !ActiveLure->GetVisualMesh()->GetStaticMesh())
+	{
+		Fail(TEXT("spoon lure mesh empty"));
+	}
+	else
+	{
+		UStaticMesh* ExpectedSpoon = LoadObject<UStaticMesh>(
+			nullptr, TEXT("/Game/Fishing/Visuals/SM_Lure_Spoon.SM_Lure_Spoon"));
+		if (ExpectedSpoon && ActiveLure->GetVisualMesh()->GetStaticMesh() != ExpectedSpoon)
+		{
+			Fail(TEXT("expected SM_Lure_Spoon"));
+		}
+	}
+	NetTest_CancelToIdle();
+
+	// Five species fish visuals: spawn, check mesh/scale, destroy.
+	const FName SpeciesIds[5] = {
+		FName(TEXT("pike")), FName(TEXT("perch")), FName(TEXT("zander")),
+		FName(TEXT("carp")), FName(TEXT("catfish"))
+	};
+	const float Lengths[5] = { 71.f, 30.f, 63.f, 55.f, 120.f };
+
+	for (int32 i = 0; i < 5; ++i)
+	{
+		DestroyCaughtFishVisual(false);
+
+		const FString Path = AFishVisual::MakeFishMeshPath(SpeciesIds[i]);
+		UStaticMesh* ExpectedMesh = LoadObject<UStaticMesh>(nullptr, *Path);
+		if (!ExpectedMesh)
+		{
+			Fail(*FString::Printf(TEXT("missing fish mesh %s"), *Path));
+			continue;
+		}
+
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = Char;
+		SpawnParams.Instigator = Char;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		const FVector SpawnLoc = Char->GetActorLocation() + FVector(150.f, 0.f, 10.f);
+		AFishVisual* Fish = World->SpawnActor<AFishVisual>(
+			AFishVisual::StaticClass(), SpawnLoc, FRotator(0.f, 0.f, 90.f), SpawnParams);
+		if (!Fish)
+		{
+			Fail(TEXT("AFishVisual spawn failed"));
+			continue;
+		}
+
+		Fish->Configure(SpeciesIds[i], Lengths[i]);
+		ActiveCaughtFish = Fish;
+
+		UStaticMeshComponent* FishMesh = Fish->GetFishMesh();
+		const float ExpectedScale = Lengths[i] / 100.f;
+		const float ActualScale = Fish->GetActorScale3D().X;
+		if (!FishMesh || FishMesh->GetStaticMesh() != ExpectedMesh)
+		{
+			Fail(*FString::Printf(TEXT("wrong mesh for %s"), *SpeciesIds[i].ToString()));
+		}
+		if (!FMath::IsNearlyEqual(ActualScale, ExpectedScale, ExpectedScale * 0.01f))
+		{
+			Fail(*FString::Printf(TEXT("scale %.4f want %.4f for %s"),
+				ActualScale, ExpectedScale, *SpeciesIds[i].ToString()));
+		}
+
+		DestroyCaughtFishVisual(false);
+		if (IsValid(Fish))
+		{
+			Fail(*FString::Printf(TEXT("fish still valid after destroy (%s)"), *SpeciesIds[i].ToString()));
+		}
+	}
+
+	// Integration: force land → catch prop → sell destroys it.
+	NetTest_ForceCastIntoWater();
+	if (State == EFishingState::LureInWater)
+	{
+		NetTest_ForceBiteNow();
+		NetTest_ForceHookAndLand();
+	}
+	if (State != EFishingState::CatchScreen)
+	{
+		Fail(TEXT("force land did not reach CatchScreen"));
+	}
+	else if (!IsValid(ActiveCaughtFish))
+	{
+		Fail(TEXT("no AFishVisual after Landed"));
+	}
+	else
+	{
+		AFishVisual* CatchFish = ActiveCaughtFish;
+		Server_SellFish_Implementation();
+		if (IsValid(CatchFish) || IsValid(ActiveCaughtFish))
+		{
+			Fail(TEXT("AFishVisual survived Sell"));
+		}
+	}
+
+	NetTest_CancelToIdle();
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: VISUAL OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: VISUAL FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_RunQuest()
 {
 	UQuestComponent* Quests = GetOwner()
@@ -8228,6 +8581,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestOffshoreZoneQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running offshore zone checks"));
 					AutoTest_RunOffshoreZone();
+				}
+			}
+			else if (AutoTestMode == 45)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestVisualsQueued)
+				{
+					bAutoTestVisualsQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running visual checks"));
+					AutoTest_RunVisuals();
 				}
 			}
 			else

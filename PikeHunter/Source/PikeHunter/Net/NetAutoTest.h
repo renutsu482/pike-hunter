@@ -7,6 +7,7 @@
 #include "NetAutoTest.generated.h"
 
 class ABoatDock;
+class AFishVisual;
 class ALure;
 class APikeHunterCharacter;
 class UFishingComponent;
@@ -168,6 +169,8 @@ private:
 	int32 CountBoats() const;
 	int32 CountLures() const;
 	ALure* FindLureOwnedBy(const AActor* Owner) const;
+	AFishVisual* FindFishVisualOwnedBy(const AActor* Owner) const;
+	int32 CountFishVisualsOwnedBy(const AActor* Owner) const;
 	UFishingComponent* GetFishing(APikeHunterCharacter* Char) const;
 	UPlayerProfileComponent* GetProfile(APikeHunterCharacter* Char) const;
 	FVector ResolveMoveTarget() const;
@@ -202,6 +205,9 @@ private:
 	bool bIsolationReady = false;
 	bool bSawFisherProgress = false;
 	bool bObsCancelChecked = false;
+	bool bObsVisualChecked = false;
+	bool bObsFishVisualSeen = false;
+	TWeakObjectPtr<AFishVisual> TrackedFisherFishVisual;
 
 	int32 BaselineFisherMoney = 0;
 	int32 BaselineFisherXp = 0;

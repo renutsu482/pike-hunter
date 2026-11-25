@@ -91,7 +91,8 @@ Modlar:
 - `pike.fishing.autotest 42` = savaş yok; saf `FBoatSim` (hızlanma / sürüklenme / fren / dönüş / dairesel göl) → `BOATSIM OK`
 - `pike.fishing.autotest 43` = savaş yok; canlı iskele binme / sürüş / kıyı sekme / atış kuralı / inme / travel Busy → `BOAT OK` (geçici dock; kalıcılık yok)
 - `pike.fishing.autotest 44` = savaş yok; **yalnız `Lvl_Lake03`** (yanlış/yoksa `ZONE SKIP`) → `FindOffshoreZone` birimi + tür/boy örnekleme + tekneden yem → `ZONE OK` (açık su bölgeleri autotest'te yalnız bu modda etkili)
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–44 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 45` = savaş yok (sayılar etkilenmez); olta/şapka mesh + `Tip` soketi, misina (16 parça), yem float/spoon, 5 tür `AFishVisual` ölçek + karar sonrası yok → `VISUAL OK` (`Lvl_Lake01`)
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–45 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30/38/39/44 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
 - Harita seçimi: `Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02` (mod 39/44 için `Lvl_Lake03`)
