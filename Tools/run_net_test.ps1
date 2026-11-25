@@ -30,15 +30,31 @@ for ($i = 1; $i -le $Clients; $i++) {
     $cl = Join-Path $logDir ("net_client{0}.log" -f $i)
     $clientLogs += $cl
     $joinArg = if ($Sessions) { $Map } else { "127.0.0.1:$Port" }
-    $cArgs = @($proj, $joinArg, "-PikeNetSeed=$Mode", "-abslog=`"$cl`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
+    $cArgs = @($proj, $joinArg, "-PikeNetSeed=$Mode", "-PikeNetClient=$i", "-abslog=`"$cl`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
     $procs += Start-Process $exe -ArgumentList $cArgs -PassThru
     Start-Sleep 4
 }
 $allLogs = @($hostLog) + $clientLogs
 $start = Get-Date
 $done = $false
+$reconnectStarted = $false
 while (((Get-Date) - $start).TotalSeconds -lt $TimeoutSec) {
     Start-Sleep 3
+    # Mode 5: a client prints "NetTest: RECONNECT NOW" right before it quits; start a replacement client (same slot index) once.
+    if ($Mode -eq 5 -and -not $reconnectStarted) {
+        foreach ($l in $clientLogs) {
+            if ((Test-Path $l) -and (Select-String -Path $l -Pattern "NetTest: RECONNECT NOW" -Quiet)) {
+                $rl = Join-Path $logDir "net_client_reconnect.log"
+                $idx = [int][regex]::Match($l, 'net_client(\d+)\.log').Groups[1].Value
+                $rArgs = @($proj, "127.0.0.1:$Port", "-PikeNetSeed=$Mode", "-PikeNetClient=$idx", "-PikeNetReconnect=1", "-abslog=`"$rl`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
+                Start-Sleep 2
+                $procs += Start-Process $exe -ArgumentList $rArgs -PassThru
+                $allLogs += $rl
+                $reconnectStarted = $true
+                break
+            }
+        }
+    }
     $count = 0
     foreach ($l in $allLogs) {
         if ((Test-Path $l) -and (Select-String -Path $l -Pattern "NetTest: DONE" -Quiet)) { $count++ }
