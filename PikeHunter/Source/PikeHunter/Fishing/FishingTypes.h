@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Competition/CatchValidator.h"
 #include "Logging/LogMacros.h"
 #include "FishingTypes.generated.h"
 
@@ -69,7 +70,7 @@ enum class ELossReason : uint8
 	FishThrewHook UMETA(DisplayName = "Fish Threw Hook")
 };
 
-	/** Snapshot of a landed fish shown on the catch screen (also persisted in trophies). */
+/** Snapshot of a landed fish shown on the catch screen (also persisted in trophies). */
 USTRUCT(BlueprintType)
 struct FCaughtFish
 {
@@ -105,4 +106,15 @@ struct FCaughtFish
 	/** True when LengthCm beats BestLengthBySpecies for this SpeciesId. */
 	UPROPERTY(BlueprintReadOnly, Category="Catch")
 	bool bPersonalBest = false;
+
+	/**
+	 * Host catch-validator result for this session catch (not saved).
+	 * Defaults true so hand-built autotest catches still update records;
+	 * BuildLastCatch overwrites from FCatchValidator.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	bool bVerified = true;
+
+	/** Runtime-only validation enum (not UPROPERTY / not saved / not replicated). */
+	ECatchValidation ValidationResult = ECatchValidation::Ok;
 };

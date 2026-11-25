@@ -383,6 +383,7 @@ void UPlayerProfileComponent::ResetProfileToDefaults()
 	CatchCountBySpecies.Reset();
 	BestLengthBySpecies.Reset();
 	SpeciesRecords.Reset();
+	SessionCatchLog.Reset();
 	LastLakeId = FName(TEXT("lake_01"));
 	PreviousReplicatedLevel = 1;
 
@@ -1407,14 +1408,54 @@ void UPlayerProfileComponent::RecordCatch(const FCaughtFish& Fish)
 		const int32 PrevCount = CatchCountBySpecies.FindRef(Fish.SpeciesId);
 		CatchCountBySpecies.Add(Fish.SpeciesId, PrevCount + 1);
 
-		const float PrevBest = BestLengthBySpecies.FindRef(Fish.SpeciesId);
-		if (Fish.LengthCm > PrevBest)
+		if (Fish.bVerified)
 		{
-			BestLengthBySpecies.Add(Fish.SpeciesId, Fish.LengthCm);
+			const float PrevBest = BestLengthBySpecies.FindRef(Fish.SpeciesId);
+			if (Fish.LengthCm > PrevBest)
+			{
+				BestLengthBySpecies.Add(Fish.SpeciesId, Fish.LengthCm);
+			}
+		}
+		else
+		{
+			UE_LOG(LogPikeProfile, Log, TEXT("Catch not verified (%s): record skipped"),
+				*FCatchValidator::ToString(Fish.ValidationResult));
 		}
 	}
 
 	RebuildSpeciesRecords();
+}
+
+void UPlayerProfileComponent::AddCatchRecord(const FCatchRecord& Rec)
+{
+	SessionCatchLog.Add(Rec);
+	while (SessionCatchLog.Num() > CatchLogCapacity)
+	{
+		SessionCatchLog.RemoveAt(0, 1, EAllowShrinking::No);
+	}
+}
+
+const FCatchRecord* UPlayerProfileComponent::GetPreviousCatchRecord() const
+{
+	if (SessionCatchLog.Num() <= 0)
+	{
+		return nullptr;
+	}
+	return &SessionCatchLog.Last();
+}
+
+int32 UPlayerProfileComponent::CountCatchesInLastMinute(double Now) const
+{
+	const double WindowStart = Now - 60.0;
+	int32 Count = 0;
+	for (const FCatchRecord& Rec : SessionCatchLog)
+	{
+		if (Rec.ServerTime > WindowStart && Rec.ServerTime <= Now)
+		{
+			++Count;
+		}
+	}
+	return Count;
 }
 
 int32 UPlayerProfileComponent::SellTrophy(int32 SortedIndex)

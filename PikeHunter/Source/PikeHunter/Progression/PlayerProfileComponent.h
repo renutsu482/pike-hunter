@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Competition/CatchValidator.h"
 #include "Fishing/FishingTypes.h"
 #include "PlayerProfileComponent.generated.h"
 
@@ -257,6 +258,18 @@ public:
 	 */
 	bool ShouldPersistToDisk() const;
 
+	/**
+	 * Session-only ring buffer (last 50). Not replicated, not saved.
+	 * Used by catch validation (spacing / rate limits).
+	 */
+	void AddCatchRecord(const FCatchRecord& Rec);
+
+	/** Most recent catch for this pawn, or nullptr if the log is empty. */
+	const FCatchRecord* GetPreviousCatchRecord() const;
+
+	/** How many logged catches have ServerTime in (Now-60, Now]. */
+	int32 CountCatchesInLastMinute(double Now) const;
+
 protected:
 
 	UFUNCTION()
@@ -317,4 +330,8 @@ protected:
 
 	static constexpr int32 ProfileChunkSizeBytes = 8 * 1024;
 	static constexpr int32 ProfileMaxBytes = 256 * 1024;
+
+	/** In-session catch log for validation (ring of CatchLogCapacity). */
+	TArray<FCatchRecord> SessionCatchLog;
+	static constexpr int32 CatchLogCapacity = 50;
 };

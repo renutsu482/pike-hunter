@@ -284,6 +284,12 @@ protected:
 	bool IsOffshoreZoneEffectEnabled() const;
 
 	/**
+	 * True when FightTooShort / CatchTooSoon / RateLimited apply.
+	 * Off during fishing/net autotest unless mode 46 sets the enforce flag.
+	 */
+	bool ShouldEnforceCatchTimingRules() const;
+
+	/**
 	 * Server: resolve ActiveZoneId from boat + lure XY (clears when shore / locked / no zone).
 	 * Snapshot at lure-enter-water; cleared when the lure is destroyed.
 	 */
@@ -443,6 +449,9 @@ protected:
 	/** Auto-test mode 45: rod/line/lure/fish/cap visuals (Lvl_Lake01). */
 	void AutoTest_RunVisuals();
 
+	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
+	void AutoTest_RunValidator();
+
 	/** Auto-test mode 34: quest catalog, daily pick, events, day roll, save v6, Quests menu (leaves slot). */
 	void AutoTest_RunQuest();
 
@@ -559,6 +568,9 @@ protected:
 	bool bAutoTestBoatLiveQueued = false;
 	bool bAutoTestOffshoreZoneQueued = false;
 	bool bAutoTestVisualsQueued = false;
+	bool bAutoTestValidatorQueued = false;
+	/** Mode 46 live section: force timing/rate rules even while autotest is active. */
+	bool bAutoTestEnforceCatchRules = false;
 	bool bAutoTestQuestQueued = false;
 	bool bAutoTestJournalQueued = false;
 	bool bAutoTestLakeWeatherQueued = false;

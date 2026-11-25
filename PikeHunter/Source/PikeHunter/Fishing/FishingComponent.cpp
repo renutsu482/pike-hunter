@@ -1,6 +1,7 @@
 // Pike Hunter - server-authoritative fishing component (cast, bite, fight, catch).
 
 #include "Fishing/FishingComponent.h"
+#include "Competition/CatchValidator.h"
 #include "Fishing/CatchScreenWidget.h"
 #include "Fishing/FishActivity.h"
 #include "Fishing/FishData.h"
@@ -43,6 +44,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
+#include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
@@ -762,7 +764,8 @@ void UFishingComponent::BuildLastCatch(float FightSeconds)
 		Catch.Rarity = EFishRarity::Common;
 	}
 
-	if (const UPlayerProfileComponent* Profile = ResolveProfile())
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	if (Profile)
 	{
 		const int32 PrevCount = Profile->CatchCountBySpecies.FindRef(Catch.SpeciesId);
 		Catch.bFirstOfSpecies = (PrevCount <= 0);
@@ -770,14 +773,100 @@ void UFishingComponent::BuildLastCatch(float FightSeconds)
 		Catch.bPersonalBest = (Catch.LengthCm > PrevBest);
 	}
 
+	// Host validation + session catch log (before Keep/Sell decision).
+	FCatchRecord Rec;
+	Rec.PlayerKey = TEXT("local");
+	Rec.SpeciesId = Catch.SpeciesId;
+	Rec.LengthCm = Catch.LengthCm;
+	Rec.WeightKg = Catch.WeightKg;
+	Rec.FightSeconds = Catch.FightSeconds;
+	Rec.ServerTime = GetServerNow();
+	Rec.ZoneId = ActiveZoneId;
+
+	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+	{
+		UWorld* World = GetWorld();
+		const bool bStandalone = World && World->GetNetMode() == NM_Standalone;
+		if (!bStandalone)
+		{
+			if (const APlayerState* PS = OwnerPawn->GetPlayerState())
+			{
+				Rec.PlayerKey = FString::Printf(TEXT("%s#%d"), *PS->GetPlayerName(), PS->GetPlayerId());
+			}
+			else
+			{
+				Rec.PlayerKey = OwnerPawn->GetName();
+			}
+		}
+
+		if (const UBoatRiderComponent* Rider = OwnerPawn->FindComponentByClass<UBoatRiderComponent>())
+		{
+			Rec.bFromBoat = Rider->IsOnBoat();
+		}
+	}
+
+	if (const FLakeDef* Lake = ULakeCatalog::GetCurrent(GetWorld()))
+	{
+		Rec.LakeId = Lake->LakeId;
+	}
+	else if (Profile)
+	{
+		Rec.LakeId = Profile->LastLakeId;
+	}
+
+	if (const UInventoryComponent* Inv = ResolveInventory())
+	{
+		Rec.LureId = Inv->GetEquipped(EEquipmentCategory::Lure);
+	}
+
+	FCatchValidatorRules Rules = FCatchValidatorRules::Defaults();
+	Rules.bEnforceTimingAndRate = ShouldEnforceCatchTimingRules();
+
+	const FCatchRecord* Previous = Profile ? Profile->GetPreviousCatchRecord() : nullptr;
+	const int32 RecentCount = Profile ? Profile->CountCatchesInLastMinute(Rec.ServerTime) : 0;
+	const FLakeDef* LakeDef = ULakeCatalog::GetCurrent(GetWorld());
+	if (!LakeDef && Profile)
+	{
+		if (const ULakeCatalog* Lakes = ULakeCatalog::Get())
+		{
+			LakeDef = Lakes->Find(Profile->LastLakeId);
+		}
+	}
+
+	const UFishData* SpeciesForValidation = nullptr;
+	if (const UFishSpeciesCatalog* Catalog = UFishSpeciesCatalog::Get())
+	{
+		SpeciesForValidation = Catalog->Find(Catch.SpeciesId);
+	}
+	if (!SpeciesForValidation)
+	{
+		SpeciesForValidation = Fish;
+	}
+
+	Catch.ValidationResult = FCatchValidator::Validate(
+		Rec, Previous, RecentCount, SpeciesForValidation, LakeDef, Rules);
+	Catch.bVerified = (Catch.ValidationResult == ECatchValidation::Ok);
+	if (!Catch.bVerified)
+	{
+		Catch.bPersonalBest = false;
+		UE_LOG(LogPikeFishing, Warning, TEXT("Catch rejected for records: %s"),
+			*FCatchValidator::ToString(Catch.ValidationResult));
+	}
+
+	if (Profile)
+	{
+		Profile->AddCatchRecord(Rec);
+	}
+
 	LastCatch = Catch;
 
-	UE_LOG(LogPikeFishing, Log, TEXT("Catch: %s %.0f cm %.2f kg %s (fight %.1f s)"),
+	UE_LOG(LogPikeFishing, Log, TEXT("Catch: %s %.0f cm %.2f kg %s (fight %.1f s, verified=%d)"),
 		*Catch.SpeciesName.ToString(),
 		Catch.LengthCm,
 		Catch.WeightKg,
 		*RarityToString(Catch.Rarity),
-		Catch.FightSeconds);
+		Catch.FightSeconds,
+		Catch.bVerified ? 1 : 0);
 }
 
 void UFishingComponent::StartFight()
@@ -1248,6 +1337,28 @@ bool UFishingComponent::IsOffshoreZoneEffectEnabled() const
 	if (IsAutoTestActive())
 	{
 		return CVarFishingAutoTest.GetValueOnGameThread() == 44;
+	}
+#endif
+	return true;
+}
+
+bool UFishingComponent::ShouldEnforceCatchTimingRules() const
+{
+#if !UE_BUILD_SHIPPING
+	if (bAutoTestEnforceCatchRules)
+	{
+		return true;
+	}
+	if (IsAutoTestActive())
+	{
+		return false;
+	}
+	if (const IConsoleVariable* NetCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("pike.net.autotest")))
+	{
+		if (NetCVar->GetInt() > 0)
+		{
+			return false;
+		}
 	}
 #endif
 	return true;
@@ -6949,6 +7060,213 @@ void UFishingComponent::AutoTest_RunVisuals()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunValidator()
+{
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+	const ULakeCatalog* Lakes = ULakeCatalog::Get();
+	const UFishData* Pike = SpeciesCat ? SpeciesCat->Find(FName(TEXT("pike"))) : nullptr;
+	const UFishData* Catfish = SpeciesCat ? SpeciesCat->Find(FName(TEXT("catfish"))) : nullptr;
+	const FLakeDef* Lake01 = Lakes ? Lakes->Find(FName(TEXT("lake_01"))) : nullptr;
+	const FLakeDef* Lake03 = Lakes ? Lakes->Find(FName(TEXT("lake_03"))) : nullptr;
+
+	if (!Profile || !Pike || !Catfish || !Lake01 || !Lake03)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: VALIDATOR FAIL missing profile/species/lakes"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	const FCatchValidatorRules Rules = FCatchValidatorRules::Defaults();
+
+	auto Expect = [&bOk](ECatchValidation Got, ECatchValidation Want, const TCHAR* Label)
+	{
+		if (Got != Want)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: VALIDATOR FAIL %s got %s want %s"),
+				Label,
+				*FCatchValidator::ToString(Got),
+				*FCatchValidator::ToString(Want));
+			bOk = false;
+		}
+	};
+
+	auto MakeValidPike = [Pike](float LengthCm, float FightSeconds, double ServerTime) -> FCatchRecord
+	{
+		FCatchRecord Rec;
+		Rec.PlayerKey = TEXT("local");
+		Rec.SpeciesId = Pike->SpeciesId;
+		Rec.LengthCm = LengthCm;
+		Rec.WeightKg = Pike->WeightCoefficient * FMath::Pow(LengthCm, 3.f);
+		Rec.FightSeconds = FightSeconds;
+		Rec.ServerTime = ServerTime;
+		Rec.LakeId = FName(TEXT("lake_01"));
+		Rec.LureId = FName(TEXT("lure_spoon"));
+		return Rec;
+	};
+
+	// (a) valid → Ok
+	{
+		const FCatchRecord Rec = MakeValidPike(70.f, 10.f, 100.0);
+		Expect(FCatchValidator::Validate(Rec, nullptr, 0, Pike, Lake01, Rules),
+			ECatchValidation::Ok, TEXT("a-valid"));
+	}
+
+	// (b) unknown species
+	{
+		FCatchRecord Rec = MakeValidPike(70.f, 10.f, 100.0);
+		Rec.SpeciesId = FName(TEXT("nope"));
+		Expect(FCatchValidator::Validate(Rec, nullptr, 0, nullptr, Lake01, Rules),
+			ECatchValidation::UnknownSpecies, TEXT("b-unknown"));
+	}
+
+	// (c) catfish in lake_01 → SpeciesNotInLake; lake_03 → Ok
+	{
+		FCatchRecord Rec;
+		Rec.PlayerKey = TEXT("local");
+		Rec.SpeciesId = Catfish->SpeciesId;
+		Rec.LengthCm = 100.f;
+		Rec.WeightKg = Catfish->WeightCoefficient * FMath::Pow(100.f, 3.f);
+		Rec.FightSeconds = 10.f;
+		Rec.ServerTime = 100.0;
+		Rec.LakeId = FName(TEXT("lake_01"));
+		Expect(FCatchValidator::Validate(Rec, nullptr, 0, Catfish, Lake01, Rules),
+			ECatchValidation::SpeciesNotInLake, TEXT("c-lake01"));
+		Rec.LakeId = FName(TEXT("lake_03"));
+		Expect(FCatchValidator::Validate(Rec, nullptr, 0, Catfish, Lake03, Rules),
+			ECatchValidation::Ok, TEXT("c-lake03"));
+	}
+
+	// (d) length out of range both ways
+	{
+		FCatchRecord TooShort = MakeValidPike(Pike->MinLengthCm - 1.f, 10.f, 100.0);
+		TooShort.WeightKg = Pike->WeightCoefficient * FMath::Pow(TooShort.LengthCm, 3.f);
+		Expect(FCatchValidator::Validate(TooShort, nullptr, 0, Pike, Lake01, Rules),
+			ECatchValidation::LengthOutOfRange, TEXT("d-short"));
+
+		FCatchRecord TooLong = MakeValidPike(Pike->MaxLengthCm + 1.f, 10.f, 100.0);
+		TooLong.WeightKg = Pike->WeightCoefficient * FMath::Pow(TooLong.LengthCm, 3.f);
+		Expect(FCatchValidator::Validate(TooLong, nullptr, 0, Pike, Lake01, Rules),
+			ECatchValidation::LengthOutOfRange, TEXT("d-long"));
+	}
+
+	// (e) weight ±30% mismatch, +10% Ok
+	{
+		FCatchRecord Rec = MakeValidPike(70.f, 10.f, 100.0);
+		const float Expected = Rec.WeightKg;
+		Rec.WeightKg = Expected * 1.30f;
+		Expect(FCatchValidator::Validate(Rec, nullptr, 0, Pike, Lake01, Rules),
+			ECatchValidation::WeightMismatch, TEXT("e-plus30"));
+		Rec.WeightKg = Expected * 0.70f;
+		Expect(FCatchValidator::Validate(Rec, nullptr, 0, Pike, Lake01, Rules),
+			ECatchValidation::WeightMismatch, TEXT("e-minus30"));
+		Rec.WeightKg = Expected * 1.10f;
+		Expect(FCatchValidator::Validate(Rec, nullptr, 0, Pike, Lake01, Rules),
+			ECatchValidation::Ok, TEXT("e-plus10"));
+	}
+
+	// (f) FightSeconds 2.0 → FightTooShort
+	{
+		const FCatchRecord Rec = MakeValidPike(70.f, 2.f, 100.0);
+		Expect(FCatchValidator::Validate(Rec, nullptr, 0, Pike, Lake01, Rules),
+			ECatchValidation::FightTooShort, TEXT("f-fight"));
+	}
+
+	// (g) previous +3s CatchTooSoon; +7s Ok
+	{
+		const FCatchRecord Prev = MakeValidPike(70.f, 10.f, 100.0);
+		FCatchRecord Soon = MakeValidPike(70.f, 10.f, 103.0);
+		Expect(FCatchValidator::Validate(Soon, &Prev, 0, Pike, Lake01, Rules),
+			ECatchValidation::CatchTooSoon, TEXT("g-soon"));
+		FCatchRecord Later = MakeValidPike(70.f, 10.f, 107.0);
+		Expect(FCatchValidator::Validate(Later, &Prev, 0, Pike, Lake01, Rules),
+			ECatchValidation::Ok, TEXT("g-later"));
+	}
+
+	// (h) CatchesInLastMinute 8 → RateLimited; 7 Ok
+	{
+		const FCatchRecord Rec = MakeValidPike(70.f, 10.f, 100.0);
+		Expect(FCatchValidator::Validate(Rec, nullptr, 8, Pike, Lake01, Rules),
+			ECatchValidation::RateLimited, TEXT("h-8"));
+		Expect(FCatchValidator::Validate(Rec, nullptr, 7, Pike, Lake01, Rules),
+			ECatchValidation::Ok, TEXT("h-7"));
+	}
+
+	// (i) priority: unknown species + fast fight → UnknownSpecies
+	{
+		FCatchRecord Rec = MakeValidPike(70.f, 1.f, 100.0);
+		Rec.SpeciesId = FName(TEXT("ghost"));
+		Expect(FCatchValidator::Validate(Rec, nullptr, 0, nullptr, Lake01, Rules),
+			ECatchValidation::UnknownSpecies, TEXT("i-priority"));
+	}
+
+	// Live: enforce timing rules while autotest is active; BuildLastCatch + ApplySale.
+	bAutoTestEnforceCatchRules = true;
+	Profile->ResetProfileToDefaults();
+
+	ActiveFishData = Pike;
+	PendingSizeAlpha = 0.5f;
+	BuildLastCatch(10.f);
+	if (!LastCatch.bVerified || LastCatch.ValidationResult != ECatchValidation::Ok)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: VALIDATOR FAIL live1 verified=%d result=%s"),
+			LastCatch.bVerified ? 1 : 0,
+			*FCatchValidator::ToString(LastCatch.ValidationResult));
+		bOk = false;
+	}
+	else
+	{
+		Profile->ApplySale(LastCatch, *Pike);
+		const float BestAfter = Profile->BestLengthBySpecies.FindRef(Pike->SpeciesId);
+		if (!FMath::IsNearlyEqual(BestAfter, LastCatch.LengthCm, 0.01f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: VALIDATOR FAIL live1 BestLength %.2f want %.2f"),
+				BestAfter, LastCatch.LengthCm);
+			bOk = false;
+		}
+	}
+
+	const float BestLocked = Profile->BestLengthBySpecies.FindRef(Pike->SpeciesId);
+	PendingSizeAlpha = 0.95f;
+	BuildLastCatch(2.f);
+	if (LastCatch.bVerified || LastCatch.ValidationResult != ECatchValidation::FightTooShort)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: VALIDATOR FAIL live2 verified=%d result=%s (want FightTooShort)"),
+			LastCatch.bVerified ? 1 : 0,
+			*FCatchValidator::ToString(LastCatch.ValidationResult));
+		bOk = false;
+	}
+	else
+	{
+		Profile->ApplySale(LastCatch, *Pike);
+		const float BestAfter = Profile->BestLengthBySpecies.FindRef(Pike->SpeciesId);
+		if (!FMath::IsNearlyEqual(BestAfter, BestLocked, 0.01f))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: VALIDATOR FAIL live2 BestLength changed %.2f -> %.2f"),
+				BestLocked, BestAfter);
+			bOk = false;
+		}
+	}
+
+	bAutoTestEnforceCatchRules = false;
+	ActiveFishData = nullptr;
+	NetTest_CancelToIdle();
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: VALIDATOR OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: VALIDATOR FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_RunQuest()
 {
 	UQuestComponent* Quests = GetOwner()
@@ -8590,6 +8908,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestVisualsQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running visual checks"));
 					AutoTest_RunVisuals();
+				}
+			}
+			else if (AutoTestMode == 46)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestValidatorQueued)
+				{
+					bAutoTestValidatorQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running catch validator checks"));
+					AutoTest_RunValidator();
 				}
 			}
 			else
