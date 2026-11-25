@@ -167,10 +167,19 @@ public:
 	/** Local HUD: show a short transient message (~4 s) on the profile bar. */
 	void ShowHudMessage(const FText& Message);
 
-	/** Sale price in coins (C++ helper; not exposed to Blueprints — UHT disallows USTRUCT refs). */
-	static int32 ComputeSalePrice(const FCaughtFish& Fish, const UFishData& FishData);
+	/**
+	 * Sale price in coins (C++ helper; not exposed to Blueprints — UHT disallows USTRUCT refs).
+	 * ExtraMult: featured-species bonus (1.25) or 1.0. Rounded with FMath::RoundToInt.
+	 */
+	static int32 ComputeSalePrice(const FCaughtFish& Fish, const UFishData& FishData, float ExtraMult = 1.f);
 
-	/** Trophy-room resale: floor(sale * 0.6), at least 1. */
+	/**
+	 * Featured sell multiplier for SpeciesId when events allow it (else 1.0).
+	 * Autotest: only modes 49/50 with the test flag.
+	 */
+	float GetFeaturedSellMultiplier(FName SpeciesId) const;
+
+	/** Trophy-room resale: floor(sale * 0.6), at least 1. (no featured bonus). */
 	static int32 ComputeTrophySalePrice(const FCaughtFish& Fish, const UFishData& FishData);
 
 	/** Rebuild SpeciesRecords from CatchCountBySpecies / BestLengthBySpecies (catalog order). */
@@ -270,6 +279,12 @@ public:
 	/** How many logged catches have ServerTime in (Now-60, Now]. */
 	int32 CountCatchesInLastMinute(double Now) const;
 
+	/**
+	 * Host: validate a deserialized upload; OutReason filled on failure.
+	 * Also used by headless tests for SaveVersion 8 field bounds.
+	 */
+	bool ValidateUploadedSave(const UPikeSaveGame& SaveObject, FString& OutReason) const;
+
 protected:
 
 	UFUNCTION()
@@ -283,9 +298,6 @@ protected:
 
 	/** Client: load local slot (if any) and upload chunks to the host. */
 	void TryUploadLocalProfileToHost();
-
-	/** Host: validate a deserialized upload; OutReason filled on failure. */
-	bool ValidateUploadedSave(const UPikeSaveGame& SaveObject, FString& OutReason) const;
 
 	/** Host: push BuildSaveObject bytes to the owning client (immediate). */
 	void SendSnapshotToOwningClient();

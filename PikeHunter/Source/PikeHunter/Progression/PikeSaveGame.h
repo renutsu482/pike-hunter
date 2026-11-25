@@ -1,5 +1,5 @@
 // Pike Hunter - versioned USaveGame for the player profile.
-// Bump SaveVersion when the layout changes (v2 = inventory, v3 = species, v4 = lake, v5 = leader, v6 = quests, v7 = boat).
+// Bump SaveVersion when the layout changes (v2 = inventory, v3 = species, v4 = lake, v5 = leader, v6 = quests, v7 = boat, v8 = events).
 
 #pragma once
 
@@ -21,7 +21,7 @@ public:
 
 	/** Bump when adding/removing fields so LoadProfile can adapt. */
 	UPROPERTY(SaveGame)
-	int32 SaveVersion = 7;
+	int32 SaveVersion = 8;
 
 	UPROPERTY(SaveGame)
 	int32 Money = 0;
@@ -79,13 +79,37 @@ public:
 	UPROPERTY(SaveGame)
 	TArray<FName> DailyCompleted;
 
+	/** Current season index (SaveVersion 8+; older → now). */
+	UPROPERTY(SaveGame)
+	int32 SeasonIndex = 0;
+
+	/** Season points this season (SaveVersion 8+). */
+	UPROPERTY(SaveGame)
+	int32 SeasonPoints = 0;
+
+	/** Current week index (SaveVersion 8+; older → now). */
+	UPROPERTY(SaveGame)
+	int32 WeekIndex = 0;
+
+	/** Weekly challenge progress units (SaveVersion 8+). */
+	UPROPERTY(SaveGame)
+	int32 WeeklyProgress = 0;
+
+	/** Weekly challenge completed this week (SaveVersion 8+). */
+	UPROPERTY(SaveGame)
+	bool bWeeklyDone = false;
+
+	/** Coins from the last season-end reward (SaveVersion 8+; display). */
+	UPROPERTY(SaveGame)
+	int32 LastSeasonRewardCoins = 0;
+
 	/** Default slot for the real player profile (never used by headless autotests). */
 	static const FString DefaultSlotName;
 
 	static constexpr int32 UserIndex = 0;
 
 	/** Highest SaveVersion this build understands. */
-	static constexpr int32 CurrentSaveVersion = 7;
+	static constexpr int32 CurrentSaveVersion = 8;
 
 	/** Slot used by pike.fishing.autotest so tests never touch the real Profile. */
 	static const FString AutoTestSlotName;

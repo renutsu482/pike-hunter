@@ -2,6 +2,9 @@
 
 #include "Equipment/InventoryWidget.h"
 #include "Boats/BoatCatalog.h"
+#include "Competition/EventCatalog.h"
+#include "Competition/EventComponent.h"
+#include "Competition/EventSchedule.h"
 #include "Competition/LeaderboardSubsystem.h"
 #include "Competition/TournamentManager.h"
 #include "Engine/GameInstance.h"
@@ -212,7 +215,7 @@ namespace InventoryWidgetPrivate
 				? FString::Printf(TEXT("[%s]"), Label)
 				: FString(Label);
 		};
-		return FString::Printf(TEXT("%s  %s  %s  %s  %s  %s  %s  %s"),
+		return FString::Printf(TEXT("%s  %s  %s  %s  %s  %s  %s  %s  %s"),
 			*Mark(EMenuPage::Inventory, TEXT("inv")),
 			*Mark(EMenuPage::Shop, TEXT("shop")),
 			*Mark(EMenuPage::Map, TEXT("map")),
@@ -220,7 +223,34 @@ namespace InventoryWidgetPrivate
 			*Mark(EMenuPage::Journal, TEXT("journal")),
 			*Mark(EMenuPage::Trophies, TEXT("trophies")),
 			*Mark(EMenuPage::Online, TEXT("online")),
-			*Mark(EMenuPage::Boards, TEXT("boards")));
+			*Mark(EMenuPage::Boards, TEXT("boards")),
+			*Mark(EMenuPage::Events, TEXT("events")));
+	}
+
+	FString FormatDurationCompact(int64 TotalSeconds)
+	{
+		const int64 Sec = FMath::Max<int64>(0, TotalSeconds);
+		const int64 Days = Sec / 86400;
+		const int64 Hours = (Sec % 86400) / 3600;
+		if (Days > 0)
+		{
+			return FString::Printf(TEXT("%lld d %lld h"), Days, Hours);
+		}
+		const int64 Mins = (Sec % 3600) / 60;
+		if (Hours > 0)
+		{
+			return FString::Printf(TEXT("%lld h %lld m"), Hours, Mins);
+		}
+		return FString::Printf(TEXT("%lld m"), Mins);
+	}
+
+	ESeasonTier InferTierFromRewardCoins(int32 Coins)
+	{
+		if (Coins >= 1500) return ESeasonTier::Legend;
+		if (Coins >= 700) return ESeasonTier::Gold;
+		if (Coins >= 300) return ESeasonTier::Silver;
+		if (Coins >= 100) return ESeasonTier::Bronze;
+		return ESeasonTier::None;
 	}
 
 	FText BoardsSpeciesTitle(FName SpeciesId)
@@ -494,6 +524,7 @@ void UInventoryWidget::RefreshTexts()
 	const bool bTrophies = Page == EMenuPage::Trophies;
 	const bool bOnline = Page == EMenuPage::Online;
 	const bool bBoards = Page == EMenuPage::Boards;
+	const bool bEvents = Page == EMenuPage::Events;
 
 	int32 Coins = 0;
 	int32 Level = 1;
@@ -590,6 +621,11 @@ void UInventoryWidget::RefreshTexts()
 			TabText->SetText(FText::Format(
 				NSLOCTEXT("Inventory", "BoardSpeciesTab", "< {0} >"),
 				InventoryWidgetPrivate::BoardsSpeciesTitle(SpeciesId)));
+			TabText->SetVisibility(EVisibility::Visible);
+		}
+		else if (bEvents)
+		{
+			TabText->SetText(NSLOCTEXT("Inventory", "EventsTabs", "Weekly challenge and season"));
 			TabText->SetVisibility(EVisibility::Visible);
 		}
 		else
@@ -1266,6 +1302,119 @@ void UInventoryWidget::RefreshTexts()
 			{
 				DetailStatsText->SetText(FText::GetEmpty());
 			}
+		}
+	}
+	else if (bEvents)
+	{
+		UEventComponent* Events = Inv->GetOwner()
+			? Inv->GetOwner()->FindComponentByClass<UEventComponent>()
+			: nullptr;
+		const UEventCatalog* EventCat = Events ? Events->ResolveCatalog() : UEventCatalog::Get();
+		const int64 Now = FEventSchedule::NowUnix();
+		const int32 W = Events ? Events->WeekIndex : FEventSchedule::WeekIndex(Now);
+		const int32 S = Events ? Events->SeasonIndex : FEventSchedule::SeasonIndex(W);
+		const int32 Wis = FEventSchedule::WeekInSeason(W) + 1;
+		const int64 Left = FEventSchedule::SecondsUntilWeekEnd(Now);
+
+		TArray<FString> Rows;
+		Rows.Add(FString::Printf(TEXT("Season %d  ·  Week %d/4  ·  %s left"),
+			S + 1, Wis, *InventoryWidgetPrivate::FormatDurationCompact(Left)));
+
+		const FWeeklyChallengeDef* Challenge = EventCat ? EventCat->ChallengeForWeek(W) : nullptr;
+		if (Challenge)
+		{
+			const int32 Progress = Events ? Events->WeeklyProgress : 0;
+			const bool bDone = Events && Events->bWeeklyDone;
+			if (bDone)
+			{
+				Rows.Add(FString::Printf(TEXT("%s   Completed"), *Challenge->Description.ToString()));
+			}
+			else
+			{
+				Rows.Add(FString::Printf(TEXT("%s   %d/%d   +%d pts"),
+					*Challenge->Description.ToString(),
+					Progress,
+					Challenge->Target,
+					Challenge->SeasonPoints));
+			}
+		}
+
+		const FName FeaturedId = EventCat ? EventCat->FeaturedSpeciesForWeek(W) : NAME_None;
+		Rows.Add(FString::Printf(TEXT("Featured: %s  +25%% sell price"),
+			*InventoryWidgetPrivate::BoardsSpeciesTitle(FeaturedId).ToString()));
+
+		const int32 Pts = Events ? Events->SeasonPoints : 0;
+		const ESeasonTier Tier = EventCat
+			? UEventCatalog::TierForPoints(EventCat->SeasonTiers, Pts)
+			: ESeasonTier::None;
+		const int32 NextThresh = Events ? Events->GetNextTierThreshold() : 100;
+		ESeasonTier NextTier = ESeasonTier::Bronze;
+		if (Tier == ESeasonTier::Bronze) NextTier = ESeasonTier::Silver;
+		else if (Tier == ESeasonTier::Silver) NextTier = ESeasonTier::Gold;
+		else if (Tier == ESeasonTier::Gold || Tier == ESeasonTier::Legend) NextTier = ESeasonTier::Legend;
+
+		if (Tier == ESeasonTier::None)
+		{
+			Rows.Add(FString::Printf(TEXT("%d / %d  (%s)"),
+				Pts, NextThresh, *UEventCatalog::TierDisplayName(NextTier).ToString()));
+		}
+		else if (Tier == ESeasonTier::Legend)
+		{
+			Rows.Add(FString::Printf(TEXT("%s  %d"),
+				*UEventCatalog::TierDisplayName(Tier).ToString(), Pts));
+		}
+		else
+		{
+			Rows.Add(FString::Printf(TEXT("%s  %d / %d  (%s)"),
+				*UEventCatalog::TierDisplayName(Tier).ToString(),
+				Pts,
+				NextThresh,
+				*UEventCatalog::TierDisplayName(NextTier).ToString()));
+		}
+
+		const int32 LastCoins = Events ? Events->LastSeasonRewardCoins : 0;
+		if (LastCoins > 0)
+		{
+			const ESeasonTier LastTier = Events && Events->LastSeasonRewardTier != ESeasonTier::None
+				? Events->LastSeasonRewardTier
+				: InventoryWidgetPrivate::InferTierFromRewardCoins(LastCoins);
+			Rows.Add(FString::Printf(TEXT("Last season: %s, +%d coins"),
+				*UEventCatalog::TierDisplayName(LastTier).ToString(), LastCoins));
+		}
+		else
+		{
+			Rows.Add(NSLOCTEXT("Inventory", "EventsNoLastSeason", "Last season: none").ToString());
+		}
+
+		for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+		{
+			if (!ItemRowTexts[i].IsValid())
+			{
+				continue;
+			}
+			if (Rows.IsValidIndex(i))
+			{
+				ItemRowTexts[i]->SetText(FText::FromString(Rows[i]));
+				ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+			}
+			else
+			{
+				ItemRowTexts[i]->SetText(FText::GetEmpty());
+			}
+		}
+
+		if (DetailTitleText.IsValid())
+		{
+			DetailTitleText->SetText(NSLOCTEXT("Inventory", "EventsTitle", "Events"));
+		}
+		if (DetailDescText.IsValid())
+		{
+			DetailDescText->SetText(NSLOCTEXT("Inventory", "EventsDetail",
+				"Weekly challenges award season points. Seasons last 4 weeks."));
+		}
+		if (DetailStatsText.IsValid())
+		{
+			DetailStatsText->SetText(FText::GetEmpty());
 		}
 	}
 	else

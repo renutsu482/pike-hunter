@@ -12,6 +12,7 @@
 #include "Engine/StaticMesh.h"
 #include "PikeHunter.h"
 #include "Boats/BoatRiderComponent.h"
+#include "Competition/EventComponent.h"
 #include "Competition/TournamentManager.h"
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/FishingComponent.h"
@@ -64,6 +65,9 @@ APikeHunterCharacter::APikeHunterCharacter()
 
 	// Milestone / daily quests
 	QuestComponent = CreateDefaultSubobject<UQuestComponent>(TEXT("QuestComponent"));
+
+	// Weekly challenges / seasons
+	EventComponent = CreateDefaultSubobject<UEventComponent>(TEXT("EventComponent"));
 
 	// Boat boarding / driving
 	BoatRiderComponent = CreateDefaultSubobject<UBoatRiderComponent>(TEXT("BoatRiderComponent"));

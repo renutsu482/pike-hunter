@@ -21,6 +21,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Lake/LakeCatalog.h"
 #include "Misc/CommandLine.h"
+#include "Competition/EventComponent.h"
 #include "Competition/LeaderboardBackend.h"
 #include "Competition/LeaderboardSubsystem.h"
 #include "Competition/TournamentManager.h"
@@ -1167,6 +1168,18 @@ void UNetAutoTestSubsystem::TickHostTournament(float DeltaTime)
 			{
 				TourneyC2MoneyBefore = P2->GetMoney();
 			}
+			auto SeasonPts = [](APikeHunterCharacter* Char) -> int32
+			{
+				if (!Char) return 0;
+				if (const UEventComponent* Ev = Char->FindComponentByClass<UEventComponent>())
+				{
+					return Ev->SeasonPoints;
+				}
+				return 0;
+			};
+			TourneyHostSeasonPtsBefore = SeasonPts(HostChar);
+			TourneyC1SeasonPtsBefore = SeasonPts(TrackedRemote.Get());
+			TourneyC2SeasonPtsBefore = SeasonPts(TrackedRemoteB.Get());
 
 			Phase = EPhase::HostTourneyStart;
 			PhaseStartTime = Now;
@@ -1379,6 +1392,28 @@ void UNetAutoTestSubsystem::TickHostTournament(float DeltaTime)
 				break;
 			}
 			TourneyHostMoneyAfter = HP->GetMoney();
+
+			auto SeasonPts = [](APikeHunterCharacter* Char) -> int32
+			{
+				if (!Char) return 0;
+				if (const UEventComponent* Ev = Char->FindComponentByClass<UEventComponent>())
+				{
+					return Ev->SeasonPoints;
+				}
+				return 0;
+			};
+			if (SeasonPts(HostChar) != TourneyHostSeasonPtsBefore + 50)
+			{
+				Fail(FString::Printf(TEXT("host season pts %d want %d"),
+					SeasonPts(HostChar), TourneyHostSeasonPtsBefore + 50));
+				break;
+			}
+			if (SeasonPts(C1) != TourneyC1SeasonPtsBefore + 10
+				|| SeasonPts(C2) != TourneyC2SeasonPtsBefore + 10)
+			{
+				Fail(TEXT("client season points +10"));
+				break;
+			}
 
 			// Rewards once: re-enter finished grant path must not double.
 			Tourney->RecordVerifiedCatch(TEXT("noop"), TEXT("noop"), 1.f); // ignored in Finished

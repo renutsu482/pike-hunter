@@ -262,7 +262,10 @@ void UCatchScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		: GetDefault<UProgressionData>();
 
 	const int32 BaseXp = (FishData) ? UPlayerProfileComponent::ComputeXp(Catch, *FishData) : 0;
-	const int32 SellCoins = (FishData) ? UPlayerProfileComponent::ComputeSalePrice(Catch, *FishData) : 0;
+	const float FeaturedMult = Profile ? Profile->GetFeaturedSellMultiplier(Catch.SpeciesId) : 1.f;
+	const int32 SellCoins = (FishData)
+		? UPlayerProfileComponent::ComputeSalePrice(Catch, *FishData, FeaturedMult)
+		: 0;
 	const int32 SellXp = Prog ? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->SellXpFactor) : BaseXp;
 	const int32 TrophyXp = Prog ? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->TrophyXpFactor) : BaseXp;
 	const int32 ReleaseXp = Prog ? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->ReleaseXpFactor) : BaseXp;
@@ -271,8 +274,18 @@ void UCatchScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 
 	if (SellText.IsValid())
 	{
-		SellText->SetText(FText::FromString(FString::Printf(
-			TEXT("Sell: %d coins  (+%d XP)"), SellCoins, SellXp)));
+		if (FeaturedMult > 1.f + KINDA_SMALL_NUMBER)
+		{
+			SellText->SetText(FText::Format(
+				NSLOCTEXT("CatchScreen", "SellFeatured", "Sell: {0} coins  (+{1} XP)  Featured +25%"),
+				FText::AsNumber(SellCoins),
+				FText::AsNumber(SellXp)));
+		}
+		else
+		{
+			SellText->SetText(FText::FromString(FString::Printf(
+				TEXT("Sell: %d coins  (+%d XP)"), SellCoins, SellXp)));
+		}
 	}
 
 	if (TrophyText.IsValid())

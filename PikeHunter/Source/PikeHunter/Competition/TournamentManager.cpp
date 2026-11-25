@@ -1,6 +1,7 @@
 // Pike Hunter - live tournament manager.
 
 #include "Competition/TournamentManager.h"
+#include "Competition/EventComponent.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "PikeHunterCharacter.h"
 #include "GameFramework/GameStateBase.h"
@@ -368,6 +369,16 @@ void ATournamentManager::GrantRewardsOnce()
 		}
 
 		Profile->ApplyQuestReward(R.Coins, R.Xp);
+
+		// Season points: winner +50, participant +10 (zero-catch entries get 0 coins/xp and are skipped above).
+		if (AActor* OwnerActor = Profile->GetOwner())
+		{
+			if (UEventComponent* Events = OwnerActor->FindComponentByClass<UEventComponent>())
+			{
+				Events->AddSeasonPoints(R.bIsWinner ? 50 : 10);
+			}
+		}
+
 		Profile->SaveProfile();
 
 		const ETournamentRewardKind Kind = R.bIsWinner

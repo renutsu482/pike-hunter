@@ -270,6 +270,9 @@ private:
 	int32 TourneyC1MoneyBefore = 0;
 	int32 TourneyC2MoneyBefore = 0;
 	int32 TourneyHostMoneyAfter = 0;
+	int32 TourneyHostSeasonPtsBefore = 0;
+	int32 TourneyC1SeasonPtsBefore = 0;
+	int32 TourneyC2SeasonPtsBefore = 0;
 	double SessionFindStartedAt = 0.0;
 	double SessionLastFindAt = 0.0;
 

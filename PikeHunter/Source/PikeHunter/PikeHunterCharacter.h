@@ -13,6 +13,7 @@ class UStaticMeshComponent;
 class UCameraComponent;
 class UInputAction;
 class UBoatRiderComponent;
+class UEventComponent;
 class UFishingComponent;
 class UFishingLineComponent;
 class UInventoryComponent;
@@ -54,6 +55,10 @@ class APikeHunterCharacter : public ACharacter
 	/** Milestone and daily quests (server authoritative) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Quests", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UQuestComponent> QuestComponent;
+
+	/** Weekly challenges and seasons (server authoritative) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Competition", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UEventComponent> EventComponent;
 
 	/** Board / drive / leave boats (server authoritative) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boats", meta = (AllowPrivateAccess = "true"))

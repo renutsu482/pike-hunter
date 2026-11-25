@@ -750,7 +750,8 @@ TArray<const FEquipmentDef*> UInventoryComponent::GetMenuItems() const
 		|| MenuPage == EMenuPage::Journal
 		|| MenuPage == EMenuPage::Trophies
 		|| MenuPage == EMenuPage::Online
-		|| MenuPage == EMenuPage::Boards)
+		|| MenuPage == EMenuPage::Boards
+		|| MenuPage == EMenuPage::Events)
 	{
 		return TArray<const FEquipmentDef*>();
 	}
@@ -1093,8 +1094,9 @@ void UInventoryComponent::MenuConfirm()
 		return;
 	}
 
-	// Quests / Journal / Boards: Enter does nothing (browse only).
-	if (MenuPage == EMenuPage::Quests || MenuPage == EMenuPage::Journal || MenuPage == EMenuPage::Boards)
+	// Quests / Journal / Boards / Events: Enter does nothing (browse only).
+	if (MenuPage == EMenuPage::Quests || MenuPage == EMenuPage::Journal
+		|| MenuPage == EMenuPage::Boards || MenuPage == EMenuPage::Events)
 	{
 		return;
 	}

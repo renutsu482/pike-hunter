@@ -461,6 +461,12 @@ protected:
 	/** Auto-test mode 48: FTournamentScoring unit (best-3, ties, rewards); no map fight. */
 	void AutoTest_RunTournament();
 
+	/** Auto-test mode 49: weekly challenges / seasons / featured sell / save v8 (leaves slot). */
+	void AutoTest_RunEvents();
+
+	/** Auto-test mode 50: load event state left by mode 49 (separate process). */
+	void AutoTest_RunEventsPersist();
+
 	/** Auto-test mode 34: quest catalog, daily pick, events, day roll, save v6, Quests menu (leaves slot). */
 	void AutoTest_RunQuest();
 
@@ -580,6 +586,7 @@ protected:
 	bool bAutoTestValidatorQueued = false;
 	bool bAutoTestBoardsQueued = false;
 	bool bAutoTestTournamentQueued = false;
+	bool bAutoTestEventsQueued = false;
 	/** Mode 46 live section: force timing/rate rules even while autotest is active. */
 	bool bAutoTestEnforceCatchRules = false;
 	bool bAutoTestQuestQueued = false;

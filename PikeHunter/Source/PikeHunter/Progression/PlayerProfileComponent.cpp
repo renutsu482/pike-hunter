@@ -1,6 +1,9 @@
 // Pike Hunter - server-authoritative player money, XP, level and trophies.
 
 #include "Progression/PlayerProfileComponent.h"
+#include "Competition/EventCatalog.h"
+#include "Competition/EventComponent.h"
+#include "Competition/EventSchedule.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/EquipmentTypes.h"
 #include "Equipment/InventoryComponent.h"
@@ -20,6 +23,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
+#include "Misc/DateTime.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Net/UnrealNetwork.h"
@@ -245,9 +249,20 @@ void UPlayerProfileComponent::BeginPlay()
 				&& AutoTestMode != 23
 				&& AutoTestMode != 33
 				&& AutoTestMode != 35
-				&& AutoTestMode != 41)
+				&& AutoTestMode != 41
+				&& AutoTestMode != 50)
 			{
 				DeleteSlot(GetSaveSlotName());
+			}
+			// Mode 50: pin event clock to mode 49's leave value before Load/RefreshForNow.
+			if (AutoTestMode == 50)
+			{
+				if (IConsoleVariable* Utc = IConsoleManager::Get().FindConsoleVariable(TEXT("pike.event.utc_override")))
+				{
+					const int32 EpochPlusHour = static_cast<int32>(
+						FDateTime(2026, 11, 23, 0, 0, 0).ToUnixTimestamp() + 3600);
+					Utc->Set(EpochPlusHour, ECVF_SetByCode);
+				}
 			}
 #endif
 			LoadProfile();
@@ -392,6 +407,10 @@ void UPlayerProfileComponent::ResetProfileToDefaults()
 		if (UQuestComponent* Quests = OwnerActor->FindComponentByClass<UQuestComponent>())
 		{
 			Quests->ResetQuests();
+		}
+		if (UEventComponent* Events = OwnerActor->FindComponentByClass<UEventComponent>())
+		{
+			Events->ResetEvents();
 		}
 	}
 }
@@ -587,6 +606,17 @@ UPikeSaveGame* UPlayerProfileComponent::BuildSaveObject() const
 				SaveObject->DailyIds,
 				SaveObject->DailyCompleted);
 		}
+
+		if (const UEventComponent* Events = OwnerActor->FindComponentByClass<UEventComponent>())
+		{
+			Events->CopyToSave(
+				SaveObject->SeasonIndex,
+				SaveObject->SeasonPoints,
+				SaveObject->WeekIndex,
+				SaveObject->WeeklyProgress,
+				SaveObject->bWeeklyDone,
+				SaveObject->LastSeasonRewardCoins);
+		}
 	}
 
 	return SaveObject;
@@ -669,6 +699,33 @@ bool UPlayerProfileComponent::ApplySaveObject(const UPikeSaveGame& Loaded)
 				0,
 				TArray<FName>(),
 				TArray<FName>());
+		}
+	}
+
+	if (UEventComponent* Events = OwnerActor->FindComponentByClass<UEventComponent>())
+	{
+		if (Loaded.SaveVersion >= 8)
+		{
+			Events->ApplyFromSave(
+				Loaded.SeasonIndex,
+				Loaded.SeasonPoints,
+				Loaded.WeekIndex,
+				Loaded.WeeklyProgress,
+				Loaded.bWeeklyDone,
+				Loaded.LastSeasonRewardCoins);
+		}
+		else
+		{
+			// v1–v7: seed week/season to now; clear progress/flags.
+			const int64 Now = FEventSchedule::NowUnix();
+			const int32 W = FEventSchedule::WeekIndex(Now);
+			Events->ApplyFromSave(
+				FEventSchedule::SeasonIndex(W),
+				0,
+				W,
+				0,
+				false,
+				0);
 		}
 	}
 
@@ -928,6 +985,37 @@ bool UPlayerProfileComponent::ValidateUploadedSave(const UPikeSaveGame& SaveObje
 	if (!ValidateIds(SaveObject.EquippedItems, TEXT("EquippedItems")))
 	{
 		return false;
+	}
+
+	if (SaveObject.SaveVersion >= 8)
+	{
+		if (SaveObject.SeasonPoints < 0 || SaveObject.SeasonPoints > 100000)
+		{
+			OutReason = FString::Printf(TEXT("SeasonPoints %d"), SaveObject.SeasonPoints);
+			return false;
+		}
+		if (SaveObject.WeeklyProgress < 0 || SaveObject.WeeklyProgress > 100000)
+		{
+			OutReason = FString::Printf(TEXT("WeeklyProgress %d"), SaveObject.WeeklyProgress);
+			return false;
+		}
+
+		const int64 Now = FEventSchedule::NowUnix();
+		const int32 NowWeek = FEventSchedule::WeekIndex(Now);
+		const int32 NowSeason = FEventSchedule::SeasonIndex(NowWeek);
+		const int32 MaxWeek = NowWeek + 1;
+		const int32 MaxSeason = NowSeason + 1;
+
+		if (SaveObject.WeekIndex < 0 || SaveObject.WeekIndex > MaxWeek)
+		{
+			OutReason = FString::Printf(TEXT("WeekIndex %d"), SaveObject.WeekIndex);
+			return false;
+		}
+		if (SaveObject.SeasonIndex < 0 || SaveObject.SeasonIndex > MaxSeason)
+		{
+			OutReason = FString::Printf(TEXT("SeasonIndex %d"), SaveObject.SeasonIndex);
+			return false;
+		}
 	}
 
 	OutReason.Reset();
@@ -1269,10 +1357,35 @@ void UPlayerProfileComponent::Client_StoreProfileChunk_Implementation(
 	}
 }
 
-int32 UPlayerProfileComponent::ComputeSalePrice(const FCaughtFish& Fish, const UFishData& FishData)
+int32 UPlayerProfileComponent::ComputeSalePrice(const FCaughtFish& Fish, const UFishData& FishData, float ExtraMult)
 {
 	const float Mult = PlayerProfilePrivate::RarityMultiplier(FishData.RarityPriceMultiplier, Fish.Rarity, 1.f);
-	return FMath::RoundToInt(Fish.WeightKg * FishData.PricePerKg * Mult);
+	const float SafeExtra = FMath::Max(0.f, ExtraMult);
+	return FMath::RoundToInt(Fish.WeightKg * FishData.PricePerKg * Mult * SafeExtra);
+}
+
+float UPlayerProfileComponent::GetFeaturedSellMultiplier(FName SpeciesId) const
+{
+	if (SpeciesId.IsNone())
+	{
+		return 1.f;
+	}
+	const AActor* OwnerActor = GetOwner();
+	if (!OwnerActor)
+	{
+		return 1.f;
+	}
+	const UEventComponent* Events = OwnerActor->FindComponentByClass<UEventComponent>();
+	if (!Events || !Events->IsFeaturedSellEnabled())
+	{
+		return 1.f;
+	}
+	if (Events->GetFeaturedSpeciesId() != SpeciesId)
+	{
+		return 1.f;
+	}
+	const UEventCatalog* Cat = Events->ResolveCatalog();
+	return Cat ? Cat->FeaturedSellMultiplier : 1.25f;
 }
 
 int32 UPlayerProfileComponent::ComputeTrophySalePrice(const FCaughtFish& Fish, const UFishData& FishData)
@@ -1536,7 +1649,7 @@ void UPlayerProfileComponent::ApplySale(const FCaughtFish& Fish, const UFishData
 		return;
 	}
 
-	const int32 Coins = ComputeSalePrice(Fish, FishData);
+	const int32 Coins = ComputeSalePrice(Fish, FishData, GetFeaturedSellMultiplier(Fish.SpeciesId));
 	const int32 BaseXp = ComputeXp(Fish, FishData);
 	const int32 AwardedXp = FMath::RoundToInt(static_cast<float>(BaseXp) * Data->SellXpFactor);
 

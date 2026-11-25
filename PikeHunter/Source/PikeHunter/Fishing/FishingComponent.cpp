@@ -2,6 +2,9 @@
 
 #include "Fishing/FishingComponent.h"
 #include "Competition/CatchValidator.h"
+#include "Competition/EventCatalog.h"
+#include "Competition/EventComponent.h"
+#include "Competition/EventSchedule.h"
 #include "Competition/LeaderboardBackend.h"
 #include "Competition/LeaderboardSubsystem.h"
 #include "Competition/TournamentManager.h"
@@ -62,7 +65,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist, 34=quests, 35=quest persist (after 34), 36=journal/trophies, 37=lake weather weights, 38=lake02 map, 39=lake03 map, 40=boat catalog+shop, 41=boat persist (after 40), 42=boat sim, 43=boat live dock/drive, 44=offshore zones (Lvl_Lake03), 45=visuals rod/line/lure/fish/cap"),
+	TEXT("0=off … 45=visuals, 46=validator, 47=boards, 48=tournament scoring, 49=weekly events/seasons (leaves slot), 50=events persist (after 49). See docs/HEADLESS_TEST.md."),
 	ECVF_Default);
 #endif
 
@@ -934,6 +937,13 @@ void UFishingComponent::BuildLastCatch(float FightSeconds)
 				}
 			}
 			Tourney->RecordVerifiedCatch(Key, Name, Catch.LengthCm);
+		}
+
+		if (UEventComponent* Events = GetOwner()
+			? GetOwner()->FindComponentByClass<UEventComponent>()
+			: nullptr)
+		{
+			Events->OnVerifiedCatch(Rec);
 		}
 	}
 }
@@ -3793,9 +3803,21 @@ void UFishingComponent::AutoTest_RunLake()
 		bOk = false;
 	}
 	Inventory->CycleMenuPage(+1);
+	if (Inventory->GetMenuPage() != EMenuPage::Events)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext -> Events"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(+1);
 	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
 	{
 		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext wrap -> Inventory"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(-1);
+	if (Inventory->GetMenuPage() != EMenuPage::Events)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PagePrev -> Events"));
 		bOk = false;
 	}
 	Inventory->CycleMenuPage(-1);
@@ -7544,7 +7566,7 @@ void UFishingComponent::AutoTest_RunBoards()
 		Fail(TEXT("e-SelectBackend"));
 	}
 
-	// (f) menu: page 8 Boards, 8-page wrap, species tabs cycle 5
+	// (f) menu: page 8 Boards (of 9), wrap through Events, species tabs cycle 5
 	Inventory->ToggleMenu();
 	for (int32 i = 0; i < 7; ++i)
 	{
@@ -7555,9 +7577,19 @@ void UFishingComponent::AutoTest_RunBoards()
 		Fail(TEXT("f-not Boards"));
 	}
 	Inventory->CycleMenuPage(+1);
+	if (Inventory->GetMenuPage() != EMenuPage::Events)
+	{
+		Fail(TEXT("f-not Events"));
+	}
+	Inventory->CycleMenuPage(+1);
 	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
 	{
 		Fail(TEXT("f-wrap"));
+	}
+	Inventory->CycleMenuPage(-1);
+	if (Inventory->GetMenuPage() != EMenuPage::Events)
+	{
+		Fail(TEXT("f-back Events"));
 	}
 	Inventory->CycleMenuPage(-1);
 	if (Inventory->GetMenuPage() != EMenuPage::Boards)
@@ -7714,6 +7746,459 @@ void UFishingComponent::AutoTest_RunTournament()
 	else
 	{
 		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: TOURNAMENT FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunEvents()
+{
+	UEventComponent* Events = GetOwner()
+		? GetOwner()->FindComponentByClass<UEventComponent>()
+		: nullptr;
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	UInventoryComponent* Inventory = ResolveInventory();
+	const UEventCatalog* Catalog = Events ? Events->ResolveCatalog() : UEventCatalog::Get();
+	const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+
+	if (!Events || !Profile || !Inventory || !Catalog || !SpeciesCat)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: EVENTS FAIL missing components/catalog"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: EVENTS FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	IConsoleVariable* UtcCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("pike.event.utc_override"));
+	auto SetUtc = [UtcCVar](int64 Unix)
+	{
+		if (UtcCVar)
+		{
+			UtcCVar->Set(static_cast<int32>(Unix), ECVF_SetByCode);
+		}
+	};
+	auto ClearUtc = [UtcCVar]()
+	{
+		if (UtcCVar)
+		{
+			UtcCVar->Set(0, ECVF_SetByCode);
+		}
+	};
+
+	const int64 Epoch = FEventSchedule::EpochUnix();
+
+	// --- (a) schedule boundaries ---
+	{
+		if (FEventSchedule::WeekIndex(Epoch - 1) != 0
+			|| FEventSchedule::WeekIndex(Epoch) != 0
+			|| FEventSchedule::WeekIndex(Epoch + FEventSchedule::SecondsPerWeek - 1) != 0
+			|| FEventSchedule::WeekIndex(Epoch + FEventSchedule::SecondsPerWeek) != 1)
+		{
+			Fail(TEXT("a-week boundaries"));
+		}
+		if (FEventSchedule::SecondsUntilWeekEnd(Epoch + FEventSchedule::SecondsPerWeek - 1) != 1)
+		{
+			Fail(TEXT("a-week end -1s"));
+		}
+		if (FEventSchedule::SeasonIndex(3) != 0 || FEventSchedule::SeasonIndex(4) != 1)
+		{
+			Fail(TEXT("a-season index"));
+		}
+		const int64 SeasonEndMinus1 = Epoch + 4 * FEventSchedule::SecondsPerWeek - 1;
+		if (FEventSchedule::SecondsUntilSeasonEnd(SeasonEndMinus1) != 1
+			|| FEventSchedule::SeasonIndex(FEventSchedule::WeekIndex(SeasonEndMinus1 + 1)) != 1)
+		{
+			Fail(TEXT("a-season boundary"));
+		}
+	}
+
+	// --- (b) challenge + featured rotation ---
+	{
+		const FName ExpectChallenge[6] = {
+			FName(TEXT("w_pike_giants")), FName(TEXT("w_carp_week")), FName(TEXT("w_zander_run")),
+			FName(TEXT("w_total_length")), FName(TEXT("w_deep_zone")), FName(TEXT("w_perch_party"))
+		};
+		const FName ExpectFeatured[5] = {
+			FName(TEXT("pike")), FName(TEXT("perch")), FName(TEXT("zander")),
+			FName(TEXT("carp")), FName(TEXT("catfish"))
+		};
+		for (int32 W = 0; W < 12; ++W)
+		{
+			const FWeeklyChallengeDef* Ch = Catalog->ChallengeForWeek(W);
+			if (!Ch || Ch->Id != ExpectChallenge[W % 6])
+			{
+				Fail(*FString::Printf(TEXT("b-challenge week %d"), W));
+				break;
+			}
+			if (Catalog->FeaturedSpeciesForWeek(W) != ExpectFeatured[W % 5])
+			{
+				Fail(*FString::Printf(TEXT("b-featured week %d"), W));
+				break;
+			}
+		}
+	}
+
+	// Force week 0 (w_pike_giants, featured pike).
+	SetUtc(Epoch + 3600);
+	Events->ResetEvents();
+	Events->RefreshForNow();
+	if (Events->WeekIndex != 0 || Events->SeasonIndex != 0)
+	{
+		Fail(TEXT("c-seed week0"));
+	}
+
+	auto MakeRec = [](FName Species, float LengthCm, FName ZoneId = NAME_None) -> FCatchRecord
+	{
+		FCatchRecord Rec;
+		Rec.PlayerKey = TEXT("local");
+		Rec.SpeciesId = Species;
+		Rec.LengthCm = LengthCm;
+		Rec.WeightKg = 1.f;
+		Rec.FightSeconds = 10.f;
+		Rec.ServerTime = 100.0;
+		Rec.LakeId = FName(TEXT("lake_01"));
+		Rec.ZoneId = ZoneId;
+		return Rec;
+	};
+
+	const FName Pike(TEXT("pike"));
+	const FName Carp(TEXT("carp"));
+
+	// --- (c) progress: 79 cm ignored, 80 cm counts, complete once ---
+	{
+		Events->OnVerifiedCatch(MakeRec(Pike, 79.f));
+		if (Events->WeeklyProgress != 0)
+		{
+			Fail(TEXT("c-79cm counted"));
+		}
+		Events->OnVerifiedCatch(MakeRec(Pike, 80.f));
+		Events->OnVerifiedCatch(MakeRec(Pike, 90.f));
+		if (Events->WeeklyProgress != 2 || Events->bWeeklyDone)
+		{
+			Fail(TEXT("c-two giants progress"));
+		}
+		const int32 PtsBefore = Events->SeasonPoints;
+		Events->OnVerifiedCatch(MakeRec(Pike, 100.f));
+		if (!Events->bWeeklyDone || Events->WeeklyProgress != 3 || Events->SeasonPoints != PtsBefore + 100)
+		{
+			Fail(TEXT("c-complete once"));
+		}
+		const int32 PtsDone = Events->SeasonPoints;
+		Events->OnVerifiedCatch(MakeRec(Pike, 110.f));
+		if (Events->SeasonPoints != PtsDone)
+		{
+			Fail(TEXT("c-double complete"));
+		}
+	}
+
+	// Zone + TotalLength on other weeks.
+	{
+		SetUtc(Epoch + 4 * FEventSchedule::SecondsPerWeek + 100); // week 4 → w_deep_zone (4%6)
+		Events->RefreshForNow();
+		if (!Catalog->ChallengeForWeek(Events->WeekIndex)
+			|| Catalog->ChallengeForWeek(Events->WeekIndex)->Id != FName(TEXT("w_deep_zone")))
+		{
+			Fail(TEXT("c-deep week"));
+		}
+		Events->OnVerifiedCatch(MakeRec(Pike, 50.f)); // no zone
+		if (Events->WeeklyProgress != 0)
+		{
+			Fail(TEXT("c-zone shore counted"));
+		}
+		Events->OnVerifiedCatch(MakeRec(Pike, 50.f, FName(TEXT("deep_hole"))));
+		Events->OnVerifiedCatch(MakeRec(Carp, 40.f, FName(TEXT("far_reef"))));
+		Events->OnVerifiedCatch(MakeRec(Pike, 60.f, FName(TEXT("deep_hole"))));
+		if (!Events->bWeeklyDone || Events->WeeklyProgress != 3)
+		{
+			Fail(TEXT("c-zone complete"));
+		}
+
+		SetUtc(Epoch + 3 * FEventSchedule::SecondsPerWeek + 100); // week 3 → total length
+		Events->RefreshForNow();
+		Events->OnVerifiedCatch(MakeRec(Pike, 200.f));
+		Events->OnVerifiedCatch(MakeRec(Carp, 250.f));
+		Events->OnVerifiedCatch(MakeRec(Pike, 150.f));
+		if (!Events->bWeeklyDone || Events->WeeklyProgress != 600)
+		{
+			Fail(*FString::Printf(TEXT("c-total length prog=%d"), Events->WeeklyProgress));
+		}
+	}
+
+	// --- (d) week change resets progress, keeps season points (same season) ---
+	{
+		SetUtc(Epoch + 100); // week 0, season 0
+		Events->RefreshForNow();
+		Events->WeeklyProgress = 2;
+		Events->bWeeklyDone = true;
+		Events->SeasonPoints = 150;
+		SetUtc(Epoch + FEventSchedule::SecondsPerWeek + 100); // week 1, still season 0
+		Events->RefreshForNow();
+		if (Events->WeekIndex != 1 || Events->WeeklyProgress != 0 || Events->bWeeklyDone
+			|| Events->SeasonPoints != 150 || Events->SeasonIndex != 0)
+		{
+			Fail(*FString::Printf(TEXT("d-week reset week=%d prog=%d done=%d pts=%d season=%d"),
+				Events->WeekIndex, Events->WeeklyProgress, Events->bWeeklyDone ? 1 : 0,
+				Events->SeasonPoints, Events->SeasonIndex));
+		}
+	}
+
+	// --- (e) season rollover Silver 320 → +300 once ---
+	{
+		Events->SeasonPoints = 320;
+		Events->SeasonIndex = 0;
+		Events->WeekIndex = 3;
+		Events->WeeklyProgress = 1;
+		Events->bWeeklyDone = false;
+		const int32 MoneyBefore = Profile->Money;
+		SetUtc(Epoch + 4 * FEventSchedule::SecondsPerWeek + 50);
+		Events->RefreshForNow();
+		if (Events->SeasonIndex != 1 || Events->SeasonPoints != 0
+			|| Events->LastSeasonRewardCoins != 300
+			|| Profile->Money != MoneyBefore + 300)
+		{
+			Fail(*FString::Printf(TEXT("e-season reward money=%d pts=%d last=%d"),
+				Profile->Money, Events->SeasonPoints, Events->LastSeasonRewardCoins));
+		}
+		const int32 MoneyAfter = Profile->Money;
+		Events->RefreshForNow();
+		if (Profile->Money != MoneyAfter || Events->LastSeasonRewardCoins != 300)
+		{
+			Fail(TEXT("e-season reward doubled"));
+		}
+	}
+
+	// --- (f) tournament season points ---
+	{
+		const int32 Before = Events->SeasonPoints;
+		Events->AddSeasonPoints(50);
+		if (Events->SeasonPoints != Before + 50)
+		{
+			Fail(TEXT("f-AddSeasonPoints"));
+		}
+	}
+
+	// --- (g) featured sell ×1.25 ---
+	{
+		SetUtc(Epoch + 3600); // week 0 featured pike
+		Events->RefreshForNow();
+		const UFishData* PikeData = SpeciesCat->Find(Pike);
+		if (!PikeData)
+		{
+			Fail(TEXT("g-no pike data"));
+		}
+		else
+		{
+			FCaughtFish Fish;
+			Fish.SpeciesId = Pike;
+			Fish.SpeciesName = FText::FromString(TEXT("Northern Pike"));
+			Fish.LengthCm = 70.f;
+			Fish.WeightKg = 2.0f;
+			Fish.Rarity = EFishRarity::Common;
+
+			UEventComponent::bFeaturedSellTestEnabled = false;
+			const int32 Base = UPlayerProfileComponent::ComputeSalePrice(Fish, *PikeData);
+			const int32 BaseViaProfile = UPlayerProfileComponent::ComputeSalePrice(
+				Fish, *PikeData, Profile->GetFeaturedSellMultiplier(Pike));
+			if (BaseViaProfile != Base)
+			{
+				Fail(TEXT("g-featured off still applied"));
+			}
+
+			UEventComponent::bFeaturedSellTestEnabled = true;
+			const float Mult = Profile->GetFeaturedSellMultiplier(Pike);
+			const int32 Featured = UPlayerProfileComponent::ComputeSalePrice(Fish, *PikeData, Mult);
+			const int32 Expect = FMath::RoundToInt(
+				Fish.WeightKg * PikeData->PricePerKg
+				* (PikeData->RarityPriceMultiplier.IsValidIndex(0) ? PikeData->RarityPriceMultiplier[0] : 1.f)
+				* 1.25f);
+			if (!FMath::IsNearlyEqual(Mult, 1.25f) || Featured != Expect)
+			{
+				Fail(*FString::Printf(TEXT("g-featured price %d want %d mult=%.2f"), Featured, Expect, Mult));
+			}
+			UEventComponent::bFeaturedSellTestEnabled = false;
+		}
+	}
+
+	// --- (h) ValidateUploadedSave rejects out-of-range event fields ---
+	{
+		UPikeSaveGame* Bad = Profile->BuildSaveObject();
+		if (!Bad)
+		{
+			Fail(TEXT("h-build save"));
+		}
+		else
+		{
+			FString Reason;
+			Bad->SeasonPoints = 100001;
+			if (Profile->ValidateUploadedSave(*Bad, Reason))
+			{
+				Fail(TEXT("h-SeasonPoints accepted"));
+			}
+			Bad->SeasonPoints = 10;
+			Bad->WeeklyProgress = -1;
+			if (Profile->ValidateUploadedSave(*Bad, Reason))
+			{
+				Fail(TEXT("h-WeeklyProgress accepted"));
+			}
+			Bad->WeeklyProgress = 0;
+			Bad->WeekIndex = FEventSchedule::WeekIndex(FEventSchedule::NowUnix()) + 5;
+			if (Profile->ValidateUploadedSave(*Bad, Reason))
+			{
+				Fail(TEXT("h-WeekIndex accepted"));
+			}
+			Bad->WeekIndex = Events->WeekIndex;
+			Bad->SeasonIndex = Events->SeasonIndex;
+			if (!Profile->ValidateUploadedSave(*Bad, Reason))
+			{
+				Fail(*FString::Printf(TEXT("h-good rejected: %s"), *Reason));
+			}
+		}
+	}
+
+	// --- v7 → v8 migration ---
+	{
+		const int32 KeepMoney = Profile->Money;
+		const int32 KeepXp = Profile->Xp;
+		UPikeSaveGame* V7 = Cast<UPikeSaveGame>(
+			UGameplayStatics::CreateSaveGameObject(UPikeSaveGame::StaticClass()));
+		if (!V7)
+		{
+			Fail(TEXT("v7 create"));
+		}
+		else
+		{
+			V7->SaveVersion = 7;
+			V7->Money = KeepMoney;
+			V7->Xp = KeepXp;
+			V7->TotalCatches = Profile->TotalCatches;
+			V7->BestLengthCm = Profile->BestLengthCm;
+			V7->Trophies = Profile->Trophies;
+			V7->CatchCountBySpecies = Profile->CatchCountBySpecies;
+			V7->BestLengthBySpecies = Profile->BestLengthBySpecies;
+			V7->LastLakeId = Profile->LastLakeId;
+			Inventory->CopyToSave(V7->OwnedItems, V7->EquippedItems);
+			const FString Slot = Profile->GetSaveSlotName();
+			if (!UGameplayStatics::SaveGameToSlot(V7, Slot, UPikeSaveGame::UserIndex)
+				|| !Profile->LoadProfile())
+			{
+				Fail(TEXT("v7 migration load"));
+			}
+			else if (Profile->Money != KeepMoney || Profile->Xp != KeepXp
+				|| Events->SeasonPoints != 0 || Events->WeeklyProgress != 0 || Events->bWeeklyDone
+				|| Events->WeekIndex != FEventSchedule::WeekIndex(FEventSchedule::NowUnix())
+				|| Events->SeasonIndex != FEventSchedule::SeasonIndex(Events->WeekIndex))
+			{
+				Fail(*FString::Printf(TEXT("v7 migration state pts=%d prog=%d week=%d"),
+					Events->SeasonPoints, Events->WeeklyProgress, Events->WeekIndex));
+			}
+		}
+	}
+
+	// Leave a known v8 state for mode 50 (utc still overridden).
+	Events->SeasonPoints = 170;
+	Events->WeeklyProgress = 2;
+	Events->bWeeklyDone = true;
+	Events->LastSeasonRewardCoins = 300;
+	Events->LastSeasonRewardTier = ESeasonTier::Silver;
+	// Week/Season from current override.
+	if (!Profile->SaveProfile())
+	{
+		Fail(TEXT("leave save"));
+	}
+
+	// Menu: Events is page 9.
+	Inventory->ToggleMenu();
+	for (int32 i = 0; i < 8; ++i)
+	{
+		Inventory->CycleMenuPage(+1);
+	}
+	if (Inventory->GetMenuPage() != EMenuPage::Events)
+	{
+		Fail(TEXT("menu Events page"));
+	}
+	Inventory->MenuClose();
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: EVENTS OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: EVENTS FAIL"));
+		ClearUtc();
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunEventsPersist()
+{
+	UEventComponent* Events = GetOwner()
+		? GetOwner()->FindComponentByClass<UEventComponent>()
+		: nullptr;
+	UPlayerProfileComponent* Profile = ResolveProfile();
+
+	if (!Events || !Profile)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: EVENTS PERSIST FAIL missing"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: EVENTS PERSIST FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	// Match mode 49's final utc override (week 0).
+	IConsoleVariable* UtcCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("pike.event.utc_override"));
+	const int64 Epoch = FEventSchedule::EpochUnix();
+	const int64 ExpectedUtc = Epoch + 3600;
+	if (UtcCVar)
+	{
+		UtcCVar->Set(static_cast<int32>(ExpectedUtc), ECVF_SetByCode);
+	}
+
+	// BeginPlay already loaded the slot left by mode 49 (mode 50 skips delete).
+	Events->RefreshForNow();
+
+	if (Events->SeasonPoints != 170
+		|| Events->WeeklyProgress != 2
+		|| !Events->bWeeklyDone
+		|| Events->LastSeasonRewardCoins != 300
+		|| Events->WeekIndex != 0
+		|| Events->SeasonIndex != 0)
+	{
+		Fail(*FString::Printf(
+			TEXT("mismatch pts=%d prog=%d done=%d last=%d week=%d season=%d"),
+			Events->SeasonPoints, Events->WeeklyProgress, Events->bWeeklyDone ? 1 : 0,
+			Events->LastSeasonRewardCoins, Events->WeekIndex, Events->SeasonIndex));
+	}
+
+	if (UtcCVar)
+	{
+		UtcCVar->Set(0, ECVF_SetByCode);
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: EVENTS PERSIST OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: EVENTS PERSIST FAIL"));
 	}
 
 	bAutoTestFinished = true;
@@ -8451,18 +8936,18 @@ void UFishingComponent::AutoTest_RunJournal()
 	}
 	Inventory->MenuClose();
 
-	// PageNext ×8 wraps; PagePrev reverses (8 pages including Online + Boards).
+	// PageNext ×9 wraps; PagePrev reverses (9 pages including Online + Boards + Events).
 	Inventory->ToggleMenu();
 	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
 	{
 		Fail(TEXT("menu open not Inventory"));
 	}
-	const EMenuPage ForwardOrder[8] = {
+	const EMenuPage ForwardOrder[9] = {
 		EMenuPage::Shop, EMenuPage::Map, EMenuPage::Quests,
 		EMenuPage::Journal, EMenuPage::Trophies, EMenuPage::Online, EMenuPage::Boards,
-		EMenuPage::Inventory
+		EMenuPage::Events, EMenuPage::Inventory
 	};
-	for (int32 i = 0; i < 8; ++i)
+	for (int32 i = 0; i < 9; ++i)
 	{
 		Inventory->CycleMenuPage(+1);
 		if (Inventory->GetMenuPage() != ForwardOrder[i])
@@ -8470,11 +8955,12 @@ void UFishingComponent::AutoTest_RunJournal()
 			Fail(*FString::Printf(TEXT("PageNext step %d"), i));
 		}
 	}
-	const EMenuPage BackwardOrder[8] = {
-		EMenuPage::Boards, EMenuPage::Online, EMenuPage::Trophies, EMenuPage::Journal,
-		EMenuPage::Quests, EMenuPage::Map, EMenuPage::Shop, EMenuPage::Inventory
+	const EMenuPage BackwardOrder[9] = {
+		EMenuPage::Events, EMenuPage::Boards, EMenuPage::Online, EMenuPage::Trophies,
+		EMenuPage::Journal, EMenuPage::Quests, EMenuPage::Map, EMenuPage::Shop,
+		EMenuPage::Inventory
 	};
-	for (int32 i = 0; i < 8; ++i)
+	for (int32 i = 0; i < 9; ++i)
 	{
 		Inventory->CycleMenuPage(-1);
 		if (Inventory->GetMenuPage() != BackwardOrder[i])
@@ -9389,6 +9875,24 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestTournamentQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running tournament scoring checks"));
 					AutoTest_RunTournament();
+				}
+			}
+			else if (AutoTestMode == 49)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestEventsQueued)
+				{
+					bAutoTestEventsQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running weekly events checks"));
+					AutoTest_RunEvents();
+				}
+			}
+			else if (AutoTestMode == 50)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestEventsQueued)
+				{
+					bAutoTestEventsQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running events persist checks"));
+					AutoTest_RunEventsPersist();
 				}
 			}
 			else
