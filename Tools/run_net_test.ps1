@@ -26,7 +26,7 @@ $clientLogs = @()
 for ($i = 1; $i -le $Clients; $i++) {
     $cl = Join-Path $logDir ("net_client{0}.log" -f $i)
     $clientLogs += $cl
-    $cArgs = @($proj, "127.0.0.1:$Port", "-abslog=`"$cl`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
+    $cArgs = @($proj, "127.0.0.1:$Port", "-PikeNetSeed=$Mode", "-abslog=`"$cl`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
     $procs += Start-Process $exe -ArgumentList $cArgs -PassThru
     Start-Sleep 4
 }
