@@ -2,6 +2,7 @@
 
 #include "Equipment/InventoryComponent.h"
 #include "Boats/BoatCatalog.h"
+#include "Boats/BoatRiderComponent.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryWidget.h"
 #include "Fishing/FishActivity.h"
@@ -1163,6 +1164,18 @@ void UInventoryComponent::Server_TravelToLake_Implementation(FName LakeId)
 	{
 		Reject(ELakeTravelResult::Busy, TEXT("busy"));
 		return;
+	}
+
+	if (const AActor* OwnerActor = GetOwner())
+	{
+		if (const UBoatRiderComponent* Rider = OwnerActor->FindComponentByClass<UBoatRiderComponent>())
+		{
+			if (Rider->IsOnBoat())
+			{
+				Reject(ELakeTravelResult::Busy, TEXT("busy"));
+				return;
+			}
+		}
 	}
 
 	const ULakeCatalog* LakeCat = ULakeCatalog::Get();

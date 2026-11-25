@@ -2,6 +2,7 @@
 
 #include "Progression/ProfileHUDWidget.h"
 #include "Progression/PlayerProfileComponent.h"
+#include "Boats/BoatRiderComponent.h"
 #include "Fishing/FishActivity.h"
 #include "Fishing/FishingComponent.h"
 #include "Weather/TimeWeatherSubsystem.h"
@@ -124,6 +125,12 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.95f, 1.f)));
 	TimeWeatherText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 13));
 
+	BoatSpeedText = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.7f, 0.9f, 1.f)))
+		.Visibility(EVisibility::Collapsed);
+	BoatSpeedText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
+
 	ActivityText = SNew(STextBlock)
 		.Text(NSLOCTEXT("ProfileHUD", "ActivityDefault", "Bite activity: Normal"))
 		.ColorAndOpacity(FSlateColor(FLinearColor::White));
@@ -200,6 +207,10 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 				+ SVerticalBox::Slot().AutoHeight()
 				[
 					TimeWeatherText.ToSharedRef()
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
+				[
+					BoatSpeedText.ToSharedRef()
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
 				[
@@ -296,6 +307,34 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 
 		TimeWeatherText->SetText(FText::FromString(FString::Printf(
 			TEXT("Day %d  %02d:%02d  %s"), Day, Hour, Minute, *WeatherName)));
+	}
+
+	if (BoatSpeedText.IsValid())
+	{
+		bool bShowBoat = false;
+		float SpeedCmPerSec = 0.f;
+		if (AActor* OwnerActor = Profile->GetOwner())
+		{
+			if (const UBoatRiderComponent* Rider = OwnerActor->FindComponentByClass<UBoatRiderComponent>())
+			{
+				if (Rider->IsOnBoat())
+				{
+					bShowBoat = true;
+					SpeedCmPerSec = Rider->GetBoatAbsSpeed();
+				}
+			}
+		}
+
+		if (bShowBoat)
+		{
+			const int32 Kmh = FMath::RoundToInt(SpeedCmPerSec * 0.036f);
+			BoatSpeedText->SetText(FText::FromString(FString::Printf(TEXT("Boat: %d km/h"), Kmh)));
+			BoatSpeedText->SetVisibility(EVisibility::Visible);
+		}
+		else
+		{
+			BoatSpeedText->SetVisibility(EVisibility::Collapsed);
+		}
 	}
 
 	ActivityRefreshAccumulator += InDeltaTime;

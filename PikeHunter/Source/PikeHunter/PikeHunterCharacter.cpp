@@ -9,6 +9,7 @@
 #include "InputActionValue.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "PikeHunter.h"
+#include "Boats/BoatRiderComponent.h"
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/FishingComponent.h"
 #include "Progression/PlayerProfileComponent.h"
@@ -58,6 +59,9 @@ APikeHunterCharacter::APikeHunterCharacter()
 
 	// Milestone / daily quests
 	QuestComponent = CreateDefaultSubobject<UQuestComponent>(TEXT("QuestComponent"));
+
+	// Boat boarding / driving
+	BoatRiderComponent = CreateDefaultSubobject<UBoatRiderComponent>(TEXT("BoatRiderComponent"));
 }
 
 bool APikeHunterCharacter::IsInventoryMenuOpen() const
@@ -150,6 +154,10 @@ void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		{
 			EnhancedInputComponent->BindAction(MenuPageNextAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnMenuPageNext);
 		}
+		if (InteractAction)
+		{
+			EnhancedInputComponent->BindAction(InteractAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnInteractPressed);
+		}
 	}
 	else
 	{
@@ -200,9 +208,15 @@ void APikeHunterCharacter::DoAim(float Yaw, float Pitch)
 
 void APikeHunterCharacter::DoMove(float Right, float Forward)
 {
+	if (BoatRiderComponent && BoatRiderComponent->IsOnBoat())
+	{
+		// Forward = throttle, Right = steer. Do not walk while aboard.
+		BoatRiderComponent->SetBoatInput(Forward, Right);
+		return;
+	}
+
 	if (GetController())
 	{
-		// pass the move inputs
 		AddMovementInput(GetActorRightVector(), Right);
 		AddMovementInput(GetActorForwardVector(), Forward);
 	}
@@ -375,4 +389,13 @@ void APikeHunterCharacter::OnReleaseFish()
 		return;
 	}
 	FishingComponent->ReleaseFish();
+}
+
+void APikeHunterCharacter::OnInteractPressed()
+{
+	if (IsInventoryMenuOpen() || !BoatRiderComponent)
+	{
+		return;
+	}
+	BoatRiderComponent->ToggleBoat();
 }

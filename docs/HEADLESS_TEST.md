@@ -50,7 +50,9 @@ Modlar:
 - `pike.fishing.autotest 39` = savaş yok; **yalnız `Lvl_Lake03`** (yanlış/yoksa `LAKE03 SKIP`) → `GetCurrent=lake_03`, perch yok, `bait_deadfish` ile catfish > %35, hava `clear`, `FishingWater` → `LAKE03 OK`
 - `pike.fishing.autotest 40` = savaş yok; Boat katalog / mağaza / v6→v7 + v4 migration / menü → `BOAT OK` (slotu **silmeden** bırakır; `boat_motor` sahip+kuşanılmış)
 - `pike.fishing.autotest 41` = savaş yok; **ayrı süreçte**, mod 40'ın bıraktığı tekne kalıcılığı → `BOAT PERSIST OK`
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–41 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 42` = savaş yok; saf `FBoatSim` (hızlanma / sürüklenme / fren / dönüş / dairesel göl) → `BOATSIM OK`
+- `pike.fishing.autotest 43` = savaş yok; canlı iskele binme / sürüş / kıyı sekme / atış kuralı / inme / travel Busy → `BOAT OK` (geçici dock; kalıcılık yok)
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–43 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30/38/39 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
 - Harita seçimi: `Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02` (mod 39 için `Lvl_Lake03`)
@@ -521,6 +523,24 @@ AutoTest: DONE
 ```
 
 Beklenen (40): 6 kategori, Boat 4 öğe, `boat_none` starter; `UBoatCatalog` 3 tekne (none yok), hız sıralaması rowboat < motor < cruiser; Lv1'de rowboat `LevelTooLow`, para yetmezse `NotEnoughCoins`, yeterliyse alır; `boat_motor` kuşan → `GetEquippedBoatDef()->bMotorized`; v6 (5 slot) ve v4 (4 slot) → 6 + `boat_none`; menü Sağ ile Boat, 6 kategori döngüsel.
+
+## Tekne simülasyonu (mod 42)
+
+```powershell
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 42"
+# DONE → BOATSIM OK
+```
+
+Beklenen: rowboat 6 sn gaz ≥ %85 Max; motor 3 sn ≥ %75; sürüklenme 8 sn < 40 cm/s; fren → geri (≤ 0.4 Max); tam hız / durağan dönüş ±%15; geriye dümen ters; dairesel gölde 4000 adım su dışına çıkmaz.
+
+## Tekne canlı (mod 43)
+
+```powershell
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 43"
+# DONE → BOAT OK
+```
+
+Beklenen: tekne yok / dock uzak → binme reddi; dock’ta binme (`MOVE_None`, ataşlı); 8 sn gaz → Speed > 250, gölde kalır; kıyıya sürülünce su dışına çıkmaz; hızlıyken atış reddi / durunca Charging; dock dışı inme reddi; dock’ta inme; teknedeyken `TravelToLake(lake_02)` → Busy; test tekne/dock temizler (kalıcılık yok).
 
 ## Journal / Trophies (mod 36)
 

@@ -83,6 +83,13 @@ public:
 	UFUNCTION(BlueprintPure, Category="Fishing")
 	ALure* GetActiveLure() const { return ActiveLure; }
 
+	/**
+	 * True when a cast can start (Idle, and if aboard a boat then |speed| <= 60 cm/s).
+	 * Does not mutate state; Server_StartCharge enforces the same rule.
+	 */
+	UFUNCTION(BlueprintPure, Category="Fishing")
+	bool CanStartCast() const;
+
 	/** Lake activity rating for the equipped lure at the current clock/weather (HUD). */
 	UFUNCTION(BlueprintPure, Category="Fishing")
 	EActivityRating GetCurrentActivityRating() const;
@@ -364,6 +371,12 @@ protected:
 	/** Auto-test mode 41: load boat loadout left by mode 40 (separate process). */
 	void AutoTest_RunBoatPersist();
 
+	/** Auto-test mode 42: pure FBoatSim checks (no map actors required). */
+	void AutoTest_RunBoatSim();
+
+	/** Auto-test mode 43: live dock / board / drive / cast / travel Busy on Lvl_Lake01. */
+	void AutoTest_RunBoatLive();
+
 	/** Auto-test mode 34: quest catalog, daily pick, events, day roll, save v6, Quests menu (leaves slot). */
 	void AutoTest_RunQuest();
 
@@ -463,6 +476,8 @@ protected:
 	bool bAutoTestSpecies5Queued = false;
 	bool bAutoTestLeaderQueued = false;
 	bool bAutoTestBoatQueued = false;
+	bool bAutoTestBoatSimQueued = false;
+	bool bAutoTestBoatLiveQueued = false;
 	bool bAutoTestQuestQueued = false;
 	bool bAutoTestJournalQueued = false;
 	bool bAutoTestLakeWeatherQueued = false;

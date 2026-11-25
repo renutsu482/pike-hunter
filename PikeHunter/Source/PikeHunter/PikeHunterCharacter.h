@@ -11,6 +11,7 @@ class UInputComponent;
 class USkeletalMeshComponent;
 class UCameraComponent;
 class UInputAction;
+class UBoatRiderComponent;
 class UFishingComponent;
 class UInventoryComponent;
 class UPlayerProfileComponent;
@@ -50,6 +51,10 @@ class APikeHunterCharacter : public ACharacter
 	/** Milestone and daily quests (server authoritative) */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Quests", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UQuestComponent> QuestComponent;
+
+	/** Board / drive / leave boats (server authoritative) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boats", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UBoatRiderComponent> BoatRiderComponent;
 
 protected:
 
@@ -117,6 +122,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Input")
 	TObjectPtr<UInputAction> MenuPageNextAction;
 
+	/** Board / leave boat at a dock (assigned in editor later). Empty skips binding. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> InteractAction;
+
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, Category ="Input")
 	UInputAction* JumpAction;
@@ -182,6 +191,7 @@ protected:
 	void OnSellFish();
 	void OnTrophyFish();
 	void OnReleaseFish();
+	void OnInteractPressed();
 
 protected:
 

@@ -9,8 +9,14 @@
 #include "Fishing/FishingRodData.h"
 #include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
+#include "Boats/Boat.h"
 #include "Boats/BoatCatalog.h"
+#include "Boats/BoatDock.h"
+#include "Boats/BoatRiderComponent.h"
+#include "Boats/BoatSim.h"
 #include "Equipment/EquipmentCatalog.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Equipment/EquipmentTypes.h"
 #include "Equipment/InventoryComponent.h"
 #include "Lake/LakeCatalog.h"
@@ -40,7 +46,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist, 34=quests, 35=quest persist (after 34), 36=journal/trophies, 37=lake weather weights, 38=lake02 map, 39=lake03 map, 40=boat catalog+shop, 41=boat persist (after 40)"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist, 34=quests, 35=quest persist (after 34), 36=journal/trophies, 37=lake weather weights, 38=lake02 map, 39=lake03 map, 40=boat catalog+shop, 41=boat persist (after 40), 42=boat sim, 43=boat live dock/drive"),
 	ECVF_Default);
 #endif
 
@@ -186,6 +192,32 @@ void UFishingComponent::ReleaseFish()
 // Server logic
 // ---------------------------------------------------------------------------
 
+bool UFishingComponent::CanStartCast() const
+{
+	EFishingState Effective = State;
+	if (Effective == EFishingState::LureLanded)
+	{
+		Effective = EFishingState::Idle;
+	}
+	if (Effective != EFishingState::Idle)
+	{
+		return false;
+	}
+
+	if (const AActor* OwnerActor = GetOwner())
+	{
+		if (const UBoatRiderComponent* Rider = OwnerActor->FindComponentByClass<UBoatRiderComponent>())
+		{
+			if (Rider->IsOnBoat() && Rider->GetBoatAbsSpeed() > 60.f)
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
 void UFishingComponent::Server_StartCharge_Implementation()
 {
 	// A lure resting on the ground is simply picked up, so the player can cast again without reeling in.
@@ -199,6 +231,23 @@ void UFishingComponent::Server_StartCharge_Implementation()
 	if (State != EFishingState::Idle)
 	{
 		return;
+	}
+
+	if (const AActor* OwnerActor = GetOwner())
+	{
+		if (const UBoatRiderComponent* Rider = OwnerActor->FindComponentByClass<UBoatRiderComponent>())
+		{
+			if (Rider->IsOnBoat() && Rider->GetBoatAbsSpeed() > 60.f)
+			{
+				UE_LOG(LogPikeFishing, Log, TEXT("Cast rejected: boat moving (%.0f cm/s)"),
+					Rider->GetBoatAbsSpeed());
+				if (UPlayerProfileComponent* Profile = ResolveProfile())
+				{
+					Profile->ShowHudMessage(NSLOCTEXT("Fishing", "StopBoatToCast", "Stop the boat to cast"));
+				}
+				return;
+			}
+		}
 	}
 
 	ChargeStartServerTime = static_cast<float>(GetServerNow());
@@ -5159,6 +5208,553 @@ void UFishingComponent::AutoTest_RunBoatPersist()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunBoatSim()
+{
+	const UBoatCatalog* Boats = UBoatCatalog::Get();
+	const FBoatDef* Row = Boats ? Boats->Find(FName(TEXT("boat_rowboat"))) : nullptr;
+	const FBoatDef* Motor = Boats ? Boats->Find(FName(TEXT("boat_motor"))) : nullptr;
+	if (!Row || !Motor)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOATSIM FAIL missing boat defs"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	const auto AlwaysWater = [](const FVector2D&) -> bool { return true; };
+
+	// Rowboat: throttle 1 for 6 s → >= 85% Max, and full speed in < 100 s.
+	{
+		FBoatSimState S;
+		S.Pos = FVector2D::ZeroVector;
+		S.YawDeg = 0.f;
+		S.Speed = 0.f;
+		for (int32 i = 0; i < 180; ++i)
+		{
+			FBoatSim::Step(S, 1.f, 0.f, *Row, 1.f / 30.f, AlwaysWater);
+		}
+		const float Need = Row->MaxSpeedCmPerSec * 0.85f;
+		if (S.Speed < Need)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOATSIM FAIL rowboat 6s speed %.1f < %.1f"),
+				S.Speed, Need);
+			bOk = false;
+		}
+
+		S = FBoatSimState{};
+		float TimeToFull = -1.f;
+		for (int32 i = 0; i < 3000; ++i)
+		{
+			FBoatSim::Step(S, 1.f, 0.f, *Row, 1.f / 30.f, AlwaysWater);
+			if (S.Speed >= Row->MaxSpeedCmPerSec - 1.f)
+			{
+				TimeToFull = (i + 1) * (1.f / 30.f);
+				break;
+			}
+		}
+		if (TimeToFull < 0.f || TimeToFull >= 100.f)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOATSIM FAIL rowboat full-speed time %.1f"),
+				TimeToFull);
+			bOk = false;
+		}
+	}
+
+	// Motor: 3 s → >= 75% Max.
+	{
+		FBoatSimState S;
+		for (int32 i = 0; i < 90; ++i)
+		{
+			FBoatSim::Step(S, 1.f, 0.f, *Motor, 1.f / 30.f, AlwaysWater);
+		}
+		if (S.Speed < Motor->MaxSpeedCmPerSec * 0.75f)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOATSIM FAIL motor 3s speed %.1f"), S.Speed);
+			bOk = false;
+		}
+	}
+
+	// Drag coast: from max, throttle 0 for 8 s → < 40 cm/s (rowboat).
+	{
+		FBoatSimState S;
+		S.Speed = Row->MaxSpeedCmPerSec;
+		for (int32 i = 0; i < 240; ++i)
+		{
+			FBoatSim::Step(S, 0.f, 0.f, *Row, 1.f / 30.f, AlwaysWater);
+		}
+		if (S.Speed >= 40.f)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOATSIM FAIL drag coast speed %.1f"), S.Speed);
+			bOk = false;
+		}
+	}
+
+	// Brake then reverse (cap 0.4 Max).
+	{
+		FBoatSimState S;
+		S.Speed = Row->MaxSpeedCmPerSec;
+		for (int32 i = 0; i < 300; ++i)
+		{
+			FBoatSim::Step(S, -1.f, 0.f, *Row, 1.f / 30.f, AlwaysWater);
+		}
+		const float RevCap = Row->MaxSpeedCmPerSec * 0.4f + 1.f;
+		if (S.Speed >= 0.f || S.Speed < -RevCap)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOATSIM FAIL brake/reverse speed %.1f"), S.Speed);
+			bOk = false;
+		}
+	}
+
+	// Turning at full speed and at rest.
+	{
+		FBoatSimState Moving;
+		Moving.Speed = Row->MaxSpeedCmPerSec;
+		Moving.YawDeg = 0.f;
+		FBoatSim::Step(Moving, 1.f, 1.f, *Row, 1.f, AlwaysWater);
+		const float ExpectedMove = Row->TurnRateDegPerSec;
+		if (FMath::Abs(Moving.YawDeg - ExpectedMove) > ExpectedMove * 0.15f + 0.5f)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOATSIM FAIL full-speed turn yaw %.2f (want ~%.2f)"),
+				Moving.YawDeg, ExpectedMove);
+			bOk = false;
+		}
+
+		FBoatSimState Rest;
+		Rest.Speed = 0.f;
+		Rest.YawDeg = 0.f;
+		FBoatSim::Step(Rest, 0.f, 1.f, *Row, 1.f, AlwaysWater);
+		const float ExpectedRest = Row->TurnRateDegPerSec * Row->LowSpeedTurnScale;
+		if (FMath::Abs(Rest.YawDeg - ExpectedRest) > ExpectedRest * 0.15f + 0.5f)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOATSIM FAIL rest turn yaw %.2f (want ~%.2f)"),
+				Rest.YawDeg, ExpectedRest);
+			bOk = false;
+		}
+
+		// Reverse: steer sign flips with speed sign.
+		FBoatSimState Reverse;
+		Reverse.Speed = -Row->MaxSpeedCmPerSec * 0.4f;
+		Reverse.YawDeg = 0.f;
+		FBoatSim::Step(Reverse, -1.f, 1.f, *Row, 1.f, AlwaysWater);
+		if (Reverse.YawDeg >= 0.f)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOATSIM FAIL reverse steer yaw %.2f (want negative)"),
+				Reverse.YawDeg);
+			bOk = false;
+		}
+	}
+
+	// Circular lake: never leave water; bounce slows on shore hit.
+	{
+		const FVector2D Center(0.f, 0.f);
+		const float Radius = 3000.f;
+		auto IsWater = [Center, Radius](const FVector2D& P) -> bool
+		{
+			return FVector2D::Distance(P, Center) < Radius;
+		};
+
+		FBoatSimState S;
+		S.Pos = FVector2D(0.f, 0.f);
+		S.YawDeg = 0.f;
+		S.Speed = 0.f;
+		FRandomStream Rng(77);
+		bool bSawBounce = false;
+		for (int32 i = 0; i < 4000; ++i)
+		{
+			const float Throttle = Rng.FRandRange(-1.f, 1.f);
+			const float Steer = Rng.FRandRange(-1.f, 1.f);
+			const float SpeedBefore = S.Speed;
+			const FVector2D PosBefore = S.Pos;
+			FBoatSim::Step(S, Throttle, Steer, *Row, 1.f / 30.f, IsWater);
+			if (!IsWater(S.Pos))
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOATSIM FAIL left water at step %d pos=(%.0f,%.0f)"),
+					i, S.Pos.X, S.Pos.Y);
+				bOk = false;
+				break;
+			}
+			if (PosBefore.Equals(S.Pos) && FMath::Abs(SpeedBefore) > 10.f
+				&& FMath::Abs(S.Speed) < FMath::Abs(SpeedBefore))
+			{
+				bSawBounce = true;
+			}
+		}
+		if (bOk && !bSawBounce)
+		{
+			// Force a shore hit to verify bounce (start just inside the rim, step outward).
+			S.Pos = FVector2D(Radius - 5.f, 0.f);
+			S.YawDeg = 0.f;
+			S.Speed = Row->MaxSpeedCmPerSec;
+			const float Before = S.Speed;
+			FBoatSim::Step(S, 1.f, 0.f, *Row, 1.f / 30.f, IsWater);
+			if (IsWater(S.Pos)
+				&& FMath::Abs(S.Speed) < FMath::Abs(Before) - 1.f
+				&& S.Speed * Before < 0.f)
+			{
+				bSawBounce = true;
+			}
+			if (!bSawBounce)
+			{
+				UE_LOG(LogPikeFishing, Error,
+					TEXT("AutoTest: BOATSIM FAIL expected shore bounce (speed %.1f->%.1f pos=%.0f)"),
+					Before, S.Speed, S.Pos.X);
+				bOk = false;
+			}
+		}
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: BOATSIM OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOATSIM FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunBoatLive()
+{
+	UWorld* World = GetWorld();
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	UInventoryComponent* Inventory = ResolveInventory();
+	UBoatRiderComponent* Rider = Character
+		? Character->FindComponentByClass<UBoatRiderComponent>()
+		: nullptr;
+	UPlayerProfileComponent* Profile = ResolveProfile();
+
+	if (!World || !Character || !Inventory || !Rider || !Profile)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL missing world/character/rider"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	const FName BoatRow(TEXT("boat_rowboat"));
+	const FName BoatNone(TEXT("boat_none"));
+
+	auto Cleanup = [&]()
+	{
+		if (Rider->Boat)
+		{
+			ABoat* B = Rider->Boat;
+			Rider->Boat = nullptr;
+			Rider->bOnBoat = false;
+			Character->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+			if (UCharacterMovementComponent* Move = Character->GetCharacterMovement())
+			{
+				Move->SetMovementMode(MOVE_Walking);
+			}
+			B->Destroy();
+		}
+		for (TActorIterator<ABoatDock> It(World); It; ++It)
+		{
+			It->Destroy();
+		}
+		for (TActorIterator<ABoat> It(World); It; ++It)
+		{
+			It->Destroy();
+		}
+	};
+
+	Cleanup();
+
+	// No boat equipped → reject.
+	Inventory->EnsureStarters();
+	Inventory->EquipItem(BoatNone);
+	Rider->Server_ToggleBoat_Implementation();
+	if (Rider->IsOnBoat())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL boarded without boat"));
+		bOk = false;
+	}
+
+	Inventory->GrantItem(BoatRow, false);
+	Inventory->EquipItem(BoatRow);
+
+	// Far from dock → reject.
+	Rider->Server_ToggleBoat_Implementation();
+	if (Rider->IsOnBoat())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL boarded far from dock"));
+		bOk = false;
+	}
+
+	// Place a temporary dock near the south shore (water side).
+	const FVector ApproxCenter(0.f, 9000.f, 0.f);
+	const float WaterZ = ABoat::ResolveWaterSurfaceZ(World, ApproxCenter);
+	float ShoreY = 3500.f;
+	for (float Y = 9000.f; Y > 500.f; Y -= 50.f)
+	{
+		if (!ABoat::IsWaterAt(World, FVector2D(0.f, Y), WaterZ))
+		{
+			ShoreY = Y + 50.f;
+			break;
+		}
+	}
+
+	const FVector DockLoc(0.f, ShoreY, WaterZ);
+	FActorSpawnParameters DockParams;
+	DockParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ABoatDock* Dock = World->SpawnActor<ABoatDock>(
+		ABoatDock::StaticClass(),
+		DockLoc,
+		FRotator(0.f, 90.f, 0.f),
+		DockParams);
+	if (!Dock)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL dock spawn"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	Dock->DockZoneRadiusCm = 900.f;
+	if (Dock->BoatSpawn)
+	{
+		Dock->BoatSpawn->SetRelativeLocation(FVector(400.f, 0.f, 5.f));
+	}
+	if (Dock->DisembarkPoint)
+	{
+		Dock->DisembarkPoint->SetRelativeLocation(FVector(-200.f, 0.f, 100.f));
+		FHitResult GroundHit;
+		const FVector DP = Dock->DisembarkPoint->GetComponentLocation();
+		if (World->LineTraceSingleByChannel(
+			GroundHit,
+			DP + FVector(0.f, 0.f, 500.f),
+			DP + FVector(0.f, 0.f, -2000.f),
+			ECC_Visibility))
+		{
+			Dock->DisembarkPoint->SetWorldLocation(GroundHit.ImpactPoint + FVector(0.f, 0.f, 100.f));
+		}
+	}
+
+	Character->SetActorLocation(Dock->GetActorLocation());
+
+	Rider->Server_ToggleBoat_Implementation();
+	ABoat* LiveBoat = Rider->GetBoat();
+	UCharacterMovementComponent* Move = Character->GetCharacterMovement();
+	if (!Rider->IsOnBoat() || !LiveBoat || !Move || Move->MovementMode != MOVE_None
+		|| Character->GetAttachParentActor() != LiveBoat)
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: BOAT FAIL board onBoat=%d boat=%d mode=%d attached=%d"),
+			Rider->IsOnBoat() ? 1 : 0,
+			LiveBoat ? 1 : 0,
+			Move ? static_cast<int32>(Move->MovementMode) : -1,
+			Character->GetAttachParentActor() == LiveBoat ? 1 : 0);
+		bOk = false;
+	}
+
+	if (LiveBoat && bOk)
+	{
+		// Drive forward 8 s.
+		Rider->Server_SetBoatInput_Implementation(1.f, 0.f);
+		for (int32 i = 0; i < 240; ++i)
+		{
+			LiveBoat->ServerSimulate(1.f / 30.f);
+		}
+		if (LiveBoat->Speed <= 250.f)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL drive speed %.1f"), LiveBoat->Speed);
+			bOk = false;
+		}
+		if (!ABoat::IsWaterAt(World, FVector2D(LiveBoat->GetActorLocation().X, LiveBoat->GetActorLocation().Y), WaterZ))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL left water while driving"));
+			bOk = false;
+		}
+
+		// Steer toward south shore until stopped / bounced.
+		Rider->Server_SetBoatInput_Implementation(1.f, 0.f);
+		// Face roughly south (-Y): set yaw 270 or -90.
+		LiveBoat->GetSimStateMutable().YawDeg = -90.f;
+		LiveBoat->ApplySimToActor();
+		for (int32 i = 0; i < 900; ++i)
+		{
+			LiveBoat->ServerSimulate(1.f / 30.f);
+			if (FMath::Abs(LiveBoat->Speed) < 5.f
+				&& !ABoat::IsWaterAt(
+					World,
+					LiveBoat->GetSimState().Pos + FVector2D(0.f, -80.f),
+					WaterZ))
+			{
+				break;
+			}
+		}
+		if (!ABoat::IsWaterAt(
+			World,
+			FVector2D(LiveBoat->GetActorLocation().X, LiveBoat->GetActorLocation().Y),
+			WaterZ))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL beached on shore"));
+			bOk = false;
+		}
+
+		// Cast while moving rejected.
+		LiveBoat->GetSimStateMutable().Speed = 200.f;
+		LiveBoat->Speed = 200.f;
+		if (CanStartCast())
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL CanStartCast true while moving"));
+			bOk = false;
+		}
+		Server_StartCharge_Implementation();
+		if (State == EFishingState::Charging)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL charged while moving"));
+			bOk = false;
+			State = EFishingState::Idle;
+		}
+
+		// Stopped → cast allowed.
+		LiveBoat->GetSimStateMutable().Speed = 0.f;
+		LiveBoat->Speed = 0.f;
+		LiveBoat->SetDriverInput(0.f, 0.f);
+		if (!CanStartCast())
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL CanStartCast false while stopped"));
+			bOk = false;
+		}
+		Server_StartCharge_Implementation();
+		if (State != EFishingState::Charging)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL expected Charging when stopped"));
+			bOk = false;
+		}
+		State = EFishingState::Idle;
+
+		// Disembark far from dock rejected (teleport away first).
+		LiveBoat->GetSimStateMutable().Pos = FVector2D(0.f, 9000.f);
+		LiveBoat->GetSimStateMutable().Speed = 0.f;
+		LiveBoat->Speed = 0.f;
+		LiveBoat->ApplySimToActor();
+		Rider->Server_ToggleBoat_Implementation();
+		if (!Rider->IsOnBoat())
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL disembarked away from dock"));
+			bOk = false;
+		}
+
+		// Drive back to dock.
+		const FVector DockBoatLoc = Dock->BoatSpawn
+			? Dock->BoatSpawn->GetComponentLocation()
+			: Dock->GetActorLocation();
+		for (int32 i = 0; i < 1200; ++i)
+		{
+			const FVector BoatLoc = LiveBoat->GetActorLocation();
+			const FVector2D ToDock(DockBoatLoc.X - BoatLoc.X, DockBoatLoc.Y - BoatLoc.Y);
+			const float Dist = ToDock.Size();
+			if (Dist < 200.f)
+			{
+				LiveBoat->SetDriverInput(0.f, 0.f);
+				LiveBoat->GetSimStateMutable().Speed = 0.f;
+				LiveBoat->Speed = 0.f;
+				LiveBoat->ApplySimToActor();
+				break;
+			}
+
+			const float DesiredYaw = FMath::RadiansToDegrees(FMath::Atan2(ToDock.Y, ToDock.X));
+			float YawErr = FMath::FindDeltaAngleDegrees(LiveBoat->GetSimState().YawDeg, DesiredYaw);
+			const float Steer = FMath::Clamp(YawErr / 45.f, -1.f, 1.f);
+			const float Throttle = Dist > 600.f ? 1.f : 0.4f;
+			LiveBoat->SetDriverInput(Throttle, Steer);
+			LiveBoat->ServerSimulate(1.f / 30.f);
+		}
+
+		LiveBoat->SetDriverInput(0.f, 0.f);
+		LiveBoat->GetSimStateMutable().Speed = 0.f;
+		LiveBoat->Speed = 0.f;
+		LiveBoat->ApplySimToActor();
+
+		const float DockDist = FVector::Dist(LiveBoat->GetActorLocation(), Dock->GetActorLocation());
+		if (DockDist > Dock->DockZoneRadiusCm)
+		{
+			// Snap into zone for disembark check if pathing failed.
+			LiveBoat->GetSimStateMutable().Pos = FVector2D(DockBoatLoc.X, DockBoatLoc.Y);
+			LiveBoat->GetSimStateMutable().Speed = 0.f;
+			LiveBoat->ApplySimToActor();
+		}
+
+		Rider->Server_ToggleBoat_Implementation();
+		if (Rider->IsOnBoat() || (Move && Move->MovementMode != MOVE_Walking))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL disembark onBoat=%d mode=%d"),
+				Rider->IsOnBoat() ? 1 : 0,
+				Move ? static_cast<int32>(Move->MovementMode) : -1);
+			bOk = false;
+		}
+		else if (Dock->DisembarkPoint)
+		{
+			const float LeaveDist = FVector::Dist(
+				Character->GetActorLocation(),
+				Dock->DisembarkPoint->GetComponentLocation());
+			if (LeaveDist > 250.f)
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL disembark distance %.0f"), LeaveDist);
+				bOk = false;
+			}
+		}
+
+		if (!IsValid(LiveBoat))
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL boat destroyed after leave"));
+			bOk = false;
+		}
+		else
+		{
+			const float ParkDist = FVector::Dist(LiveBoat->GetActorLocation(), Dock->GetActorLocation());
+			if (ParkDist > Dock->DockZoneRadiusCm)
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL boat not parked at dock"));
+				bOk = false;
+			}
+		}
+
+		// Re-board to test travel Busy.
+		Character->SetActorLocation(Dock->GetActorLocation());
+		Rider->Server_ToggleBoat_Implementation();
+		if (Rider->IsOnBoat())
+		{
+			const FName BeforeLake = Profile->LastLakeId;
+			Inventory->TravelToLake(FName(TEXT("lake_02")));
+			// Busy must reject: no map change, LastLakeId unchanged, still aboard.
+			if (!Rider->IsOnBoat() || Profile->LastLakeId != BeforeLake)
+			{
+				UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL travel Busy not honored (lake=%s)"),
+					*Profile->LastLakeId.ToString());
+				bOk = false;
+			}
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL re-board for travel Busy"));
+			bOk = false;
+		}
+	}
+
+	Cleanup();
+	Inventory->EquipItem(BoatNone);
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: BOAT OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_RunQuest()
 {
 	UQuestComponent* Quests = GetOwner()
@@ -6764,6 +7360,24 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestBoatQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running boat persist checks"));
 					AutoTest_RunBoatPersist();
+				}
+			}
+			else if (AutoTestMode == 42)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestBoatSimQueued)
+				{
+					bAutoTestBoatSimQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running boat sim checks"));
+					AutoTest_RunBoatSim();
+				}
+			}
+			else if (AutoTestMode == 43)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestBoatLiveQueued)
+				{
+					bAutoTestBoatLiveQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running boat live checks"));
+					AutoTest_RunBoatLive();
 				}
 			}
 			else
