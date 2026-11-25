@@ -1,7 +1,7 @@
 # STATUS: Pike Hunter
 
 Son güncelleme: 2026-11-24
-**Mevcut faz: Faz 4 (Tekne) sürüyor: 4.1 ve 4.2 bitti, sırada 4.3 açık su bölgeleri (2026-11-25). Faz 3 bitti. Faz 1-3 "oynayınca eğlenceli mi?" ölçütü Recep'in oynamasını bekliyor.**
+**Mevcut faz: Faz 4 (Tekne) BİTTİ (2026-11-25). Sırada Faz 5 (Multiplayer). Faz 3 bitti. Faz 1-3 "oynayınca eğlenceli mi?" ölçütü Recep'in oynamasını bekliyor.**
 
 ## Faz 0 özeti (bitti)
 Bitti ölçütü (GDD): boş sahnede yürüyen/bakan karakter, 60 FPS, repo hazır. Üçü de sağlandı.
@@ -75,8 +75,8 @@ Bitti ölçütü (GDD): 3 göl, 5 balık türü, tüm ekipman kategorileri, hava
 ## Faz 4 (Tekne): sürüyor (2026-11-25, Recep uyurken)
 - [x] 4.1 Tekne verisi (`88fafa2`): 6. ekipman kategorisi **Boat** (`boat_none/rowboat/motor/cruiser`, Lv 1/3/6/10, 0/250/900/2500 coin), `UBoatCatalog` (hız, ivme, fren, dönüş, sürtünme), `GetEquippedBoatDef()`, **SaveVersion 7**, Boat sekmesi. Mod 40 `BOAT OK`, mod 41 `BOAT PERSIST OK`, eski modlar geçti, mod 3 aynı (`39.0 sn`, `+21 coins +67 xp`).
 - [x] 4.2 Tekne aktörü, iskele, binme, sürüş, tekneden atış (`5aa0652` kod, `f5c68fb` içerik): `ABoat` (replike, sunucu yetkili), `FBoatSim` (saf simülasyon), `ABoatDock`, `UBoatRiderComponent`; **B tuşu / gamepad Back** ile bin-in (F ve Y yakalama ekranında kullanılıyor); tekne hızlıyken (>60 cm/s) atış reddedilir, teknedeyken göl değiştirilemez, HUD'da `Boat: N km/h`. Mod 42 `BOATSIM OK`, mod 43 `BOAT OK` (canlı, gerçek zeminle kıyıya çıkmıyor), eski modlar geçti. İçerik (Python): prosedürel kayık modeli `/Game/Boats/SM_Rowboat` + `M_Boat_Wood`, her üç gölün güney kıyısında iskele (`DockPier_*` + `BoatDock`), `IA_Interact`. Ekran görüntüsüyle kontrol edildi (iskele ve kayık okunaklı, ölçek doğru). Görülmedi: gerçek sürüş hissi, dalga/yalpa, kamera.
-- [ ] 4.3 Açık su bölgeleri (balık türü/boyut yalnız teknedeyken), HUD.
-- [ ] 4.4 Faz 4 kapanışı (testler, FPS tekneyle, STATUS/GDD, push).
+- [x] 4.3 Açık su bölgeleri (`eb564b8`): `FOffshoreZone` (göl başına bölgeler: Deep Hole, Misty Deep, Far Reef), yalnız **tekneden** atılan yem bölge içine düşerse tür çarpanları ve büyük balık şansı artar; `far_reef` yalnız motor/cruiser ile açılır; HUD `Zone: ...` satırı. Mod 44 `ZONE OK` (Lvl_Lake03).
+- [x] 4.4 Faz 4 kapanışı (2026-11-25): benim regresyonum tüm modlar geçti (3, 8–44, kalıcılık çiftleri art arda, 37 üç haritada, 38/39/44 kendi haritasında). **FPS (iskeleli göller, GTX 1660 Ti, 1080p)**: Green 105.3 (p95 14 ms), Misty 124.0, Deep 117.7. **Faz 4 kodu ve içeriği tamam.** Görülmedi (Recep'in gözü): gerçek sürüş hissi, kamera, yalpa/dalga, bölge HUD'u, gamepad, tekne denge/fiyatları.
 
 Tahmin: mantık adımları (3.1-3.6) her biri birkaç saatlik Cursor/test turu, göl adımları (3.7-3.8) en uzun ve en çok Recep gözü isteyen kısım.
 
