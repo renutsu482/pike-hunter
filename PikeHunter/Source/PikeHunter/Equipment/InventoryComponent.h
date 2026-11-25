@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Competition/LeaderboardTypes.h"
 #include "Equipment/EquipmentTypes.h"
 #include "Fishing/FishingTypes.h"
 #include "Lake/LakeCatalog.h"
@@ -184,6 +185,19 @@ public:
 	static FString FormatLakesForSpecies(FName SpeciesId);
 	static FText FormatJournalActivityLabel(const UFishData& Fish, bool bDiscovered);
 
+	/** Boards page: selected species index into ULeaderboardSubsystem::GetSpeciesOrder(). */
+	int32 GetBoardsSpeciesIndex() const { return BoardsSpeciesIndex; }
+
+	/** Cached top rows from last Client_ReceiveLeaderboard / host local read. */
+	const TArray<FLeaderboardEntry>& GetCachedLeaderboard() const { return CachedLeaderboard; }
+	FName GetCachedLeaderboardBoardId() const { return CachedLeaderboardBoardId; }
+
+	/** Request top-10 for the current Boards species (host: local; client: RPC, ≤1/s). */
+	void RequestCurrentLeaderboard();
+
+	/** Local entry for tests / net: request a specific board. */
+	void RequestLeaderboard(FName BoardId);
+
 protected:
 
 	UFUNCTION(Server, Reliable)
@@ -195,6 +209,9 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void Server_SellTrophy(int32 SortedIndex);
 
+	UFUNCTION(Server, Reliable)
+	void Server_RequestLeaderboard(FName BoardId);
+
 	UFUNCTION(Client, Reliable)
 	void Client_ShopResult(EShopResult Result, FName ItemId);
 
@@ -203,6 +220,9 @@ protected:
 
 	UFUNCTION(Client, Reliable)
 	void Client_SellTrophyResult(bool bSold, int32 Coins);
+
+	UFUNCTION(Client, Reliable)
+	void Client_ReceiveLeaderboard(FName BoardId, const TArray<FLeaderboardEntry>& Entries);
 
 	UPlayerProfileComponent* ResolveProfile() const;
 	UFishingComponent* ResolveFishing() const;
@@ -226,6 +246,14 @@ protected:
 	/** Two-step trophy sell confirm (local). INDEX_NONE = none. */
 	int32 PendingSellTrophyIndex = INDEX_NONE;
 	double PendingSellConfirmUntil = 0.0;
+
+	/** Boards page species tab (0..4). */
+	int32 BoardsSpeciesIndex = 0;
+
+	/** Last leaderboard payload for Boards UI / net tests. */
+	FName CachedLeaderboardBoardId = NAME_None;
+	TArray<FLeaderboardEntry> CachedLeaderboard;
+	double LastLeaderboardRequestTime = -1000.0;
 
 	UPROPERTY()
 	TObjectPtr<UInventoryWidget> InventoryHUD;

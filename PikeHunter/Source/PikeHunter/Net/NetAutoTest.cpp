@@ -21,6 +21,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Lake/LakeCatalog.h"
 #include "Misc/CommandLine.h"
+#include "Competition/LeaderboardBackend.h"
+#include "Competition/LeaderboardSubsystem.h"
 #include "Net/PikeSessionSubsystem.h"
 #include "PikeHunterCharacter.h"
 #include "PikeHunterGameMode.h"
@@ -38,7 +40,7 @@ DEFINE_LOG_CATEGORY(LogPikeNetTest);
 static TAutoConsoleVariable<int32> CVarNetAutoTest(
 	TEXT("pike.net.autotest"),
 	0,
-	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING, 3=PROFILE, 4=SESSION, 5=FOUR). Non-shipping only."),
+	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING, 3=PROFILE, 4=SESSION, 5=FOUR, 6=BOARD). Non-shipping only."),
 	ECVF_Default);
 
 namespace NetAutoTestPrivate
@@ -192,6 +194,10 @@ void UNetAutoTestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	bFourBoatInputSent = false;
 	bFourDisembarkTried = false;
 	bFourHostLevelBoosted = false;
+	bBoardSubmitted = false;
+	bBoardRequestSent = false;
+	bBoardClientWriteTried = false;
+	BoardClientPlayerName.Reset();
 	SessionFindStartedAt = 0.0;
 	SessionLastFindAt = 0.0;
 	ProfileMoneyAfterReady = 0;
@@ -264,7 +270,7 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-	if (ActiveMode < 1 || ActiveMode > 5)
+	if (ActiveMode < 1 || ActiveMode > 6)
 	{
 		Fail(FString::Printf(TEXT("unsupported mode %d"), ActiveMode));
 		return;
@@ -292,6 +298,17 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		else
 		{
 			TickHostFour(DeltaTime);
+		}
+	}
+	else if (ActiveMode == 6)
+	{
+		if (NetMode == NM_Client)
+		{
+			TickClientBoard(DeltaTime);
+		}
+		else
+		{
+			TickHostBoard(DeltaTime);
 		}
 	}
 	else if (NetMode == NM_ListenServer || NetMode == NM_Standalone)
@@ -735,6 +752,10 @@ void UNetAutoTestSubsystem::Fail(const FString& Reason)
 	{
 		Tag = TEXT("FOUR FAIL");
 	}
+	else if (ActiveMode == 6)
+	{
+		Tag = TEXT("BOARD FAIL");
+	}
 	UE_LOG(LogPikeNetTest, Error, TEXT("NetTest: %s %s"), Tag, *Reason);
 	Phase = EPhase::FinishFail;
 }
@@ -803,6 +824,258 @@ void UNetAutoTestSubsystem::SucceedFour()
 		Phase = EPhase::WaitClientLeave;
 		PhaseStartTime = World ? World->GetTimeSeconds() : 0.0;
 	}
+}
+
+void UNetAutoTestSubsystem::SucceedBoard()
+{
+	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: NET BOARD OK"));
+	const UWorld* World = GetWorld();
+	if (World && World->GetNetMode() == NM_Client)
+	{
+		Phase = EPhase::FinishOk;
+	}
+	else
+	{
+		Phase = EPhase::WaitClientLeave;
+		PhaseStartTime = World ? World->GetTimeSeconds() : 0.0;
+	}
+}
+
+void UNetAutoTestSubsystem::TickHostBoard(float DeltaTime)
+{
+	(void)DeltaTime;
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+
+	switch (Phase)
+	{
+	case EPhase::WaitPlayers:
+	{
+		TArray<APikeHunterCharacter*> Chars;
+		CollectCharacters(Chars);
+		const int32 PcCount = CountPlayerControllers();
+		if (!bLoggedWaiting)
+		{
+			bLoggedWaiting = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host waiting for 2 players (mode 6 board)"));
+		}
+		if (Chars.Num() >= 2 && PcCount >= 2)
+		{
+			APikeHunterCharacter* Remote = FindRemoteCharacter();
+			if (!Remote || !Remote->HasAuthority())
+			{
+				if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+				{
+					Fail(TEXT("remote pawn missing for board test"));
+				}
+				break;
+			}
+			TrackedRemote = Remote;
+			Phase = EPhase::HostBoardSubmit;
+			PhaseStartTime = Now;
+		}
+		else if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+		{
+			Fail(FString::Printf(TEXT("timeout waiting for players (chars=%d pcs=%d)"), Chars.Num(), PcCount));
+		}
+		break;
+	}
+
+	case EPhase::HostBoardSubmit:
+	{
+		APikeHunterCharacter* Remote = TrackedRemote.Get();
+		if (!Remote)
+		{
+			Remote = FindRemoteCharacter();
+			TrackedRemote = Remote;
+		}
+		UGameInstance* GI = World->GetGameInstance();
+		ULeaderboardSubsystem* Boards = GI ? GI->GetSubsystem<ULeaderboardSubsystem>() : nullptr;
+		if (!Remote || !Boards)
+		{
+			Fail(TEXT("missing remote/boards on host submit"));
+			break;
+		}
+
+		if (!bBoardSubmitted)
+		{
+			FLocalFileLeaderboardBackend Clearer;
+			Clearer.ClearAutoTestDirectory();
+			Boards->Reload();
+
+			BoardClientPlayerName = ULeaderboardSubsystem::ResolvePlayerNameForLeaderboard(Remote);
+			Boards->SubmitVerifiedCatch(
+				BoardClientPlayerName,
+				FName(TEXT("pike")),
+				83.4f,
+				FName(TEXT("lake_01")));
+			bBoardSubmitted = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host submitted board row for '%s'"),
+				*BoardClientPlayerName);
+			SucceedBoard();
+		}
+		break;
+	}
+
+	case EPhase::WaitClientLeave:
+	{
+		const int32 PcCount = CountPlayerControllers();
+		if (PcCount <= 1 || (Now - PhaseStartTime) > NetAutoTestPrivate::ClientLeaveWaitSeconds)
+		{
+			FinishDone(true);
+		}
+		break;
+	}
+
+	case EPhase::FinishOk:
+		FinishDone(true);
+		break;
+
+	case EPhase::FinishFail:
+		FinishDone(true);
+		break;
+
+	default:
+		break;
+	}
+#endif
+}
+
+void UNetAutoTestSubsystem::TickClientBoard(float DeltaTime)
+{
+	(void)DeltaTime;
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+
+	switch (Phase)
+	{
+	case EPhase::WaitPlayers:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UInventoryComponent* Inv = Local ? Local->FindComponentByClass<UInventoryComponent>() : nullptr;
+		if (Local && Inv && Local->IsLocallyControlled())
+		{
+			Phase = EPhase::ClientBoardRequest;
+			PhaseStartTime = Now;
+		}
+		else if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
+		{
+			Fail(TEXT("client local pawn missing for board test"));
+		}
+		break;
+	}
+
+	case EPhase::ClientBoardRequest:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UInventoryComponent* Inv = Local ? Local->FindComponentByClass<UInventoryComponent>() : nullptr;
+		UGameInstance* GI = World->GetGameInstance();
+		ULeaderboardSubsystem* Boards = GI ? GI->GetSubsystem<ULeaderboardSubsystem>() : nullptr;
+		if (!Local || !Inv || !Boards)
+		{
+			Fail(TEXT("client missing inv/boards"));
+			break;
+		}
+
+		// Client must not be able to write the board directly.
+		if (!bBoardClientWriteTried)
+		{
+			const FName PikeBoard = ULeaderboardSubsystem::BoardIdForSpecies(FName(TEXT("pike")));
+			const int32 Before = Boards->GetTop(PikeBoard, 50).Num();
+			Boards->SubmitVerifiedCatch(TEXT("Hacker"), FName(TEXT("pike")), 999.f, FName(TEXT("lake_01")));
+			const int32 After = Boards->GetTop(PikeBoard, 50).Num();
+			if (After != Before)
+			{
+				Fail(TEXT("client SubmitVerifiedCatch mutated board"));
+				break;
+			}
+			bBoardClientWriteTried = true;
+		}
+
+		if (!bBoardRequestSent)
+		{
+			// Give host a moment to submit.
+			if ((Now - PhaseStartTime) < 2.0)
+			{
+				break;
+			}
+			Inv->RequestLeaderboard(ULeaderboardSubsystem::BoardIdForSpecies(FName(TEXT("pike"))));
+			bBoardRequestSent = true;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client requested leaderboard"));
+		}
+
+		Phase = EPhase::ClientBoardVerify;
+		PhaseStartTime = Now;
+		break;
+	}
+
+	case EPhase::ClientBoardVerify:
+	{
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		UInventoryComponent* Inv = Local ? Local->FindComponentByClass<UInventoryComponent>() : nullptr;
+		if (!Inv)
+		{
+			Fail(TEXT("client inv lost"));
+			break;
+		}
+
+		const FName PikeBoard = ULeaderboardSubsystem::BoardIdForSpecies(FName(TEXT("pike")));
+		const TArray<FLeaderboardEntry>& Rows = Inv->GetCachedLeaderboard();
+		const FString LocalName = ULeaderboardSubsystem::ResolvePlayerNameForLeaderboard(Local);
+		bool bFoundLocal = false;
+		if (Inv->GetCachedLeaderboardBoardId() == PikeBoard)
+		{
+			for (const FLeaderboardEntry& E : Rows)
+			{
+				if (E.PlayerName.Equals(LocalName, ESearchCase::IgnoreCase) && E.bIsLocalPlayer
+					&& FMath::IsNearlyEqual(E.Value, 83.4f, 0.05f))
+				{
+					bFoundLocal = true;
+					break;
+				}
+			}
+		}
+
+		if (bFoundLocal)
+		{
+			SucceedBoard();
+			break;
+		}
+
+		// Retry request until host has submitted (rate-limited to 1/s inside RequestLeaderboard).
+		if ((Now - PhaseStartTime) > 30.0)
+		{
+			Fail(FString::Printf(TEXT("client local row missing (name=%s rows=%d)"),
+				*LocalName, Rows.Num()));
+			break;
+		}
+		Inv->RequestLeaderboard(PikeBoard);
+		break;
+	}
+
+	case EPhase::FinishOk:
+		FinishDone(true);
+		break;
+
+	case EPhase::FinishFail:
+		FinishDone(true);
+		break;
+
+	default:
+		break;
+	}
+#endif
 }
 
 void UNetAutoTestSubsystem::FinishDoneReconnect()

@@ -3,6 +3,7 @@
 #include "Equipment/InventoryComponent.h"
 #include "Boats/BoatCatalog.h"
 #include "Boats/BoatRiderComponent.h"
+#include "Competition/LeaderboardSubsystem.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryWidget.h"
 #include "Engine/GameInstance.h"
@@ -700,6 +701,10 @@ void UInventoryComponent::CycleMenuPage(int32 Delta)
 	LastMenuMessage = FText::GetEmpty();
 	ClearPendingTrophySell();
 	ClampSelection();
+	if (MenuPage == EMenuPage::Boards)
+	{
+		RequestCurrentLeaderboard();
+	}
 }
 
 void UInventoryComponent::ToggleMenuPage()
@@ -743,7 +748,8 @@ TArray<const FEquipmentDef*> UInventoryComponent::GetMenuItems() const
 		|| MenuPage == EMenuPage::Quests
 		|| MenuPage == EMenuPage::Journal
 		|| MenuPage == EMenuPage::Trophies
-		|| MenuPage == EMenuPage::Online)
+		|| MenuPage == EMenuPage::Online
+		|| MenuPage == EMenuPage::Boards)
 	{
 		return TArray<const FEquipmentDef*>();
 	}
@@ -922,6 +928,14 @@ void UInventoryComponent::ClampSelection()
 		return;
 	}
 
+	if (MenuPage == EMenuPage::Boards)
+	{
+		const int32 SpeciesCount = ULeaderboardSubsystem::GetSpeciesOrder().Num();
+		BoardsSpeciesIndex = FMath::Clamp(BoardsSpeciesIndex, 0, FMath::Max(SpeciesCount - 1, 0));
+		SelectedItemIndex = 0;
+		return;
+	}
+
 	const TArray<const FEquipmentDef*> Items = GetMenuItems();
 	const int32 MaxIndex = FMath::Max(Items.Num() - 1, 0);
 	SelectedItemIndex = FMath::Clamp(SelectedItemIndex, 0, MaxIndex);
@@ -1024,6 +1038,23 @@ void UInventoryComponent::MenuMove(int32 DeltaCategory, int32 DeltaItem)
 		return;
 	}
 
+	if (MenuPage == EMenuPage::Boards)
+	{
+		// Left/Right (category) cycles species tabs; up/down unused.
+		const int32 Delta = (DeltaCategory != 0) ? DeltaCategory : DeltaItem;
+		if (Delta != 0)
+		{
+			const int32 Count = FMath::Max(ULeaderboardSubsystem::GetSpeciesOrder().Num(), 1);
+			BoardsSpeciesIndex = (BoardsSpeciesIndex + Delta + Count) % Count;
+			RequestCurrentLeaderboard();
+		}
+		MenuStatusMessage.Reset();
+		LastMenuMessage = FText::GetEmpty();
+		ClearPendingTrophySell();
+		ClampSelection();
+		return;
+	}
+
 	if (DeltaCategory != 0)
 	{
 		SelectedCategoryIndex = (SelectedCategoryIndex + DeltaCategory + EquipmentCategoryCount) % EquipmentCategoryCount;
@@ -1050,8 +1081,8 @@ void UInventoryComponent::MenuConfirm()
 		return;
 	}
 
-	// Quests / Journal: Enter does nothing (rewards automatic / browse only).
-	if (MenuPage == EMenuPage::Quests || MenuPage == EMenuPage::Journal)
+	// Quests / Journal / Boards: Enter does nothing (browse only).
+	if (MenuPage == EMenuPage::Quests || MenuPage == EMenuPage::Journal || MenuPage == EMenuPage::Boards)
 	{
 		return;
 	}
@@ -1266,6 +1297,95 @@ void UInventoryComponent::Client_SellTrophyResult_Implementation(bool bSold, int
 	{
 		SetMenuMessage(NSLOCTEXT("Inventory", "TrophyNothing", "Nothing to sell"));
 	}
+}
+
+void UInventoryComponent::RequestCurrentLeaderboard()
+{
+	const TArray<FName>& Species = ULeaderboardSubsystem::GetSpeciesOrder();
+	if (!Species.IsValidIndex(BoardsSpeciesIndex))
+	{
+		return;
+	}
+	RequestLeaderboard(ULeaderboardSubsystem::BoardIdForSpecies(Species[BoardsSpeciesIndex]));
+}
+
+void UInventoryComponent::RequestLeaderboard(FName BoardId)
+{
+	if (BoardId.IsNone())
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const ENetMode NetMode = World->GetNetMode();
+	if (NetMode == NM_Client)
+	{
+		const double Now = World->GetTimeSeconds();
+		if (Now - LastLeaderboardRequestTime < 1.0)
+		{
+			return;
+		}
+		LastLeaderboardRequestTime = Now;
+		Server_RequestLeaderboard(BoardId);
+		return;
+	}
+
+	UGameInstance* GI = World->GetGameInstance();
+	ULeaderboardSubsystem* Boards = GI ? GI->GetSubsystem<ULeaderboardSubsystem>() : nullptr;
+	if (!Boards)
+	{
+		return;
+	}
+
+	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	Boards->SetLocalPlayerName(ULeaderboardSubsystem::ResolvePlayerNameForLeaderboard(OwnerPawn));
+	CachedLeaderboardBoardId = BoardId;
+	CachedLeaderboard = Boards->GetTop(BoardId, 10);
+}
+
+void UInventoryComponent::Server_RequestLeaderboard_Implementation(FName BoardId)
+{
+	if (BoardId.IsNone())
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (World)
+	{
+		const double Now = World->GetTimeSeconds();
+		if (Now - LastLeaderboardRequestTime < 1.0)
+		{
+			return;
+		}
+		LastLeaderboardRequestTime = Now;
+	}
+
+	UGameInstance* GI = World ? World->GetGameInstance() : nullptr;
+	ULeaderboardSubsystem* Boards = GI ? GI->GetSubsystem<ULeaderboardSubsystem>() : nullptr;
+	if (!Boards)
+	{
+		return;
+	}
+
+	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const FString RequesterName = ULeaderboardSubsystem::ResolvePlayerNameForLeaderboard(OwnerPawn);
+	Boards->SetLocalPlayerName(RequesterName);
+	const TArray<FLeaderboardEntry> Top = Boards->GetTop(BoardId, 10);
+	Client_ReceiveLeaderboard(BoardId, Top);
+}
+
+void UInventoryComponent::Client_ReceiveLeaderboard_Implementation(
+	FName BoardId,
+	const TArray<FLeaderboardEntry>& Entries)
+{
+	CachedLeaderboardBoardId = BoardId;
+	CachedLeaderboard = Entries;
 }
 
 void UInventoryComponent::Server_TravelToLake_Implementation(FName LakeId)

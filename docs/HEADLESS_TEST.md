@@ -22,6 +22,9 @@ Editör kapalı. Port **7777**. Host ve istemci ayrı `UnrealEditor.exe -game -n
 
 & .\Tools\run_net_test.ps1 -Mode 5 -Clients 3 -TimeoutSec 420
 # 1 host + 3 istemci; kopma sonrası betik `net_client_reconnect.log` açar.
+
+& .\Tools\run_net_test.ps1 -Mode 6
+# gerekirse: -TimeoutSec 240  -Map /Game/Lake/Lvl_Lake01  -Clients 1  -Port 7777
 ```
 
 Loglar: `PikeHunter\Saved\Logs\net_host.log`, `net_client1.log` (, `net_client2.log` / `net_client3.log`, mod 5'te ayrıca `net_client_reconnect.log`).
@@ -33,6 +36,7 @@ Modlar:
 - `pike.net.autotest 4` = **SESSION** (`-Sessions`) — `UPikeSessionSubsystem` + OnlineSubsystem **Null (LAN)**. Host `HostSession("TestRoom", 4, true)` → harita `?listen` ile yeniden açılır; istemci ~10 sn sonra `FindSessions` (en çok 60 sn, 3 sn aralık), `TestRoom` + `bVersionOk` + `MaxPlayers==4` → `JoinSession` → `InSession`, 2 karakter; istemci `LeaveSession` → `Offline`, host `Hosting` kalır (`GetNumPlayers()==1`). Birim: `PikeClampMaxPlayers` / `PikeIsVersionCompatible`. Beklenen: her iki logda `NetTest: SESSION OK` ve `NetTest: DONE`, `FAIL` yok. Elle: `pike.net.host [Ad]`, `pike.net.find`, `pike.net.join <i>`, `pike.net.leave`. Tab → Online sayfası (Q/E).
   - **Null LAN aynı makine:** Windows UDP broadcast (`255.255.255.255`) aynı süreçler arası genelde iletilmez; host ayrıca `Saved/PikeLanBeacon.txt` yazar (`127.0.0.1:port`), istemci `FindSessions` sonucuna bunu birleştirir. Gerçek LAN / Steam'de OSS sonucu yeter.
 - `pike.net.autotest 5` = **NET FOUR** — 1 host + 3 istemci (`-Clients 3`, `-TimeoutSec 420`). Her istemci `-PikeNetClient=N` ile ayrı slot (`AutoTest_Net_Client`, `_2`, `_3`), `-PikeNetSeed=5` ile Money 500 / Xp 3000. Eşzamanlı atış (3 yem); C1 Sell, C2/C3 iptal; iki istemci aynı iskeleye biner (`Server_SetBoatInput`); C3 `DONE` + `RECONNECT NOW` + `quit` → betik aynı indeksle `-PikeNetReconnect=1` açar; host `GetNumPlayers` 3→4; host `Server_TravelToLake(lake_02)` (herkes geçer, profiller korunur); `PreLogin` dolu oda `"Room is full"`. Beklenen: host + 3 istemci + reconnect loglarında `NetTest: NET FOUR OK` ve `NetTest: DONE`, `FAIL` yok.
+- `pike.net.autotest 6` = **NET BOARD** — 1 host + 1 istemci; host sunucuda istemci adı için `SubmitVerifiedCatch` (pike 83.4 cm); istemci `Server_RequestLeaderboard(best_length_pike)` → `Client_ReceiveLeaderboard` ile kendi satırını (`bIsLocalPlayer`) görür; istemcide doğrudan `SubmitVerifiedCatch` reddedilir. Beklenen: her iki logda `NetTest: NET BOARD OK` ve `NetTest: DONE`, `FAIL` yok. Tablolar `Saved/Leaderboards/AutoTest/` altında (gerçek `Saved/Leaderboards/*.json` dokunulmaz).
 
 **Steam (Faz 7, yalnız yapılandırma):** `OnlineSubsystemSteam` eklentisini aç, `DefaultEngine.ini` içinde `DefaultPlatformService=Steam` + Steam AppID; oturum kodu aynı kalır (`bLan=false` ile internet araması). Bu görevde Steam **etkin değil**.
 
@@ -93,14 +97,15 @@ Modlar:
 - `pike.fishing.autotest 44` = savaş yok; **yalnız `Lvl_Lake03`** (yanlış/yoksa `ZONE SKIP`) → `FindOffshoreZone` birimi + tür/boy örnekleme + tekneden yem → `ZONE OK` (açık su bölgeleri autotest'te yalnız bu modda etkili)
 - `pike.fishing.autotest 45` = savaş yok (sayılar etkilenmez); olta/şapka mesh + `Tip` soketi, misina (16 parça), yem float/spoon, 5 tür `AFishVisual` ölçek + karar sonrası yok → `VISUAL OK` (`Lvl_Lake01`)
 - `pike.fishing.autotest 46` = savaş yok; `FCatchValidator` birim testleri (Ok / tür / göl / boy / ağırlık / süre / aralık / rate / öncelik) + canlı `bVerified` ile `BestLengthBySpecies` kapısı → `VALIDATOR OK` (harita gerekmez; autotest'te süre/rate kuralları kapalı, mod 46 canlı bölümü `bEnforce` ile açar)
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–46 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
-- Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest"`
+- `pike.fishing.autotest 47` = savaş yok; tür başına liderlik tablosu (yerel JSON `Saved/Leaderboards/AutoTest/`), sıralama/güncelleme/50 sınırı/kalıcılık/bozuk JSON, doğrulanmış Sat → tahta, doğrulanmamış girmez, Null → yerel arka uç, Tab **Boards** (8. sayfa, 5 tür sekmesi) → `BOARD OK` (`Lvl_Lake01`; gerçek `Saved/Leaderboards/*.json` ve `Profile.sav` dokunulmaz). Steam `WriteLeaderboards`/`ReadLeaderboardsAroundRank` **sınanmadı** (iskelet + log).
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–47 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest|LogPikeLeaderboard"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30/38/39/44 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
 - Harita seçimi: `Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02` (mod 39/44 için `Lvl_Lake03`)
 - Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21, 23, 33, 35 ve 41 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
 - Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç). Bite-off autotest'te kapalı (mod 31 hariç). Görevler autotest'te kapalı (mod 34–35 hariç). Açık su bölgeleri autotest'te kapalı (mod 44 hariç). Süre/rate yakalama doğrulaması autotest ve `pike.net.autotest` sırasında kapalı (mod 46 canlı `bEnforce` hariç); tür/boy/ağırlık kuralları her zaman açık.
 - Kayıt sürümü: **7** (tekne; v1–v6 yüklemede `EquippedItems` 6 slota tamamlanır + `boat_none`; quest/Leader davranışı aynı). Zaman/hava/aktivite kayda yazılmaz. `SpeciesRecords` kayda yazılmaz (TMap'lerden yüklemede yeniden üretilir).
-- Ekipman: 6 kategori (Rod/Reel/Line/Lure/Leader/Boat). Mod 11: Rod/Reel/Line/Leader=3, Lure=6, Boat=4. Tab sayfaları: Inventory → Shop → Map → Quests → Journal → Trophies.
+- Ekipman: 6 kategori (Rod/Reel/Line/Lure/Leader/Boat). Mod 11: Rod/Reel/Line/Leader=3, Lure=6, Boat=4. Tab sayfaları: Inventory → Shop → Map → Quests → Journal → Trophies → Online → Boards.
 - Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`, `pike.quest.day` (>0 ise görev gün numarası)
 
 ## Kalıcılık çiftleri art arda koşulmalı

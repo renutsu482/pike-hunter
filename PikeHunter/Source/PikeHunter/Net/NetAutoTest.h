@@ -25,6 +25,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPikeNetTest, Log, All);
  *          (GameInstance subsystems also survive; world subsystem is recreated).
  * Mode 5: FOUR — 1 host + 3 clients: concurrent fish, dual boat, disconnect/reconnect,
  *          host lake travel, full-room PreLogin reject. Statics survive ServerTravel.
+ * Mode 6: BOARD — host submits verified catch for client; client RPC fetch + local write reject.
  */
 UCLASS()
 class UNetAutoTestSubsystem : public UTickableWorldSubsystem
@@ -131,7 +132,13 @@ private:
 		ClientFourWaitTravel,
 		ClientFourAfterTravel,
 		ClientFourDisconnect,
-		ClientFourReconnect
+		ClientFourReconnect,
+
+		// Mode 6 host / client (leaderboard)
+		HostBoardSubmit,
+		HostBoardWaitClient,
+		ClientBoardRequest,
+		ClientBoardVerify
 	};
 
 	void TickHostBasic(float DeltaTime);
@@ -144,8 +151,11 @@ private:
 	void TickClientSession(float DeltaTime);
 	void TickHostFour(float DeltaTime);
 	void TickClientFour(float DeltaTime);
+	void TickHostBoard(float DeltaTime);
+	void TickClientBoard(float DeltaTime);
 	void SucceedSession();
 	void SucceedFour();
+	void SucceedBoard();
 	void FinishDoneReconnect();
 	void RunSessionUnitChecks();
 	void RunFullRoomUnitCheck();
@@ -231,6 +241,10 @@ private:
 	bool bFourBoatInputSent = false;
 	bool bFourDisembarkTried = false;
 	bool bFourHostLevelBoosted = false;
+	bool bBoardSubmitted = false;
+	bool bBoardRequestSent = false;
+	bool bBoardClientWriteTried = false;
+	FString BoardClientPlayerName;
 	double SessionFindStartedAt = 0.0;
 	double SessionLastFindAt = 0.0;
 

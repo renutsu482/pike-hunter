@@ -16,7 +16,7 @@ enum class EEquipmentCategory : uint8
 	Boat UMETA(DisplayName = "Boat")
 };
 
-/** Local Tab menu page (inventory / shop / map / quests / journal / trophies / online). Not replicated. */
+/** Local Tab menu page (inventory / shop / map / quests / journal / trophies / online / boards). Not replicated. */
 UENUM(BlueprintType)
 enum class EMenuPage : uint8
 {
@@ -26,11 +26,12 @@ enum class EMenuPage : uint8
 	Quests UMETA(DisplayName = "Quests"),
 	Journal UMETA(DisplayName = "Journal"),
 	Trophies UMETA(DisplayName = "Trophies"),
-	Online UMETA(DisplayName = "Online")
+	Online UMETA(DisplayName = "Online"),
+	Boards UMETA(DisplayName = "Boards")
 };
 
 /** Number of Tab menu pages (matches EMenuPage order). */
-static constexpr int32 MenuPageCount = 7;
+static constexpr int32 MenuPageCount = 8;
 
 /** Server → client result of a shop purchase attempt. */
 UENUM(BlueprintType)

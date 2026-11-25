@@ -2,6 +2,11 @@
 
 #include "Fishing/FishingComponent.h"
 #include "Competition/CatchValidator.h"
+#include "Competition/LeaderboardBackend.h"
+#include "Competition/LeaderboardSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Fishing/CatchScreenWidget.h"
 #include "Fishing/FishActivity.h"
 #include "Fishing/FishData.h"
@@ -474,6 +479,42 @@ void UFishingComponent::ReturnToIdleAfterDecision()
 	MarkFishingNetDirty();
 }
 
+void UFishingComponent::SubmitLastCatchToLeaderboard()
+{
+	if (!LastCatch.bVerified || LastCatch.LengthCm <= 0.f || LastCatch.SpeciesId.IsNone())
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_Client)
+	{
+		return;
+	}
+
+	UGameInstance* GI = World->GetGameInstance();
+	ULeaderboardSubsystem* Boards = GI ? GI->GetSubsystem<ULeaderboardSubsystem>() : nullptr;
+	if (!Boards)
+	{
+		return;
+	}
+
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const FString PlayerName = ULeaderboardSubsystem::ResolvePlayerNameForLeaderboard(OwnerPawn);
+
+	FName LakeId = NAME_None;
+	if (const FLakeDef* Lake = ULakeCatalog::GetCurrent(World))
+	{
+		LakeId = Lake->LakeId;
+	}
+	else if (const UPlayerProfileComponent* Profile = ResolveProfile())
+	{
+		LakeId = Profile->LastLakeId;
+	}
+
+	Boards->SubmitVerifiedCatch(PlayerName, LastCatch.SpeciesId, LastCatch.LengthCm, LakeId);
+}
+
 void UFishingComponent::ApplyLureVisualId(ALure* Lure) const
 {
 	if (!Lure)
@@ -596,6 +637,7 @@ void UFishingComponent::Server_SellFish_Implementation()
 	Profile->ApplySale(LastCatch, *Fish);
 	UE_LOG(LogPikeFishing, Log, TEXT("Decision: Sold (+%d coins, +%d xp)"), Coins, AwardedXp);
 
+	SubmitLastCatchToLeaderboard();
 	DestroyCaughtFishVisual(false);
 	ReturnToIdleAfterDecision();
 
@@ -651,6 +693,7 @@ void UFishingComponent::Server_TrophyFish_Implementation()
 		Profile->Trophies.Num(),
 		Capacity);
 
+	SubmitLastCatchToLeaderboard();
 	DestroyCaughtFishVisual(false);
 	ReturnToIdleAfterDecision();
 
@@ -697,6 +740,7 @@ void UFishingComponent::Server_ReleaseFish_Implementation()
 	Profile->ApplyRelease(LastCatch, *Fish);
 	UE_LOG(LogPikeFishing, Log, TEXT("Decision: Released (+%d xp)"), AwardedXp);
 
+	SubmitLastCatchToLeaderboard();
 	DestroyCaughtFishVisual(true);
 	ReturnToIdleAfterDecision();
 
@@ -3718,9 +3762,21 @@ void UFishingComponent::AutoTest_RunLake()
 		bOk = false;
 	}
 	Inventory->CycleMenuPage(+1);
+	if (Inventory->GetMenuPage() != EMenuPage::Boards)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext -> Boards"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(+1);
 	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
 	{
 		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PageNext wrap -> Inventory"));
+		bOk = false;
+	}
+	Inventory->CycleMenuPage(-1);
+	if (Inventory->GetMenuPage() != EMenuPage::Boards)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LAKE FAIL PagePrev -> Boards"));
 		bOk = false;
 	}
 	Inventory->CycleMenuPage(-1);
@@ -7267,6 +7323,250 @@ void UFishingComponent::AutoTest_RunValidator()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunBoards()
+{
+	UWorld* World = GetWorld();
+	UGameInstance* GI = World ? World->GetGameInstance() : nullptr;
+	ULeaderboardSubsystem* Boards = GI ? GI->GetSubsystem<ULeaderboardSubsystem>() : nullptr;
+	UInventoryComponent* Inventory = ResolveInventory();
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UFishSpeciesCatalog* SpeciesCat = UFishSpeciesCatalog::Get();
+	const UFishData* Pike = SpeciesCat ? SpeciesCat->Find(FName(TEXT("pike"))) : nullptr;
+
+	if (!Boards || !Inventory || !Profile || !Pike || !Boards->IsUsingLocalBackend())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOARD FAIL missing deps or not local backend"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOARD FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	// Fresh AutoTest directory; never touch Saved/Leaderboards/*.json.
+	{
+		FLocalFileLeaderboardBackend Clearer;
+		Clearer.ClearAutoTestDirectory();
+	}
+	Boards->Reload();
+
+	const FName PikeBoard = ULeaderboardSubsystem::BoardIdForSpecies(FName(TEXT("pike")));
+	Boards->SetLocalPlayerName(TEXT("You"));
+
+	// (a) empty
+	if (Boards->GetTop(PikeBoard, 10).Num() != 0 || Boards->GetRank(PikeBoard, TEXT("You")) != -1)
+	{
+		Fail(TEXT("a-empty"));
+	}
+
+	// (b) 12 players → top 10 descending; smaller update ignored; larger promotes; 50 cap
+	for (int32 i = 0; i < 12; ++i)
+	{
+		const FString Name = FString::Printf(TEXT("P%d"), i);
+		Boards->SubmitVerifiedCatch(Name, FName(TEXT("pike")), 50.f + static_cast<float>(i), FName(TEXT("lake_01")));
+	}
+	{
+		const TArray<FLeaderboardEntry> Top = Boards->GetTop(PikeBoard, 10);
+		if (Top.Num() != 10)
+		{
+			Fail(TEXT("b-top10 count"));
+		}
+		else
+		{
+			for (int32 i = 0; i < Top.Num(); ++i)
+			{
+				const float Want = 61.f - static_cast<float>(i); // P11=61 ... P2=52
+				if (!FMath::IsNearlyEqual(Top[i].Value, Want, 0.01f))
+				{
+					Fail(*FString::Printf(TEXT("b-order[%d] %.1f want %.1f"), i, Top[i].Value, Want));
+					break;
+				}
+			}
+			// P0=50 and P1=51 should be truncated from top 10
+			if (Boards->GetRank(PikeBoard, TEXT("P0")) != 12 || Boards->GetRank(PikeBoard, TEXT("P1")) != 11)
+			{
+				Fail(TEXT("b-rank 11/12"));
+			}
+		}
+	}
+
+	Boards->SubmitVerifiedCatch(TEXT("P11"), FName(TEXT("pike")), 40.f, FName(TEXT("lake_01")));
+	if (!FMath::IsNearlyEqual(Boards->GetTop(PikeBoard, 1)[0].Value, 61.f, 0.01f))
+	{
+		Fail(TEXT("b-smaller ignored"));
+	}
+	Boards->SubmitVerifiedCatch(TEXT("P11"), FName(TEXT("pike")), 90.f, FName(TEXT("lake_01")));
+	{
+		const TArray<FLeaderboardEntry> Top = Boards->GetTop(PikeBoard, 1);
+		if (Top.Num() != 1 || Top[0].PlayerName != TEXT("P11") || !FMath::IsNearlyEqual(Top[0].Value, 90.f, 0.01f))
+		{
+			Fail(TEXT("b-larger promote"));
+		}
+		if (Boards->GetRank(PikeBoard, TEXT("P11")) != 1)
+		{
+			Fail(TEXT("b-single row"));
+		}
+	}
+
+	{
+		FLocalFileLeaderboardBackend Clearer;
+		Clearer.ClearAutoTestDirectory();
+		Boards->Reload();
+		for (int32 i = 0; i < 60; ++i)
+		{
+			Boards->SubmitVerifiedCatch(
+				FString::Printf(TEXT("Cap%d"), i),
+				FName(TEXT("pike")),
+				100.f + static_cast<float>(i),
+				FName(TEXT("lake_01")));
+		}
+		Boards->Reload();
+		const TArray<FLeaderboardEntry> All = Boards->GetTop(PikeBoard, 50);
+		if (All.Num() != 50)
+		{
+			Fail(*FString::Printf(TEXT("b-cap50 got %d"), All.Num()));
+		}
+	}
+
+	// (c) persistence + corrupt JSON
+	{
+		const TArray<FLeaderboardEntry> Before = Boards->GetTop(PikeBoard, 5);
+		Boards->Reload();
+		const TArray<FLeaderboardEntry> After = Boards->GetTop(PikeBoard, 5);
+		if (Before.Num() != After.Num())
+		{
+			Fail(TEXT("c-persist count"));
+		}
+		else
+		{
+			for (int32 i = 0; i < Before.Num(); ++i)
+			{
+				if (Before[i].PlayerName != After[i].PlayerName
+					|| !FMath::IsNearlyEqual(Before[i].Value, After[i].Value, 0.01f))
+				{
+					Fail(TEXT("c-persist values"));
+					break;
+				}
+			}
+		}
+
+		const FString BadPath = FPaths::ProjectSavedDir() / TEXT("Leaderboards/AutoTest/best_length_perch.json");
+		FFileHelper::SaveStringToFile(TEXT("{not json"), *BadPath);
+		Boards->Reload();
+		if (Boards->GetTop(ULeaderboardSubsystem::BoardIdForSpecies(FName(TEXT("perch"))), 10).Num() != 0)
+		{
+			Fail(TEXT("c-corrupt"));
+		}
+	}
+
+	// (d) live sell → board row; unverified fight-too-short → no board change
+	{
+		FLocalFileLeaderboardBackend Clearer;
+		Clearer.ClearAutoTestDirectory();
+		Boards->Reload();
+
+		ActiveFishData = Pike;
+		PendingSizeAlpha = 0.5f;
+		BuildLastCatch(10.f);
+		const float LiveLen = LastCatch.LengthCm;
+		if (!LastCatch.bVerified)
+		{
+			Fail(TEXT("d-live verified"));
+		}
+		else
+		{
+			State = EFishingState::CatchScreen;
+			Server_SellFish_Implementation();
+			Boards->SetLocalPlayerName(TEXT("You"));
+			const TArray<FLeaderboardEntry> Top = Boards->GetTop(PikeBoard, 10);
+			const int32 Rank = Boards->GetRank(PikeBoard, TEXT("You"));
+			if (Rank != 1 || Top.Num() < 1 || !FMath::IsNearlyEqual(Top[0].Value, LiveLen, 0.01f))
+			{
+				Fail(*FString::Printf(TEXT("d-live board rank=%d rows=%d"), Rank, Top.Num()));
+			}
+		}
+
+		bAutoTestEnforceCatchRules = true;
+		PendingSizeAlpha = 0.95f;
+		BuildLastCatch(2.f);
+		if (LastCatch.bVerified || LastCatch.ValidationResult != ECatchValidation::FightTooShort)
+		{
+			Fail(TEXT("d-unverified expect FightTooShort"));
+		}
+		else
+		{
+			const int32 Before = Boards->GetTop(PikeBoard, 50).Num();
+			SubmitLastCatchToLeaderboard();
+			const int32 After = Boards->GetTop(PikeBoard, 50).Num();
+			if (After != Before)
+			{
+				Fail(TEXT("d-unverified entered board"));
+			}
+		}
+		bAutoTestEnforceCatchRules = false;
+		ActiveFishData = nullptr;
+		NetTest_CancelToIdle();
+	}
+
+	// (e) SelectBackend local under Null
+	if (!Boards->IsUsingLocalBackend() || Boards->SelectBackend() == nullptr)
+	{
+		Fail(TEXT("e-SelectBackend"));
+	}
+
+	// (f) menu: page 8 Boards, 8-page wrap, species tabs cycle 5
+	Inventory->ToggleMenu();
+	for (int32 i = 0; i < 7; ++i)
+	{
+		Inventory->CycleMenuPage(+1);
+	}
+	if (Inventory->GetMenuPage() != EMenuPage::Boards)
+	{
+		Fail(TEXT("f-not Boards"));
+	}
+	Inventory->CycleMenuPage(+1);
+	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
+	{
+		Fail(TEXT("f-wrap"));
+	}
+	Inventory->CycleMenuPage(-1);
+	if (Inventory->GetMenuPage() != EMenuPage::Boards)
+	{
+		Fail(TEXT("f-back Boards"));
+	}
+	for (int32 i = 0; i < 5; ++i)
+	{
+		if (Inventory->GetBoardsSpeciesIndex() != i)
+		{
+			Fail(*FString::Printf(TEXT("f-species %d"), i));
+			break;
+		}
+		Inventory->MenuMove(+1, 0);
+	}
+	if (Inventory->GetBoardsSpeciesIndex() != 0)
+	{
+		Fail(TEXT("f-species wrap"));
+	}
+	Inventory->MenuClose();
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: BOARD OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOARD FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_RunQuest()
 {
 	UQuestComponent* Quests = GetOwner()
@@ -7998,17 +8298,18 @@ void UFishingComponent::AutoTest_RunJournal()
 	}
 	Inventory->MenuClose();
 
-	// PageNext ×7 wraps; PagePrev reverses (7 pages including Online).
+	// PageNext ×8 wraps; PagePrev reverses (8 pages including Online + Boards).
 	Inventory->ToggleMenu();
 	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
 	{
 		Fail(TEXT("menu open not Inventory"));
 	}
-	const EMenuPage ForwardOrder[7] = {
+	const EMenuPage ForwardOrder[8] = {
 		EMenuPage::Shop, EMenuPage::Map, EMenuPage::Quests,
-		EMenuPage::Journal, EMenuPage::Trophies, EMenuPage::Online, EMenuPage::Inventory
+		EMenuPage::Journal, EMenuPage::Trophies, EMenuPage::Online, EMenuPage::Boards,
+		EMenuPage::Inventory
 	};
-	for (int32 i = 0; i < 7; ++i)
+	for (int32 i = 0; i < 8; ++i)
 	{
 		Inventory->CycleMenuPage(+1);
 		if (Inventory->GetMenuPage() != ForwardOrder[i])
@@ -8016,11 +8317,11 @@ void UFishingComponent::AutoTest_RunJournal()
 			Fail(*FString::Printf(TEXT("PageNext step %d"), i));
 		}
 	}
-	const EMenuPage BackwardOrder[7] = {
-		EMenuPage::Online, EMenuPage::Trophies, EMenuPage::Journal, EMenuPage::Quests,
-		EMenuPage::Map, EMenuPage::Shop, EMenuPage::Inventory
+	const EMenuPage BackwardOrder[8] = {
+		EMenuPage::Boards, EMenuPage::Online, EMenuPage::Trophies, EMenuPage::Journal,
+		EMenuPage::Quests, EMenuPage::Map, EMenuPage::Shop, EMenuPage::Inventory
 	};
-	for (int32 i = 0; i < 7; ++i)
+	for (int32 i = 0; i < 8; ++i)
 	{
 		Inventory->CycleMenuPage(-1);
 		if (Inventory->GetMenuPage() != BackwardOrder[i])
@@ -8917,6 +9218,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestValidatorQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running catch validator checks"));
 					AutoTest_RunValidator();
+				}
+			}
+			else if (AutoTestMode == 47)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestBoardsQueued)
+				{
+					bAutoTestBoardsQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running leaderboard checks"));
+					AutoTest_RunBoards();
 				}
 			}
 			else

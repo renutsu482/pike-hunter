@@ -325,6 +325,9 @@ protected:
 	/** After a catch decision: clear fight readouts and return to Idle. */
 	void ReturnToIdleAfterDecision();
 
+	/** Server: push verified LastCatch onto the leaderboard (Sell/Trophy/Release). */
+	void SubmitLastCatchToLeaderboard();
+
 	/** Server: spawn AFishVisual in front of the owner from LastCatch. */
 	void SpawnCaughtFishVisual();
 
@@ -452,6 +455,9 @@ protected:
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
+	/** Auto-test mode 47: leaderboards unit + live sell + Boards menu (AutoTest dir). */
+	void AutoTest_RunBoards();
+
 	/** Auto-test mode 34: quest catalog, daily pick, events, day roll, save v6, Quests menu (leaves slot). */
 	void AutoTest_RunQuest();
 
@@ -569,6 +575,7 @@ protected:
 	bool bAutoTestOffshoreZoneQueued = false;
 	bool bAutoTestVisualsQueued = false;
 	bool bAutoTestValidatorQueued = false;
+	bool bAutoTestBoardsQueued = false;
 	/** Mode 46 live section: force timing/rate rules even while autotest is active. */
 	bool bAutoTestEnforceCatchRules = false;
 	bool bAutoTestQuestQueued = false;

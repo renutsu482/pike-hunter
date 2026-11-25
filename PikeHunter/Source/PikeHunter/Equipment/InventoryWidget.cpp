@@ -2,6 +2,7 @@
 
 #include "Equipment/InventoryWidget.h"
 #include "Boats/BoatCatalog.h"
+#include "Competition/LeaderboardSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryComponent.h"
@@ -208,14 +209,73 @@ namespace InventoryWidgetPrivate
 				? FString::Printf(TEXT("[%s]"), Label)
 				: FString(Label);
 		};
-		return FString::Printf(TEXT("%s  %s  %s  %s  %s  %s  %s"),
+		return FString::Printf(TEXT("%s  %s  %s  %s  %s  %s  %s  %s"),
 			*Mark(EMenuPage::Inventory, TEXT("inv")),
 			*Mark(EMenuPage::Shop, TEXT("shop")),
 			*Mark(EMenuPage::Map, TEXT("map")),
 			*Mark(EMenuPage::Quests, TEXT("quests")),
 			*Mark(EMenuPage::Journal, TEXT("journal")),
 			*Mark(EMenuPage::Trophies, TEXT("trophies")),
-			*Mark(EMenuPage::Online, TEXT("online")));
+			*Mark(EMenuPage::Online, TEXT("online")),
+			*Mark(EMenuPage::Boards, TEXT("boards")));
+	}
+
+	FText BoardsSpeciesTitle(FName SpeciesId)
+	{
+		if (SpeciesId == FName(TEXT("pike")))
+		{
+			return NSLOCTEXT("Inventory", "BoardPike", "Northern Pike");
+		}
+		if (SpeciesId == FName(TEXT("perch")))
+		{
+			return NSLOCTEXT("Inventory", "BoardPerch", "European Perch");
+		}
+		if (SpeciesId == FName(TEXT("zander")))
+		{
+			return NSLOCTEXT("Inventory", "BoardZander", "Zander");
+		}
+		if (SpeciesId == FName(TEXT("carp")))
+		{
+			return NSLOCTEXT("Inventory", "BoardCarp", "Common Carp");
+		}
+		if (SpeciesId == FName(TEXT("catfish")))
+		{
+			return NSLOCTEXT("Inventory", "BoardCatfish", "Wels Catfish");
+		}
+		return FText::FromName(SpeciesId);
+	}
+
+	FString LakeShortName(FName LakeId)
+	{
+		if (const ULakeCatalog* Lakes = ULakeCatalog::Get())
+		{
+			if (const FLakeDef* Def = Lakes->Find(LakeId))
+			{
+				return Def->DisplayName.ToString();
+			}
+		}
+		return LakeId.IsNone() ? TEXT("-") : LakeId.ToString();
+	}
+
+	FLinearColor BoardRowColor(int32 Rank1Based, bool bLocal)
+	{
+		if (bLocal)
+		{
+			return FLinearColor(0.35f, 0.75f, 1.f);
+		}
+		if (Rank1Based == 1)
+		{
+			return FLinearColor(1.f, 0.84f, 0.2f); // gold
+		}
+		if (Rank1Based == 2)
+		{
+			return FLinearColor(0.75f, 0.75f, 0.8f); // silver
+		}
+		if (Rank1Based == 3)
+		{
+			return FLinearColor(0.8f, 0.5f, 0.25f); // bronze
+		}
+		return FLinearColor::White;
 	}
 
 	FText OnlineStatusLine(const UPikeSessionSubsystem* Sess, UWorld* World)
@@ -430,6 +490,7 @@ void UInventoryWidget::RefreshTexts()
 	const bool bJournal = Page == EMenuPage::Journal;
 	const bool bTrophies = Page == EMenuPage::Trophies;
 	const bool bOnline = Page == EMenuPage::Online;
+	const bool bBoards = Page == EMenuPage::Boards;
 
 	int32 Coins = 0;
 	int32 Level = 1;
@@ -516,6 +577,16 @@ void UInventoryWidget::RefreshTexts()
 			UGameInstance* GI = Inv->GetWorld() ? Inv->GetWorld()->GetGameInstance() : nullptr;
 			const UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr;
 			TabText->SetText(InventoryWidgetPrivate::OnlineStatusLine(Sess, Inv->GetWorld()));
+			TabText->SetVisibility(EVisibility::Visible);
+		}
+		else if (bBoards)
+		{
+			const TArray<FName>& SpeciesOrder = ULeaderboardSubsystem::GetSpeciesOrder();
+			const int32 Si = Inv->GetBoardsSpeciesIndex();
+			const FName SpeciesId = SpeciesOrder.IsValidIndex(Si) ? SpeciesOrder[Si] : NAME_None;
+			TabText->SetText(FText::Format(
+				NSLOCTEXT("Inventory", "BoardSpeciesTab", "< {0} >"),
+				InventoryWidgetPrivate::BoardsSpeciesTitle(SpeciesId)));
 			TabText->SetVisibility(EVisibility::Visible);
 		}
 		else
@@ -1077,6 +1148,84 @@ void UInventoryWidget::RefreshTexts()
 			DetailStatsText->SetText(InventoryWidgetPrivate::OnlineStatusLine(Sess, Inv->GetWorld()));
 		}
 	}
+	else if (bBoards)
+	{
+		const TArray<FLeaderboardEntry>& Rows = Inv->GetCachedLeaderboard();
+		if (Rows.Num() == 0)
+		{
+			for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+			{
+				if (!ItemRowTexts[i].IsValid())
+				{
+					continue;
+				}
+				if (i == 0)
+				{
+					ItemRowTexts[i]->SetText(NSLOCTEXT("Inventory", "BoardEmpty", "No records yet."));
+					ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(FLinearColor(0.7f, 0.7f, 0.7f)));
+				}
+				else
+				{
+					ItemRowTexts[i]->SetText(FText::GetEmpty());
+				}
+			}
+			if (DetailTitleText.IsValid())
+			{
+				DetailTitleText->SetText(NSLOCTEXT("Inventory", "BoardTitle", "Leaderboards"));
+			}
+			if (DetailDescText.IsValid())
+			{
+				DetailDescText->SetText(NSLOCTEXT("Inventory", "BoardEmptyDetail",
+					"Verified catches appear here (best length per species)."));
+			}
+			if (DetailStatsText.IsValid())
+			{
+				DetailStatsText->SetText(FText::GetEmpty());
+			}
+		}
+		else
+		{
+			for (int32 i = 0; i < ItemRowTexts.Num(); ++i)
+			{
+				if (!ItemRowTexts[i].IsValid())
+				{
+					continue;
+				}
+				if (!Rows.IsValidIndex(i))
+				{
+					ItemRowTexts[i]->SetText(FText::GetEmpty());
+					continue;
+				}
+				const FLeaderboardEntry& E = Rows[i];
+				const int32 Rank = i + 1;
+				const FString Line = FString::Printf(TEXT("%d. %s  %.1f cm  %s"),
+					Rank,
+					*E.PlayerName,
+					E.Value,
+					*InventoryWidgetPrivate::LakeShortName(E.LakeId));
+				ItemRowTexts[i]->SetText(FText::FromString(Line));
+				ItemRowTexts[i]->SetColorAndOpacity(FSlateColor(
+					InventoryWidgetPrivate::BoardRowColor(Rank, E.bIsLocalPlayer)));
+			}
+
+			if (DetailTitleText.IsValid())
+			{
+				const TArray<FName>& SpeciesOrder = ULeaderboardSubsystem::GetSpeciesOrder();
+				const int32 Si = Inv->GetBoardsSpeciesIndex();
+				const FName SpeciesId = SpeciesOrder.IsValidIndex(Si) ? SpeciesOrder[Si] : NAME_None;
+				DetailTitleText->SetText(InventoryWidgetPrivate::BoardsSpeciesTitle(SpeciesId));
+			}
+			if (DetailDescText.IsValid())
+			{
+				DetailDescText->SetText(NSLOCTEXT("Inventory", "BoardDetail",
+					"Best verified length (cm). Your row is highlighted."));
+			}
+			if (DetailStatsText.IsValid())
+			{
+				DetailStatsText->SetText(FText::GetEmpty());
+			}
+		}
+	}
 	else
 	{
 		const TArray<const FEquipmentDef*> Items = Inv->GetMenuItems();
@@ -1237,6 +1386,11 @@ void UInventoryWidget::RefreshTexts()
 		{
 			HintText->SetText(NSLOCTEXT("Inventory", "OnlineHint",
 				"Enter/A: host / find / join / leave   Backspace: leave or close"));
+		}
+		else if (bBoards)
+		{
+			HintText->SetText(NSLOCTEXT("Inventory", "BoardHint",
+				"Left/Right: species   Top 10 best verified length"));
 		}
 		else if (bMap)
 		{
