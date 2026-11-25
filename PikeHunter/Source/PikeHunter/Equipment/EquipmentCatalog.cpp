@@ -237,6 +237,48 @@ UEquipmentCatalog::UEquipmentCatalog()
 			"Wire leader stops bite-offs but spooks fish.");
 		Items.Add(Def);
 	}
+
+	// Boats: Stats stay neutral; movement lives in UBoatCatalog.
+	{
+		FEquipmentDef Def = MakeDef(
+			FName(TEXT("boat_none")), TEXT("On Foot"),
+			TEXT("No boat. Fish from the shore."),
+			EEquipmentCategory::Boat, 0, 1, FEquipmentStats());
+		Def.DisplayName = NSLOCTEXT("Equipment", "BoatNoneName", "On Foot");
+		Def.Description = NSLOCTEXT("Equipment", "BoatNoneDesc",
+			"No boat. Fish from the shore.");
+		Items.Add(Def);
+	}
+	{
+		FEquipmentDef Def = MakeDef(
+			FName(TEXT("boat_rowboat")), TEXT("Rowboat"),
+			TEXT("Slow and quiet. Reaches the middle of small lakes."),
+			EEquipmentCategory::Boat, 250, 3, FEquipmentStats());
+		Def.DisplayName = NSLOCTEXT("Equipment", "BoatRowboatName", "Rowboat");
+		Def.Description = NSLOCTEXT("Equipment", "BoatRowboatDesc",
+			"Slow and quiet. Reaches the middle of small lakes.");
+		Items.Add(Def);
+	}
+	{
+		FEquipmentDef Def = MakeDef(
+			FName(TEXT("boat_motor")), TEXT("Motor Boat"),
+			TEXT("Fast. Opens the deeper parts of every lake."),
+			EEquipmentCategory::Boat, 900, 6, FEquipmentStats());
+		Def.DisplayName = NSLOCTEXT("Equipment", "BoatMotorName", "Motor Boat");
+		Def.Description = NSLOCTEXT("Equipment", "BoatMotorDesc",
+			"Fast. Opens the deeper parts of every lake.");
+		Items.Add(Def);
+	}
+	{
+		FEquipmentDef Def = MakeDef(
+			FName(TEXT("boat_cruiser")), TEXT("Cruiser"),
+			TEXT("Big and stable. The deep lake's best spots."),
+			EEquipmentCategory::Boat, 2500, 10, FEquipmentStats());
+		Def.DisplayName = NSLOCTEXT("Equipment", "BoatCruiserName", "Cruiser");
+		Def.Description = NSLOCTEXT("Equipment", "BoatCruiserDesc",
+			"Big and stable. The deep lake's best spots.");
+		Items.Add(Def);
+	}
 }
 
 const UEquipmentCatalog* UEquipmentCatalog::Get()

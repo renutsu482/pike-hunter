@@ -48,14 +48,16 @@ Modlar:
 - `pike.fishing.autotest 37` = savaş yok; göle özel hava ağırlıkları (`PickNext(lake)`) + `LastLakeId` senkronu → `LAKEWEATHER OK` (her haritada)
 - `pike.fishing.autotest 38` = savaş yok; **yalnız `Lvl_Lake02`** (yanlış harita veya harita yoksa `LAKE02 SKIP`, başarısız sayılmaz) → `GetCurrent=lake_02`, başlangıç hava `fog`, spoon tür karışımı, PlayerStart + `FishingWater` → `LAKE02 OK`
 - `pike.fishing.autotest 39` = savaş yok; **yalnız `Lvl_Lake03`** (yanlış/yoksa `LAKE03 SKIP`) → `GetCurrent=lake_03`, perch yok, `bait_deadfish` ile catfish > %35, hava `clear`, `FishingWater` → `LAKE03 OK`
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–39 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 40` = savaş yok; Boat katalog / mağaza / v6→v7 + v4 migration / menü → `BOAT OK` (slotu **silmeden** bırakır; `boat_motor` sahip+kuşanılmış)
+- `pike.fishing.autotest 41` = savaş yok; **ayrı süreçte**, mod 40'ın bıraktığı tekne kalıcılığı → `BOAT PERSIST OK`
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–41 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30/38/39 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
 - Harita seçimi: `Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02` (mod 39 için `Lvl_Lake03`)
-- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21, 23, 33 ve 35 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
+- Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21, 23, 33, 35 ve 41 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
 - Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç). Bite-off autotest'te kapalı (mod 31 hariç). Görevler autotest'te kapalı (mod 34–35 hariç).
-- Kayıt sürümü: **6** (görevler; v1–v5 yüklemede quest durumu boş, para/XP/envanter korunur; Leader v5 davranışı aynı). Zaman/hava/aktivite kayda yazılmaz. `SpeciesRecords` kayda yazılmaz (TMap'lerden yüklemede yeniden üretilir).
-- Ekipman: 5 kategori (Rod/Reel/Line/Lure/Leader). Mod 11 kategori başına Rod/Reel/Line/Leader=3, Lure=6 öğe bekler. Tab sayfaları: Inventory → Shop → Map → Quests → Journal → Trophies.
+- Kayıt sürümü: **7** (tekne; v1–v6 yüklemede `EquippedItems` 6 slota tamamlanır + `boat_none`; quest/Leader davranışı aynı). Zaman/hava/aktivite kayda yazılmaz. `SpeciesRecords` kayda yazılmaz (TMap'lerden yüklemede yeniden üretilir).
+- Ekipman: 6 kategori (Rod/Reel/Line/Lure/Leader/Boat). Mod 11: Rod/Reel/Line/Leader=3, Lure=6, Boat=4. Tab sayfaları: Inventory → Shop → Map → Quests → Journal → Trophies.
 - Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`, `pike.quest.day` (>0 ise görev gün numarası)
 
 ## Kalıcılık çiftleri art arda koşulmalı
@@ -73,6 +75,7 @@ Kalıcılık çiftleri **art arda** koşulmalı (22→23, 34→35, …). Araya b
 | 22 | 23 | `LAKE OK` → `LAKE PERSIST OK` |
 | 32 | 33 | `LEADER OK` → `LEADER PERSIST OK` |
 | 34 | 35 | `QUEST OK` → `QUEST PERSIST OK` |
+| 40 | 41 | `BOAT OK` → `BOAT PERSIST OK` |
 
 Not: Autotest açıkken BeginPlay `LastLakeId`'yi mevcut haritadan senkronlamaz; mod 37 `SyncLastLakeIdFromWorld()`'ü kendisi çağırır.
 
@@ -506,6 +509,18 @@ AutoTest: DONE
 & "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 35"
 # DONE → QUEST PERSIST OK
 ```
+
+## Tekne kalıcılığı (mod 40 → sonra ayrı süreçte mod 41)
+
+```powershell
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 40"
+# DONE → BOAT OK
+
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 41"
+# DONE → BOAT PERSIST OK
+```
+
+Beklenen (40): 6 kategori, Boat 4 öğe, `boat_none` starter; `UBoatCatalog` 3 tekne (none yok), hız sıralaması rowboat < motor < cruiser; Lv1'de rowboat `LevelTooLow`, para yetmezse `NotEnoughCoins`, yeterliyse alır; `boat_motor` kuşan → `GetEquippedBoatDef()->bMotorized`; v6 (5 slot) ve v4 (4 slot) → 6 + `boat_none`; menü Sağ ile Boat, 6 kategori döngüsel.
 
 ## Journal / Trophies (mod 36)
 

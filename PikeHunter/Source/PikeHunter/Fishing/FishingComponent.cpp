@@ -9,6 +9,7 @@
 #include "Fishing/FishingRodData.h"
 #include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
+#include "Boats/BoatCatalog.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/EquipmentTypes.h"
 #include "Equipment/InventoryComponent.h"
@@ -39,7 +40,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist, 34=quests, 35=quest persist (after 34), 36=journal/trophies, 37=lake weather weights, 38=lake02 map, 39=lake03 map"),
+	TEXT("0=off, 1=escape, 2=hook then DONE, 3=good fight bot Sell, 4=passive FishLost, 5=hard LineBroken, 6=good fight bot Release, 7=good fight bot Trophy, 8=economy unit test, 9=save/load in-process, 10=persist across process (after 9), 11=inventory unit test, 12=inventory persist (after 11), 13=pacing sim, 14=shop unit test, 15=shop persist (after 14), 16=tackle sim starter/mid/pro, 17=tackle live mid gear, 18=perch fight Sell, 19=zander fight Sell, 20=species mix+stats, 21=species persist (after 20), 22=lake catalog+menu, 23=lake persist (after 22), 24=time/weather, 25=time/weather net, 26=activity math, 27=activity live, 28=species5, 29=fightsim carp/catfish, 30=species5 live, 31=bite-off sim, 32=leader, 33=leader persist, 34=quests, 35=quest persist (after 34), 36=journal/trophies, 37=lake weather weights, 38=lake02 map, 39=lake03 map, 40=boat catalog+shop, 41=boat persist (after 40)"),
 	ECVF_Default);
 #endif
 
@@ -1595,12 +1596,20 @@ void UFishingComponent::AutoTest_RunInventory()
 
 	bool bOk = true;
 
-	// Rod/Reel/Line stay at 3 items; Lure has 6 (3 artificial + 3 natural baits).
+	// Rod/Reel/Line/Leader=3; Lure=6 (3 artificial + 3 natural); Boat=4.
 	for (int32 i = 0; i < EquipmentCategoryCount; ++i)
 	{
 		const EEquipmentCategory Category = static_cast<EEquipmentCategory>(i);
 		const TArray<const FEquipmentDef*> Items = Catalog->GetByCategory(Category);
-		const int32 Expected = (Category == EEquipmentCategory::Lure) ? 6 : 3;
+		int32 Expected = 3;
+		if (Category == EEquipmentCategory::Lure)
+		{
+			Expected = 6;
+		}
+		else if (Category == EEquipmentCategory::Boat)
+		{
+			Expected = 4;
+		}
 		if (Items.Num() != Expected)
 		{
 			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL category %d count %d (expected %d)"),
@@ -1614,24 +1623,28 @@ void UFishingComponent::AutoTest_RunInventory()
 	const FName StarterLine = Catalog->GetStarterId(EEquipmentCategory::Line);
 	const FName StarterLure = Catalog->GetStarterId(EEquipmentCategory::Lure);
 	const FName StarterLeader = Catalog->GetStarterId(EEquipmentCategory::Leader);
+	const FName StarterBoat = Catalog->GetStarterId(EEquipmentCategory::Boat);
 
 	if (Inventory->GetEquipped(EEquipmentCategory::Rod) != StarterRod
 		|| Inventory->GetEquipped(EEquipmentCategory::Reel) != StarterReel
 		|| Inventory->GetEquipped(EEquipmentCategory::Line) != StarterLine
 		|| Inventory->GetEquipped(EEquipmentCategory::Lure) != StarterLure
 		|| Inventory->GetEquipped(EEquipmentCategory::Leader) != StarterLeader
+		|| Inventory->GetEquipped(EEquipmentCategory::Boat) != StarterBoat
 		|| !Inventory->OwnsItem(StarterRod)
 		|| !Inventory->OwnsItem(StarterReel)
 		|| !Inventory->OwnsItem(StarterLine)
 		|| !Inventory->OwnsItem(StarterLure)
-		|| !Inventory->OwnsItem(StarterLeader))
+		|| !Inventory->OwnsItem(StarterLeader)
+		|| !Inventory->OwnsItem(StarterBoat))
 	{
-		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL starter loadout rod=%s reel=%s line=%s lure=%s leader=%s"),
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL starter loadout rod=%s reel=%s line=%s lure=%s leader=%s boat=%s"),
 			*Inventory->GetEquipped(EEquipmentCategory::Rod).ToString(),
 			*Inventory->GetEquipped(EEquipmentCategory::Reel).ToString(),
 			*Inventory->GetEquipped(EEquipmentCategory::Line).ToString(),
 			*Inventory->GetEquipped(EEquipmentCategory::Lure).ToString(),
-			*Inventory->GetEquipped(EEquipmentCategory::Leader).ToString());
+			*Inventory->GetEquipped(EEquipmentCategory::Leader).ToString(),
+			*Inventory->GetEquipped(EEquipmentCategory::Boat).ToString());
 		bOk = false;
 	}
 
@@ -1661,7 +1674,8 @@ void UFishingComponent::AutoTest_RunInventory()
 		|| Inventory->GetEquipped(EEquipmentCategory::Reel) != StarterReel
 		|| Inventory->GetEquipped(EEquipmentCategory::Line) != StarterLine
 		|| Inventory->GetEquipped(EEquipmentCategory::Lure) != StarterLure
-		|| Inventory->GetEquipped(EEquipmentCategory::Leader) != StarterLeader)
+		|| Inventory->GetEquipped(EEquipmentCategory::Leader) != StarterLeader
+		|| Inventory->GetEquipped(EEquipmentCategory::Boat) != StarterBoat)
 	{
 		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INVENTORY FAIL other categories changed after equipping rod"));
 		bOk = false;
@@ -1722,16 +1736,18 @@ void UFishingComponent::AutoTest_RunInventory()
 				|| Inventory->GetEquipped(EEquipmentCategory::Line) != StarterLine
 				|| Inventory->GetEquipped(EEquipmentCategory::Lure) != StarterLure
 				|| Inventory->GetEquipped(EEquipmentCategory::Leader) != StarterLeader
+				|| Inventory->GetEquipped(EEquipmentCategory::Boat) != StarterBoat
 				|| Inventory->OwnsItem(RodTrail)
 				|| Inventory->OwnsItem(ReelSmooth))
 			{
 				UE_LOG(LogPikeFishing, Error,
-					TEXT("AutoTest: MIGRATION FAIL equipped rod=%s reel=%s line=%s lure=%s leader=%s ownedTrail=%d ownedSmooth=%d"),
+					TEXT("AutoTest: MIGRATION FAIL equipped rod=%s reel=%s line=%s lure=%s leader=%s boat=%s ownedTrail=%d ownedSmooth=%d"),
 					*Inventory->GetEquipped(EEquipmentCategory::Rod).ToString(),
 					*Inventory->GetEquipped(EEquipmentCategory::Reel).ToString(),
 					*Inventory->GetEquipped(EEquipmentCategory::Line).ToString(),
 					*Inventory->GetEquipped(EEquipmentCategory::Lure).ToString(),
 					*Inventory->GetEquipped(EEquipmentCategory::Leader).ToString(),
+					*Inventory->GetEquipped(EEquipmentCategory::Boat).ToString(),
 					Inventory->OwnsItem(RodTrail) ? 1 : 0,
 					Inventory->OwnsItem(ReelSmooth) ? 1 : 0);
 				bMigrationOk = false;
@@ -4554,9 +4570,10 @@ void UFishingComponent::AutoTest_RunLeader()
 
 	bool bOk = true;
 
-	if (EquipmentCategoryCount != 5)
+	// Step 4.1 added Boat → 6 categories; Leader still expects 3 items in its slot.
+	if (EquipmentCategoryCount != 6)
 	{
-		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL EquipmentCategoryCount=%d (want 5)"),
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL EquipmentCategoryCount=%d (want 6)"),
 			EquipmentCategoryCount);
 		bOk = false;
 	}
@@ -4565,7 +4582,15 @@ void UFishingComponent::AutoTest_RunLeader()
 	{
 		const EEquipmentCategory Category = static_cast<EEquipmentCategory>(i);
 		const TArray<const FEquipmentDef*> Items = Catalog->GetByCategory(Category);
-		const int32 Expected = (Category == EEquipmentCategory::Lure) ? 6 : 3;
+		int32 Expected = 3;
+		if (Category == EEquipmentCategory::Lure)
+		{
+			Expected = 6;
+		}
+		else if (Category == EEquipmentCategory::Boat)
+		{
+			Expected = 4;
+		}
 		if (Items.Num() != Expected)
 		{
 			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LEADER FAIL category %d count %d (expected %d)"),
@@ -4685,15 +4710,18 @@ void UFishingComponent::AutoTest_RunLeader()
 			{
 				bOk = false;
 			}
-			else if (Inventory->EquippedItems.Num() != 5
+			// v4 (4 slots) → pad Leader + Boat → 6 equipped slots.
+			else if (Inventory->EquippedItems.Num() != 6
 				|| Inventory->GetEquipped(EEquipmentCategory::Leader) != LeaderMono
 				|| !Inventory->OwnsItem(LeaderMono)
+				|| Inventory->GetEquipped(EEquipmentCategory::Boat) != FName(TEXT("boat_none"))
 				|| Inventory->GetEquipped(EEquipmentCategory::Rod) != FName(TEXT("rod_starter")))
 			{
 				UE_LOG(LogPikeFishing, Error,
-					TEXT("AutoTest: LEADER FAIL v4 migration equippedNum=%d leader=%s ownedMono=%d"),
+					TEXT("AutoTest: LEADER FAIL v4 migration equippedNum=%d leader=%s boat=%s ownedMono=%d"),
 					Inventory->EquippedItems.Num(),
 					*Inventory->GetEquipped(EEquipmentCategory::Leader).ToString(),
+					*Inventory->GetEquipped(EEquipmentCategory::Boat).ToString(),
 					Inventory->OwnsItem(LeaderMono) ? 1 : 0);
 				bOk = false;
 			}
@@ -4748,7 +4776,7 @@ void UFishingComponent::AutoTest_RunLeaderPersist()
 	const bool bOk =
 		Inventory->OwnsItem(LeaderSteel)
 		&& Inventory->GetEquipped(EEquipmentCategory::Leader) == LeaderSteel
-		&& Inventory->EquippedItems.Num() == 5;
+		&& Inventory->EquippedItems.Num() == 6;
 
 	if (bOk)
 	{
@@ -4760,6 +4788,370 @@ void UFishingComponent::AutoTest_RunLeaderPersist()
 			TEXT("AutoTest: LEADER PERSIST FAIL leader=%s ownedSteel=%d equippedNum=%d"),
 			*Inventory->GetEquipped(EEquipmentCategory::Leader).ToString(),
 			Inventory->OwnsItem(LeaderSteel) ? 1 : 0,
+			Inventory->EquippedItems.Num());
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunBoat()
+{
+	UInventoryComponent* Inventory = GetOwner()
+		? GetOwner()->FindComponentByClass<UInventoryComponent>()
+		: nullptr;
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	const UEquipmentCatalog* Catalog = Inventory ? Inventory->ResolveCatalog() : UEquipmentCatalog::Get();
+	const UBoatCatalog* Boats = UBoatCatalog::Get();
+	const UProgressionData* Prog = Profile ? Profile->ResolveProgressionData() : GetDefault<UProgressionData>();
+
+	if (!Inventory || !Profile || !Catalog || !Boats || !Prog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL missing inventory/profile/catalog"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+
+	if (EquipmentCategoryCount != 6)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL EquipmentCategoryCount=%d (want 6)"),
+			EquipmentCategoryCount);
+		bOk = false;
+	}
+
+	const TArray<const FEquipmentDef*> BoatItems = Catalog->GetByCategory(EEquipmentCategory::Boat);
+	if (BoatItems.Num() != 4)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL boat item count %d (want 4)"), BoatItems.Num());
+		bOk = false;
+	}
+
+	const FName BoatNone(TEXT("boat_none"));
+	const FName BoatRow(TEXT("boat_rowboat"));
+	const FName BoatMotor(TEXT("boat_motor"));
+	const FName BoatCruiser(TEXT("boat_cruiser"));
+
+	const FEquipmentDef* NoneDef = Catalog->Find(BoatNone);
+	const FEquipmentDef* RowDef = Catalog->Find(BoatRow);
+	const FEquipmentDef* MotorDef = Catalog->Find(BoatMotor);
+	const FEquipmentDef* CruiserDef = Catalog->Find(BoatCruiser);
+	if (!NoneDef || NoneDef->Category != EEquipmentCategory::Boat || NoneDef->Price != 0
+		|| NoneDef->RequiredLevel != 1
+		|| !RowDef || RowDef->Price != 250 || RowDef->RequiredLevel != 3
+		|| !MotorDef || MotorDef->Price != 900 || MotorDef->RequiredLevel != 6
+		|| !CruiserDef || CruiserDef->Price != 2500 || CruiserDef->RequiredLevel != 10)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL equipment boat defs price/level"));
+		bOk = false;
+	}
+
+	if (RowDef && MotorDef && CruiserDef
+		&& !(RowDef->RequiredLevel < MotorDef->RequiredLevel
+			&& MotorDef->RequiredLevel < CruiserDef->RequiredLevel
+			&& RowDef->Price < MotorDef->Price
+			&& MotorDef->Price < CruiserDef->Price))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL boat price/level not ascending"));
+		bOk = false;
+	}
+
+	if (Boats->Boats.Num() != 3 || Boats->Find(BoatNone) != nullptr)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL boat catalog count=%d nonePresent=%d"),
+			Boats->Boats.Num(), Boats->Find(BoatNone) ? 1 : 0);
+		bOk = false;
+	}
+
+	const FBoatDef* RowBoat = Boats->Find(BoatRow);
+	const FBoatDef* MotorBoat = Boats->Find(BoatMotor);
+	const FBoatDef* CruiserBoat = Boats->Find(BoatCruiser);
+	if (!RowBoat || !MotorBoat || !CruiserBoat
+		|| RowBoat->MaxSpeedCmPerSec <= 0.f || RowBoat->AccelCmPerSec2 <= 0.f || RowBoat->TurnRateDegPerSec <= 0.f
+		|| MotorBoat->MaxSpeedCmPerSec <= 0.f || MotorBoat->AccelCmPerSec2 <= 0.f || MotorBoat->TurnRateDegPerSec <= 0.f
+		|| CruiserBoat->MaxSpeedCmPerSec <= 0.f || CruiserBoat->AccelCmPerSec2 <= 0.f || CruiserBoat->TurnRateDegPerSec <= 0.f
+		|| !(RowBoat->MaxSpeedCmPerSec < MotorBoat->MaxSpeedCmPerSec
+			&& MotorBoat->MaxSpeedCmPerSec < CruiserBoat->MaxSpeedCmPerSec)
+		|| RowBoat->bMotorized || !MotorBoat->bMotorized || !CruiserBoat->bMotorized)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL movement defs invalid"));
+		bOk = false;
+	}
+
+	// Ids in BoatCatalog must match EquipmentCatalog Boat items (except boat_none).
+	for (const FBoatDef& Entry : Boats->Boats)
+	{
+		const FEquipmentDef* Eq = Catalog->Find(Entry.BoatId);
+		if (!Eq || Eq->Category != EEquipmentCategory::Boat)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL boat id %s missing from equipment"),
+				*Entry.BoatId.ToString());
+			bOk = false;
+		}
+	}
+
+	Profile->ResetProfileToDefaults();
+	Inventory->EnsureStarters();
+
+	if (Inventory->GetEquipped(EEquipmentCategory::Boat) != BoatNone
+		|| !Inventory->OwnsItem(BoatNone)
+		|| Inventory->GetEquippedBoatId() != BoatNone
+		|| Inventory->GetEquippedBoatDef() != nullptr)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL starter boat_none / GetEquippedBoatDef null"));
+		bOk = false;
+	}
+
+	const int32 StartMoney = Profile->GetMoney();
+
+	// Lv1: rowboat needs Lv3 → LevelTooLow.
+	Inventory->Server_BuyItem(BoatRow);
+	if (Inventory->OwnsItem(BoatRow) || Profile->GetMoney() != StartMoney)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL expected LevelTooLow for rowboat at Lv1"));
+		bOk = false;
+	}
+
+	// High level, not enough coins for rowboat (250).
+	Profile->Xp = 10000;
+	Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+	Profile->Money = 50;
+	Inventory->Server_BuyItem(BoatRow);
+	if (Inventory->OwnsItem(BoatRow) || Profile->GetMoney() != 50)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL expected NotEnoughCoins for rowboat"));
+		bOk = false;
+	}
+
+	Profile->AddMoneyForTest(250);
+	Inventory->Server_BuyItem(BoatRow);
+	if (!Inventory->OwnsItem(BoatRow) || Profile->GetMoney() != 50)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL buy rowboat money=%d"), Profile->GetMoney());
+		bOk = false;
+	}
+
+	const FName StarterRod = Inventory->GetEquipped(EEquipmentCategory::Rod);
+	const FName StarterReel = Inventory->GetEquipped(EEquipmentCategory::Reel);
+	const FName StarterLine = Inventory->GetEquipped(EEquipmentCategory::Line);
+	const FName StarterLure = Inventory->GetEquipped(EEquipmentCategory::Lure);
+	const FName StarterLeader = Inventory->GetEquipped(EEquipmentCategory::Leader);
+
+	Profile->AddMoneyForTest(900);
+	Inventory->Server_BuyItem(BoatMotor);
+	if (!Inventory->OwnsItem(BoatMotor) || !Inventory->EquipItem(BoatMotor))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL buy/equip boat_motor"));
+		bOk = false;
+	}
+
+	const FBoatDef* EquippedBoat = Inventory->GetEquippedBoatDef();
+	if (Inventory->GetEquippedBoatId() != BoatMotor
+		|| !EquippedBoat || !EquippedBoat->bMotorized)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL equipped motor id=%s def=%d"),
+			*Inventory->GetEquippedBoatId().ToString(),
+			EquippedBoat ? 1 : 0);
+		bOk = false;
+	}
+
+	if (Inventory->GetEquipped(EEquipmentCategory::Rod) != StarterRod
+		|| Inventory->GetEquipped(EEquipmentCategory::Reel) != StarterReel
+		|| Inventory->GetEquipped(EEquipmentCategory::Line) != StarterLine
+		|| Inventory->GetEquipped(EEquipmentCategory::Lure) != StarterLure
+		|| Inventory->GetEquipped(EEquipmentCategory::Leader) != StarterLeader)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL other categories changed after equipping boat"));
+		bOk = false;
+	}
+
+	if (!Inventory->EquipItem(BoatRow))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL re-equip rowboat"));
+		bOk = false;
+	}
+	if (Inventory->GetEquipped(EEquipmentCategory::Rod) != StarterRod
+		|| Inventory->GetEquipped(EEquipmentCategory::Leader) != StarterLeader)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL tackle changed after equipping rowboat"));
+		bOk = false;
+	}
+
+	// v6 migration: 5 equipped slots → pad Boat with boat_none.
+	{
+		UPikeSaveGame* V6Save = Cast<UPikeSaveGame>(
+			UGameplayStatics::CreateSaveGameObject(UPikeSaveGame::StaticClass()));
+		if (!V6Save)
+		{
+			bOk = false;
+		}
+		else
+		{
+			V6Save->SaveVersion = 6;
+			V6Save->Money = Profile->GetMoney();
+			V6Save->Xp = Profile->Xp;
+			V6Save->OwnedItems = {
+				FName(TEXT("rod_starter")), FName(TEXT("reel_starter")),
+				FName(TEXT("line_mono")), FName(TEXT("lure_spoon")),
+				FName(TEXT("leader_mono"))
+			};
+			V6Save->EquippedItems = {
+				FName(TEXT("rod_starter")), FName(TEXT("reel_starter")),
+				FName(TEXT("line_mono")), FName(TEXT("lure_spoon")),
+				FName(TEXT("leader_mono"))
+			};
+			V6Save->LastLakeId = FName(TEXT("lake_01"));
+			const FString Slot = Profile->GetSaveSlotName();
+			if (!UGameplayStatics::SaveGameToSlot(V6Save, Slot, UPikeSaveGame::UserIndex)
+				|| !Profile->LoadProfile())
+			{
+				bOk = false;
+			}
+			else if (Inventory->EquippedItems.Num() != 6
+				|| Inventory->GetEquipped(EEquipmentCategory::Boat) != BoatNone
+				|| !Inventory->OwnsItem(BoatNone)
+				|| Inventory->GetEquipped(EEquipmentCategory::Leader) != FName(TEXT("leader_mono")))
+			{
+				UE_LOG(LogPikeFishing, Error,
+					TEXT("AutoTest: BOAT FAIL v6 migration equippedNum=%d boat=%s ownedNone=%d"),
+					Inventory->EquippedItems.Num(),
+					*Inventory->GetEquipped(EEquipmentCategory::Boat).ToString(),
+					Inventory->OwnsItem(BoatNone) ? 1 : 0);
+				bOk = false;
+			}
+		}
+	}
+
+	// v4 (4 slots) → 6 with Leader + Boat starters.
+	{
+		UPikeSaveGame* V4Save = Cast<UPikeSaveGame>(
+			UGameplayStatics::CreateSaveGameObject(UPikeSaveGame::StaticClass()));
+		if (!V4Save)
+		{
+			bOk = false;
+		}
+		else
+		{
+			V4Save->SaveVersion = 4;
+			V4Save->Money = Profile->GetMoney();
+			V4Save->Xp = Profile->Xp;
+			V4Save->OwnedItems = {
+				FName(TEXT("rod_starter")), FName(TEXT("reel_starter")),
+				FName(TEXT("line_mono")), FName(TEXT("lure_spoon"))
+			};
+			V4Save->EquippedItems = {
+				FName(TEXT("rod_starter")), FName(TEXT("reel_starter")),
+				FName(TEXT("line_mono")), FName(TEXT("lure_spoon"))
+			};
+			V4Save->LastLakeId = FName(TEXT("lake_01"));
+			const FString Slot = Profile->GetSaveSlotName();
+			if (!UGameplayStatics::SaveGameToSlot(V4Save, Slot, UPikeSaveGame::UserIndex)
+				|| !Profile->LoadProfile())
+			{
+				bOk = false;
+			}
+			else if (Inventory->EquippedItems.Num() != 6
+				|| Inventory->GetEquipped(EEquipmentCategory::Boat) != BoatNone
+				|| Inventory->GetEquipped(EEquipmentCategory::Leader) != FName(TEXT("leader_mono")))
+			{
+				UE_LOG(LogPikeFishing, Error,
+					TEXT("AutoTest: BOAT FAIL v4 migration equippedNum=%d boat=%s leader=%s"),
+					Inventory->EquippedItems.Num(),
+					*Inventory->GetEquipped(EEquipmentCategory::Boat).ToString(),
+					*Inventory->GetEquipped(EEquipmentCategory::Leader).ToString());
+				bOk = false;
+			}
+		}
+	}
+
+	// Menu: Right through categories to Boat; 6-way wrap.
+	if (Inventory->IsMenuOpen())
+	{
+		Inventory->MenuClose();
+	}
+	Inventory->ToggleMenu(); // Inventory page, category 0
+	for (int32 i = 0; i < 5; ++i)
+	{
+		Inventory->MenuMove(1, 0);
+	}
+	if (Inventory->GetSelectedCategoryIndex() != static_cast<int32>(EEquipmentCategory::Boat))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL menu Right to Boat got index %d"),
+			Inventory->GetSelectedCategoryIndex());
+		bOk = false;
+	}
+	Inventory->MenuMove(1, 0);
+	if (Inventory->GetSelectedCategoryIndex() != static_cast<int32>(EEquipmentCategory::Rod))
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL menu wrap got index %d"),
+			Inventory->GetSelectedCategoryIndex());
+		bOk = false;
+	}
+	Inventory->MenuClose();
+
+	// Leave boat_motor owned+equipped for mode 41 (do not delete slot).
+	Inventory->EnsureStarters();
+	Inventory->GrantItem(BoatMotor, false);
+	Inventory->EquipItem(BoatMotor);
+	if (!Profile->SaveProfile())
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL final SaveProfile"));
+		bOk = false;
+	}
+
+	if (Inventory->GetEquippedBoatId() != BoatMotor
+		|| !Inventory->OwnsItem(BoatMotor)
+		|| Inventory->EquippedItems.Num() != 6)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL leave boat_motor equipped"));
+		bOk = false;
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: BOAT OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunBoatPersist()
+{
+	UInventoryComponent* Inventory = GetOwner()
+		? GetOwner()->FindComponentByClass<UInventoryComponent>()
+		: nullptr;
+
+	if (!Inventory)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOAT PERSIST FAIL missing inventory"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const FName BoatMotor(TEXT("boat_motor"));
+	const bool bOk =
+		Inventory->OwnsItem(BoatMotor)
+		&& Inventory->GetEquippedBoatId() == BoatMotor
+		&& Inventory->EquippedItems.Num() == 6;
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: BOAT PERSIST OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: BOAT PERSIST FAIL boat=%s ownedMotor=%d equippedNum=%d"),
+			*Inventory->GetEquippedBoatId().ToString(),
+			Inventory->OwnsItem(BoatMotor) ? 1 : 0,
 			Inventory->EquippedItems.Num());
 	}
 
@@ -6354,6 +6746,24 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestLakeWeatherQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running lake03 checks"));
 					AutoTest_RunLake03();
+				}
+			}
+			else if (AutoTestMode == 40)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestBoatQueued)
+				{
+					bAutoTestBoatQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running boat checks"));
+					AutoTest_RunBoat();
+				}
+			}
+			else if (AutoTestMode == 41)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestBoatQueued)
+				{
+					bAutoTestBoatQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running boat persist checks"));
+					AutoTest_RunBoatPersist();
 				}
 			}
 			else

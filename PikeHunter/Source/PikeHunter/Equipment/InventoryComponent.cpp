@@ -1,6 +1,7 @@
 // Pike Hunter - replicated owned/equipped gear and local Tab inventory/shop menu.
 
 #include "Equipment/InventoryComponent.h"
+#include "Boats/BoatCatalog.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryWidget.h"
 #include "Fishing/FishActivity.h"
@@ -272,7 +273,8 @@ void UInventoryComponent::ApplyFromSave(const TArray<FName>& InOwned, const TArr
 		EquippedItems[i] = InEquipped.IsValidIndex(i) ? InEquipped[i] : NAME_None;
 	}
 
-	// Ensure every category has a valid equipped item (v4→v5 pads Leader; unknown id → starter).
+	// Ensure every category has a valid equipped item
+	// (v4→v5 pads Leader; v6→v7 pads Boat; unknown id → starter).
 	const UEquipmentCatalog* Cat = ResolveCatalog();
 	if (Cat)
 	{
@@ -321,6 +323,29 @@ const FEquipmentDef* UInventoryComponent::GetEquippedDef(EEquipmentCategory Cate
 	return Cat->Find(GetEquipped(Category));
 }
 
+FName UInventoryComponent::GetEquippedBoatId() const
+{
+	FName Id = GetEquipped(EEquipmentCategory::Boat);
+	if (Id.IsNone())
+	{
+		if (const UEquipmentCatalog* Cat = ResolveCatalog())
+		{
+			Id = Cat->GetStarterId(EEquipmentCategory::Boat);
+		}
+	}
+	return Id;
+}
+
+const FBoatDef* UInventoryComponent::GetEquippedBoatDef() const
+{
+	const UBoatCatalog* Boats = UBoatCatalog::Get();
+	if (!Boats)
+	{
+		return nullptr;
+	}
+	return Boats->Find(GetEquippedBoatId());
+}
+
 FEffectiveTackle UInventoryComponent::MergeStats(
 	const UEquipmentCatalog* InCatalog,
 	FName RodId,
@@ -345,7 +370,9 @@ FEffectiveTackle UInventoryComponent::MergeStats(
 		return Def;
 	};
 
-	const FEquipmentDef* Defs[EquipmentCategoryCount] = {
+	// Tackle only — Boat never contributes to fight/cast stats.
+	constexpr int32 TackleCategoryCount = 5;
+	const FEquipmentDef* Defs[TackleCategoryCount] = {
 		ResolveDef(RodId, EEquipmentCategory::Rod),
 		ResolveDef(ReelId, EEquipmentCategory::Reel),
 		ResolveDef(LineId, EEquipmentCategory::Line),

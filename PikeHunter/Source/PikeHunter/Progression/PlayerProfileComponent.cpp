@@ -156,7 +156,8 @@ void UPlayerProfileComponent::BeginPlay()
 			&& AutoTestMode != 21
 			&& AutoTestMode != 23
 			&& AutoTestMode != 33
-			&& AutoTestMode != 35)
+			&& AutoTestMode != 35
+			&& AutoTestMode != 41)
 		{
 			DeleteSlot(GetSaveSlotName());
 		}

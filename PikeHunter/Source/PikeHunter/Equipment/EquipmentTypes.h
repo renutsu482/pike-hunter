@@ -12,7 +12,8 @@ enum class EEquipmentCategory : uint8
 	Reel UMETA(DisplayName = "Reel"),
 	Line UMETA(DisplayName = "Line"),
 	Lure UMETA(DisplayName = "Lure"),
-	Leader UMETA(DisplayName = "Leader")
+	Leader UMETA(DisplayName = "Leader"),
+	Boat UMETA(DisplayName = "Boat")
 };
 
 /** Local Tab menu page (inventory / shop / map / quests / journal / trophies). Not replicated. */
@@ -43,7 +44,7 @@ enum class EShopResult : uint8
 };
 
 /** Number of equipment categories (matches EEquipmentCategory order). */
-static constexpr int32 EquipmentCategoryCount = 5;
+static constexpr int32 EquipmentCategoryCount = 6;
 
 /**
  * Per-item gameplay modifiers. Applied to cast / bite / fight via FEffectiveTackle.
@@ -99,7 +100,8 @@ struct FEquipmentStats
 };
 
 /**
- * Merged loadout modifiers from the five equipped categories.
+ * Merged loadout modifiers from tackle categories (Rod/Reel/Line/Lure/Leader).
+ * Boat is equipped separately and does not contribute stats here.
  * Multipliers start at 1; bonuses / SizeBias at 0; line fields 0 = use rod defaults.
  * ToothProof comes only from the Leader slot.
  */

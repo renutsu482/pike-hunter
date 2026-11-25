@@ -16,6 +16,7 @@ class UFishData;
 class UFishingComponent;
 class UInventoryWidget;
 class UPlayerProfileComponent;
+struct FBoatDef;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogPikeInventory, Log, All);
 
@@ -39,7 +40,7 @@ public:
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Equipment")
 	TArray<FName> OwnedItems;
 
-	/** One slot per category (Rod, Reel, Line, Lure, Leader). NAME_None = empty. */
+	/** One slot per category (Rod, Reel, Line, Lure, Leader, Boat). NAME_None = empty. */
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Equipment")
 	TArray<FName> EquippedItems;
 
@@ -50,7 +51,7 @@ public:
 	const UEquipmentCatalog* ResolveCatalog() const;
 
 	/**
-	 * Merge five catalog items into one effective loadout.
+	 * Merge tackle catalog items into one effective loadout (Boat is ignored).
 	 * Missing / unknown ids fall back to that category's starter. Null catalog → neutral.
 	 * ToothProof is taken only from the Leader item.
 	 */
@@ -65,6 +66,13 @@ public:
 	/** Equipped (or starter fallback) merged stats. Neutral if catalog missing. */
 	UFUNCTION(BlueprintPure, Category="Equipment")
 	FEffectiveTackle GetEffectiveStats() const;
+
+	/** Equipped boat id (boat_none when on foot). */
+	UFUNCTION(BlueprintPure, Category="Equipment")
+	FName GetEquippedBoatId() const;
+
+	/** Movement def for the equipped boat, or nullptr for boat_none / unknown. */
+	const FBoatDef* GetEquippedBoatDef() const;
 
 	/**
 	 * Server: grant an item if it exists in the catalog and is not already owned.

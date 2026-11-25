@@ -358,6 +358,12 @@ protected:
 	/** Auto-test mode 33: load leader loadout left by mode 32 (separate process). */
 	void AutoTest_RunLeaderPersist();
 
+	/** Auto-test mode 40: boat catalog, shop, v6/v4 migration (leaves boat_motor equipped). */
+	void AutoTest_RunBoat();
+
+	/** Auto-test mode 41: load boat loadout left by mode 40 (separate process). */
+	void AutoTest_RunBoatPersist();
+
 	/** Auto-test mode 34: quest catalog, daily pick, events, day roll, save v6, Quests menu (leaves slot). */
 	void AutoTest_RunQuest();
 
@@ -456,6 +462,7 @@ protected:
 	bool bAutoTestActivityQueued = false;
 	bool bAutoTestSpecies5Queued = false;
 	bool bAutoTestLeaderQueued = false;
+	bool bAutoTestBoatQueued = false;
 	bool bAutoTestQuestQueued = false;
 	bool bAutoTestJournalQueued = false;
 	bool bAutoTestLakeWeatherQueued = false;

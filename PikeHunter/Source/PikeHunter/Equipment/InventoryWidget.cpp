@@ -1,6 +1,7 @@
 // Pike Hunter - C++-only Tab inventory / shop / map screen.
 
 #include "Equipment/InventoryWidget.h"
+#include "Boats/BoatCatalog.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/FishData.h"
@@ -31,8 +32,25 @@ namespace InventoryWidgetPrivate
 		case EEquipmentCategory::Line: return TEXT("Line");
 		case EEquipmentCategory::Lure: return TEXT("Lure");
 		case EEquipmentCategory::Leader: return TEXT("Leader");
+		case EEquipmentCategory::Boat: return TEXT("Boat");
 		default: return TEXT("?");
 		}
+	}
+
+	FString FormatBoatDetail(FName BoatId)
+	{
+		const UBoatCatalog* Boats = UBoatCatalog::Get();
+		const FBoatDef* Def = Boats ? Boats->Find(BoatId) : nullptr;
+		if (!Def)
+		{
+			return TEXT("No special bonuses");
+		}
+
+		const float KmH = Def->MaxSpeedCmPerSec * 0.036f;
+		return FString::Printf(
+			TEXT("Top speed: %.0f km/h\nMotor: %s"),
+			KmH,
+			Def->bMotorized ? TEXT("yes") : TEXT("no"));
 	}
 
 	FString FormatNonNeutralStats(const FEquipmentStats& Stats)
@@ -228,7 +246,7 @@ TSharedRef<SWidget> UInventoryWidget::RebuildWidget()
 	ProfileText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 18));
 
 	TabText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Rod | Reel | Line | Lure | Leader")))
+		.Text(FText::FromString(TEXT("Rod | Reel | Line | Lure | Leader | Boat")))
 		.ColorAndOpacity(FSlateColor(FLinearColor::White))
 		.Justification(ETextJustify::Center);
 	TabText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 16));
@@ -1043,9 +1061,20 @@ void UInventoryWidget::RefreshTexts()
 			}
 			if (DetailStatsText.IsValid())
 			{
-				DetailStatsText->SetText(Selected
-					? FText::FromString(InventoryWidgetPrivate::FormatNonNeutralStats(Selected->Stats))
-					: FText::GetEmpty());
+				if (!Selected)
+				{
+					DetailStatsText->SetText(FText::GetEmpty());
+				}
+				else if (Selected->Category == EEquipmentCategory::Boat)
+				{
+					DetailStatsText->SetText(FText::FromString(
+						InventoryWidgetPrivate::FormatBoatDetail(Selected->Id)));
+				}
+				else
+				{
+					DetailStatsText->SetText(FText::FromString(
+						InventoryWidgetPrivate::FormatNonNeutralStats(Selected->Stats)));
+				}
 			}
 		}
 	}
