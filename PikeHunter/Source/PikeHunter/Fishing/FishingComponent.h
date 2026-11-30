@@ -230,6 +230,9 @@ public:
 	/** Mode 53 / net: force Multicast_FishJump on a short interval. */
 	bool bAutoTestForceFishJumps = false;
 	int32 AutoTestFishJumpCount = 0;
+
+	/** Mode 54: force ScheduleBite wait to 2 seconds. */
+	bool bAutoTestShortBiteWait = false;
 #endif
 
 protected:
@@ -553,6 +556,9 @@ protected:
 	/** Auto-test mode 53: catch action + bending rod (Lvl_Lake01). */
 	void AutoTest_RunCatchAction();
 
+	/** Auto-test mode 54: real PlayerController InputKey cast/hook/fight/sell/escape. */
+	void AutoTest_TickRealInput(float DeltaTime);
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -704,7 +710,19 @@ protected:
 	bool bAutoTestEventsQueued = false;
 	bool bAutoTestWalkCollisionQueued = false;
 	bool bAutoTestCatchActionQueued = false;
+	bool bAutoTestRealInputQueued = false;
 	bool bAutoTestModernFightQueued = false;
+	/** Mode 54 phase machine. */
+	int32 AutoTestRealInputPhase = 0;
+	double AutoTestRealInputPhaseStart = 0.0;
+	FVector AutoTestRealInputPawnStart = FVector::ZeroVector;
+	int32 AutoTestRealInputMoneyBefore = 0;
+	int32 AutoTestRealInputXpBefore = 0;
+	bool bAutoTestRealInputLmbDown = false;
+	bool bAutoTestRealInputRmbDown = false;
+	bool bAutoTestRealInputKeyA = false;
+	bool bAutoTestRealInputKeyD = false;
+	int32 AutoTestRealInputEscapePass = 0;
 	/** Mode 46 live section: force timing/rate rules even while autotest is active. */
 	bool bAutoTestEnforceCatchRules = false;
 	/** Mode 51 live: drive SmartBot modern inputs after hook. */

@@ -76,9 +76,9 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 	ResultText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 28));
 
 	BiteHintText = SNew(STextBlock)
-		.Text(NSLOCTEXT("FishingHUD", "HookNow", "! Hook now! (Left click)"))
-		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.15f, 0.1f)))
-		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 26))
+		.Text(NSLOCTEXT("FishingHUD", "FishOn", "FISH ON!  Click now"))
+		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.12f, 0.08f)))
+		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 36))
 		.Justification(ETextJustify::Center);
 
 	BiteHintBox = SNew(SBox)

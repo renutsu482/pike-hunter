@@ -41,7 +41,7 @@ public:
 
 	/**
 	 * Server only. Sets the replicated visual id (equipped lure item id) and applies the mesh.
-	 * Ids containing "spoon" use SM_Lure_Spoon; otherwise SM_Lure_Float.
+	 * lure_jerkbait → SM_Lure_Jerkbait; lure_spoon → SM_Lure_Spoon; else SM_Lure_Float.
 	 */
 	void SetLureVisualId(FName InVisualId);
 
@@ -71,10 +71,14 @@ public:
 	UPROPERTY(ReplicatedUsing=OnRep_LureVisualId, BlueprintReadOnly, Category="Visuals")
 	FName LureVisualId = NAME_None;
 
+	/** Uniform visual scale (real-world size × this). EditAnywhere for tuning. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Visuals", meta=(ClampMin="0.5", ClampMax="4.0"))
+	float LureVisualScale = 1.6f;
+
 	UFUNCTION(BlueprintPure, Category="Visuals")
 	UStaticMeshComponent* GetVisualMesh() const { return VisualMesh; }
 
-	/** World point for the fishing line end (Line/Eye socket or actor location). */
+	/** World point for the fishing line end (Eye / Line socket or actor location). */
 	FVector GetLineAttachWorldLocation() const;
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -101,6 +105,9 @@ protected:
 
 	void ApplyLureVisualMesh();
 	void HideBlueprintMeshes();
+	void UpdateVisualOrientation(float DeltaSeconds);
+	enum class ELureMeshKind : uint8 { Float, Spoon, Jerkbait };
+	ELureMeshKind ResolveMeshKind() const;
 
 	/** Collision sphere radius (cm). */
 	UPROPERTY(EditDefaultsOnly, Category="Lure", meta=(ClampMin="0.1"))
@@ -108,7 +115,7 @@ protected:
 
 	/** How far the lure dips below the surface while biting (cm). */
 	UPROPERTY(EditDefaultsOnly, Category="Lure", meta=(ClampMin="0.0"))
-	float BiteDipDepth = 8.f;
+	float BiteDipDepth = 6.f;
 
 	/** Bobbing frequency while biting (Hz). */
 	UPROPERTY(EditDefaultsOnly, Category="Lure", meta=(ClampMin="0.1"))
@@ -120,10 +127,16 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
 	TObjectPtr<UProjectileMovementComponent> ProjectileMovement;
 
-	/** Runtime lure model (float or spoon). */
+	/** Runtime lure model (float / spoon / jerkbait). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
 	TObjectPtr<UStaticMeshComponent> VisualMesh;
 
 	/** Server only. Surface position used as the bite bob origin. */
 	FVector BiteBaseLocation = FVector::ZeroVector;
+
+	/** Water surface Z used for float depth (set on EnterWater). */
+	float WaterSurfaceZ = 0.f;
+
+	float WaterBobTime = 0.f;
+	ELureMeshKind MeshKind = ELureMeshKind::Float;
 };

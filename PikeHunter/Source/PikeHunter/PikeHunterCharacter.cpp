@@ -451,12 +451,28 @@ void APikeHunterCharacter::OnCastStarted()
 	{
 		return;
 	}
+	// LMB is shared with Reel: only charge while idle (or picking up a land lure).
+	const EFishingState St = FishingComponent->GetState();
+	if (St == EFishingState::Fighting
+		|| St == EFishingState::FishBiting
+		|| St == EFishingState::CatchScreen
+		|| St == EFishingState::LureInWater
+		|| St == EFishingState::LureInFlight
+		|| St == EFishingState::LineBroken
+		|| St == EFishingState::FishLost)
+	{
+		return;
+	}
 	FishingComponent->StartCharge();
 }
 
 void APikeHunterCharacter::OnCastCompleted()
 {
 	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	if (FishingComponent->GetState() != EFishingState::Charging)
 	{
 		return;
 	}

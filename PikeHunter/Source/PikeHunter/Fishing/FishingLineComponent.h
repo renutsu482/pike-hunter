@@ -64,9 +64,12 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Visuals", meta=(ClampMin="1", ClampMax="64"))
 	int32 SegmentCount = 16;
 
-	/** Cylinder radius in cm (BasicShapes Cylinder radius is 50). */
-	UPROPERTY(EditAnywhere, Category="Visuals", meta=(ClampMin="0.01"))
-	float LineRadiusCm = 0.12f;
+	/**
+	 * Apparent line thickness in screen pixels (converted to world radius per segment).
+	 * Legacy fixed LineRadiusCm=0.12 was <1 px at cast distance — line looked invisible.
+	 */
+	UPROPERTY(EditAnywhere, Category="Visuals", meta=(ClampMin="0.5", ClampMax="6.0"))
+	float LineThicknessPx = 1.6f;
 
 	/** Sag = Distance * SagFactor * (1 - Tension). */
 	UPROPERTY(EditAnywhere, Category="Visuals", meta=(ClampMin="0.0"))

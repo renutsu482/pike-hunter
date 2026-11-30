@@ -2,8 +2,11 @@
 
 #include "Fishing/CatchEffects.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -100,11 +103,16 @@ void UCatchEffectsComponent::EnsurePools()
 			BiteMarkerMesh->SetGenerateOverlapEvents(false);
 			BiteMarkerMesh->SetCanEverAffectNavigation(false);
 			BiteMarkerMesh->SetMobility(EComponentMobility::Movable);
+			BiteMarkerMesh->SetOnlyOwnerSee(false);
+			BiteMarkerMesh->SetOwnerNoSee(false);
+			BiteMarkerMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::None;
 			BiteMarkerMesh->SetHiddenInGame(true, true);
 			BiteMarkerMesh->SetVisibility(false, true);
 			if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Fishing/Visuals/SM_BiteMarker.SM_BiteMarker")))
 			{
 				BiteMarkerMesh->SetStaticMesh(Mesh);
+				// Bright red unlit-ish via vertex color material if present; scale applied each tick.
+				BiteMarkerMesh->SetWorldScale3D(FVector(1.f));
 			}
 			else
 			{
@@ -204,13 +212,14 @@ void UCatchEffectsComponent::ShowBiteHint(bool bShow)
 	bBiteHintVisible = bShow;
 }
 
-void UCatchEffectsComponent::ShowCatchBanner(const FText& Title, const FText& Detail, const FLinearColor& Color)
+void UCatchEffectsComponent::ShowCatchBanner(const FText& Title, const FText& Detail, const FLinearColor& Color, float MaxSeconds)
 {
 	Banner.bVisible = true;
 	Banner.Title = Title;
 	Banner.Detail = Detail;
 	Banner.Color = Color;
 	Banner.ShowSeconds = 0.f;
+	Banner.MaxSeconds = FMath::Max(0.f, MaxSeconds);
 }
 
 void UCatchEffectsComponent::ClearCatchBanner()
@@ -351,6 +360,7 @@ void UCatchEffectsComponent::UpdateBiteMarker(float DeltaTime)
 	const FVector Loc = BiteMarkerBase + FVector(0.f, 0.f, 4.f * FMath::Sin(BiteMarkerBobTime * 6.f));
 	BiteMarkerMesh->SetWorldLocation(Loc);
 
+	float WorldHeight = 30.f;
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
 	{
 		FVector CamLoc;
@@ -358,7 +368,31 @@ void UCatchEffectsComponent::UpdateBiteMarker(float DeltaTime)
 		PC->GetPlayerViewPoint(CamLoc, CamRot);
 		const FVector ToCam = CamLoc - Loc;
 		BiteMarkerMesh->SetWorldRotation(ToCam.Rotation());
+
+		// Screen-space: aim for ~36 px height, cap world size at 90 cm.
+		float FovDeg = 90.f;
+		float ViewportHeight = 720.f;
+		if (PC->PlayerCameraManager)
+		{
+			FovDeg = PC->PlayerCameraManager->GetFOVAngle();
+		}
+		if (ULocalPlayer* LP = PC->GetLocalPlayer())
+		{
+			if (LP->ViewportClient)
+			{
+				FVector2D Size(1280.f, 720.f);
+				LP->ViewportClient->GetViewportSize(Size);
+				ViewportHeight = FMath::Max(1.f, static_cast<float>(Size.Y));
+			}
+		}
+		const float Dist = ToCam.Size();
+		const float TanHalf = FMath::Tan(FMath::DegreesToRadians(FovDeg * 0.5f));
+		WorldHeight = 36.f * (2.f * Dist * TanHalf / ViewportHeight);
+		WorldHeight = FMath::Clamp(WorldHeight, 12.f, 90.f);
 	}
+	const float MeshUnit = 20.f; // SM_BiteMarker approximate height in cm at scale 1
+	const float Scale = WorldHeight / MeshUnit;
+	BiteMarkerMesh->SetWorldScale3D(FVector(Scale));
 }
 
 void UCatchEffectsComponent::ApplyCameraFx(float DeltaTime)
@@ -433,6 +467,10 @@ void UCatchEffectsComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	if (Banner.bVisible)
 	{
 		Banner.ShowSeconds += DeltaTime;
+		if (Banner.MaxSeconds > KINDA_SMALL_NUMBER && Banner.ShowSeconds >= Banner.MaxSeconds)
+		{
+			ClearCatchBanner();
+		}
 	}
 
 	UpdateRingInstances(DeltaTime);

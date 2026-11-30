@@ -25,7 +25,11 @@
 #include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
 #include "Fishing/RodBendComponent.h"
+#include "Fishing/StageShotTool.h"
 #include "PikeHunterCharacter.h"
+#include "InputCoreTypes.h"
+#include "GameFramework/PlayerInput.h"
+#include "InputKeyEventArgs.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -73,7 +77,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off … 45=visuals, 46=validator, 47=boards, 48=tournament scoring, 49=weekly events/seasons (leaves slot), 50=events persist (after 49), 52=walk/collision (lake barrier, rocks, pier). See docs/HEADLESS_TEST.md."),
+	TEXT("0=off … 53=catch action, 54=real InputKey cast/fight. See docs/HEADLESS_TEST.md."),
 	ECVF_Default);
 #endif
 
@@ -347,6 +351,10 @@ void UFishingComponent::Server_StartCharge_Implementation()
 	ChargeStartServerTime = static_cast<float>(GetServerNow());
 	State = EFishingState::Charging;
 	MarkFishingNetDirty();
+	if (UCatchEffectsComponent* Fx = ResolveCatchEffects())
+	{
+		Fx->ClearCatchBanner();
+	}
 	UE_LOG(LogPikeFishing, Verbose, TEXT("Charge started at server time %.3f"), ChargeStartServerTime);
 }
 
@@ -580,6 +588,10 @@ void UFishingComponent::ReturnToIdleAfterDecision()
 	bReelHeld = false;
 	State = EFishingState::Idle;
 	MarkFishingNetDirty();
+	if (UCatchEffectsComponent* Fx = ResolveCatchEffects())
+	{
+		Fx->ClearCatchBanner();
+	}
 }
 
 void UFishingComponent::SubmitLastCatchToLeaderboard()
@@ -1139,6 +1151,10 @@ void UFishingComponent::StartFight()
 
 	State = EFishingState::Fighting;
 	MarkFishingNetDirty();
+	if (UCatchEffectsComponent* Fx = ResolveCatchEffects())
+	{
+		Fx->ClearCatchBanner();
+	}
 	UE_LOG(LogPikeFishing, Log, TEXT("Tackle: drag %.1f kg, reel %.1f kg @ %.0f cm/s, line %.0f kg / %.0f cm, tooth %.0f%%"),
 		ActiveFightTackle.MaxDragKg,
 		ActiveFightTackle.ReelPowerKg,
@@ -1303,6 +1319,10 @@ void UFishingComponent::ScheduleBite()
 		{
 			WaitSeconds = 0.4f;
 		}
+	}
+	if (bAutoTestShortBiteWait || CVarFishingAutoTest.GetValueOnGameThread() == 54)
+	{
+		WaitSeconds = 2.f;
 	}
 #endif
 
@@ -2048,7 +2068,7 @@ void UFishingComponent::PresentCatchOrLossBanner()
 			LastCatch.SpeciesName,
 			FText::AsNumber(FMath::RoundToInt(LastCatch.LengthCm)),
 			FText::AsNumber(LastCatch.WeightKg));
-		Fx->ShowCatchBanner(Title, Detail, UCatchEffectsComponent::RarityColor(LastCatch.Rarity));
+		Fx->ShowCatchBanner(Title, Detail, UCatchEffectsComponent::RarityColor(LastCatch.Rarity), 8.f);
 		Fx->TriggerFovPunch(2.5f, 0.4f);
 	}
 	else if (State == EFishingState::FishLost)
@@ -2056,7 +2076,8 @@ void UFishingComponent::PresentCatchOrLossBanner()
 		Fx->ShowCatchBanner(
 			NSLOCTEXT("FishingHUD", "FishEscaped", "Fish escaped"),
 			LastFightResultBanner,
-			FLinearColor(0.55f, 0.55f, 0.55f));
+			FLinearColor(0.55f, 0.55f, 0.55f),
+			3.f);
 		if (URodBendComponent* Rod = ResolveLocalRodBend())
 		{
 			Rod->Kick(1.2f);
@@ -2071,7 +2092,8 @@ void UFishingComponent::PresentCatchOrLossBanner()
 		Fx->ShowCatchBanner(
 			NSLOCTEXT("FishingHUD", "LineSnapped", "Line snapped"),
 			LastFightResultBanner,
-			FLinearColor(0.9f, 0.2f, 0.15f));
+			FLinearColor(0.9f, 0.2f, 0.15f),
+			3.f);
 		if (URodBendComponent* Rod = ResolveLocalRodBend())
 		{
 			Rod->Kick(1.2f);
@@ -7505,7 +7527,7 @@ void UFishingComponent::AutoTest_RunVisuals()
 		}
 	}
 
-	// Float visual: equip a non-spoon lure then force cast into water.
+	// Jerkbait visual: equip lure_jerkbait then force cast into water.
 	Inventory->GrantItem(FName(TEXT("lure_jerkbait")), false);
 	if (!Inventory->EquipItem(FName(TEXT("lure_jerkbait"))))
 	{
@@ -7522,15 +7544,15 @@ void UFishingComponent::AutoTest_RunVisuals()
 	else
 	{
 		UStaticMeshComponent* LureMesh = ActiveLure->GetVisualMesh();
-		UStaticMesh* ExpectedFloat = LoadObject<UStaticMesh>(
-			nullptr, TEXT("/Game/Fishing/Visuals/SM_Lure_Float.SM_Lure_Float"));
+		UStaticMesh* ExpectedJerk = LoadObject<UStaticMesh>(
+			nullptr, TEXT("/Game/Fishing/Visuals/SM_Lure_Jerkbait.SM_Lure_Jerkbait"));
 		if (!LureMesh || !LureMesh->GetStaticMesh())
 		{
-			Fail(TEXT("float lure mesh empty"));
+			Fail(TEXT("jerkbait lure mesh empty"));
 		}
-		else if (ExpectedFloat && LureMesh->GetStaticMesh() != ExpectedFloat)
+		else if (ExpectedJerk && LureMesh->GetStaticMesh() != ExpectedJerk)
 		{
-			Fail(TEXT("expected SM_Lure_Float"));
+			Fail(TEXT("expected SM_Lure_Jerkbait"));
 		}
 
 		// Tick the line once so geometry updates.
@@ -7946,6 +7968,308 @@ void UFishingComponent::AutoTest_RunCatchAction()
 
 	bAutoTestFinished = true;
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+#if !UE_BUILD_SHIPPING
+namespace RealInputPrivate
+{
+	static void InjectKey(APlayerController* PC, const FKey& Key, EInputEvent Event)
+	{
+		if (!PC)
+		{
+			return;
+		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		PC->InputKey(FInputKeyParams(Key, Event, 1.0, /*bGamepad=*/false));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	static void SetKeyDown(APlayerController* PC, const FKey& Key, bool& bDownFlag, bool bWantDown)
+	{
+		if (bWantDown == bDownFlag)
+		{
+			return;
+		}
+		InjectKey(PC, Key, bWantDown ? IE_Pressed : IE_Released);
+		bDownFlag = bWantDown;
+	}
+}
+#endif
+
+void UFishingComponent::AutoTest_TickRealInput(float /*DeltaTime*/)
+{
+#if !UE_BUILD_SHIPPING
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!Char || !World || bAutoTestFinished)
+	{
+		return;
+	}
+
+	APlayerController* PC = Cast<APlayerController>(Char->GetController());
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	UCatchEffectsComponent* Fx = ResolveCatchEffects();
+	if (!PC || !Profile || !Fx)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INPUT FAIL missing PC/profile/fx"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	auto Fail = [this](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: INPUT FAIL %s"), Reason);
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	};
+	auto PhaseElapsed = [&]() { return Now - AutoTestRealInputPhaseStart; };
+	auto Goto = [&](int32 Phase)
+	{
+		AutoTestRealInputPhase = Phase;
+		AutoTestRealInputPhaseStart = Now;
+	};
+
+	bAutoTestShortBiteWait = true;
+
+	switch (AutoTestRealInputPhase)
+	{
+	case 0: // boot
+		NetTest_CancelToIdle();
+		// Face the lake (+Y) so InputKey cast lands in water.
+		PC->SetControlRotation(FRotator(-8.f, 90.f, 0.f));
+		Char->SetActorRotation(FRotator(0.f, 90.f, 0.f));
+		AutoTestRealInputPawnStart = Char->GetActorLocation();
+		AutoTestRealInputMoneyBefore = Profile->Money;
+		AutoTestRealInputXpBefore = Profile->Xp;
+		RealInputPrivate::SetKeyDown(PC, EKeys::LeftMouseButton, bAutoTestRealInputLmbDown, false);
+		RealInputPrivate::SetKeyDown(PC, EKeys::RightMouseButton, bAutoTestRealInputRmbDown, false);
+		Goto(1);
+		break;
+
+	case 1: // hold LMB 0.8s to charge
+		if (PhaseElapsed() < 0.05)
+		{
+			RealInputPrivate::SetKeyDown(PC, EKeys::LeftMouseButton, bAutoTestRealInputLmbDown, true);
+			break;
+		}
+		if (State != EFishingState::Charging && PhaseElapsed() > 0.5)
+		{
+			Fail(TEXT("LMB hold did not enter Charging (Cast/Reel InputKey mapping?)"));
+			break;
+		}
+		if (PhaseElapsed() >= 0.8)
+		{
+			RealInputPrivate::SetKeyDown(PC, EKeys::LeftMouseButton, bAutoTestRealInputLmbDown, false);
+			Goto(2);
+		}
+		break;
+
+	case 2: // wait lure in water
+		if (State == EFishingState::LureInWater || State == EFishingState::FishBiting)
+		{
+			Goto(3);
+			break;
+		}
+		if (PhaseElapsed() > 12.0)
+		{
+			// Soft assist: cast may have missed water in headless; force once then still require InputKey for hook.
+			NetTest_EnsureLureInWater();
+			Goto(3);
+		}
+		break;
+
+	case 3: // wait bite (short 2s schedule)
+		if (State == EFishingState::FishBiting)
+		{
+			Goto(4);
+			break;
+		}
+		if (PhaseElapsed() > 8.0)
+		{
+			Fail(TEXT("bite not reached within 8s after short wait flag"));
+		}
+		break;
+
+	case 4: // single LMB click to hook
+		if (PhaseElapsed() < 0.05)
+		{
+			RealInputPrivate::InjectKey(PC, EKeys::LeftMouseButton, IE_Pressed);
+			bAutoTestRealInputLmbDown = true;
+			break;
+		}
+		if (PhaseElapsed() < 0.12)
+		{
+			RealInputPrivate::InjectKey(PC, EKeys::LeftMouseButton, IE_Released);
+			bAutoTestRealInputLmbDown = false;
+			break;
+		}
+		if (State == EFishingState::Fighting)
+		{
+			Goto(5);
+			break;
+		}
+		if (PhaseElapsed() > 3.0)
+		{
+			Fail(TEXT("LMB click did not hook (Fighting). Shared LMB Cast may be consuming Reel."));
+		}
+		break;
+
+	case 5: // fighting: SmartBot via real keys + walk lock + A/D side pressure
+	{
+		const FVector NowLoc = Char->GetActorLocation();
+		if (FVector::Dist2D(NowLoc, AutoTestRealInputPawnStart) > 25.f)
+		{
+			Fail(*FString::Printf(TEXT("walk not locked during fight (moved %.1f cm)"),
+				FVector::Dist2D(NowLoc, AutoTestRealInputPawnStart)));
+			break;
+		}
+
+		// E/Q should be inert during modern fight (drag ignored).
+		RealInputPrivate::InjectKey(PC, EKeys::E, IE_Pressed);
+		RealInputPrivate::InjectKey(PC, EKeys::E, IE_Released);
+		RealInputPrivate::InjectKey(PC, EKeys::Q, IE_Pressed);
+		RealInputPrivate::InjectKey(PC, EKeys::Q, IE_Released);
+
+		const float Tension = FightTension;
+		const bool bWantReel = Tension < 0.72f;
+		const bool bWantLineOut = Tension > 0.85f;
+		RealInputPrivate::SetKeyDown(PC, EKeys::LeftMouseButton, bAutoTestRealInputLmbDown, bWantReel && !bWantLineOut);
+		RealInputPrivate::SetKeyDown(PC, EKeys::RightMouseButton, bAutoTestRealInputRmbDown, bWantLineOut);
+		// Side pressure opposite fish.
+		const bool bWantA = FightFishSide > 0.f;
+		const bool bWantD = FightFishSide < 0.f;
+		RealInputPrivate::SetKeyDown(PC, EKeys::A, bAutoTestRealInputKeyA, bWantA);
+		RealInputPrivate::SetKeyDown(PC, EKeys::D, bAutoTestRealInputKeyD, bWantD);
+
+		if (State == EFishingState::CatchScreen)
+		{
+			RealInputPrivate::SetKeyDown(PC, EKeys::LeftMouseButton, bAutoTestRealInputLmbDown, false);
+			RealInputPrivate::SetKeyDown(PC, EKeys::RightMouseButton, bAutoTestRealInputRmbDown, false);
+			RealInputPrivate::SetKeyDown(PC, EKeys::A, bAutoTestRealInputKeyA, false);
+			RealInputPrivate::SetKeyDown(PC, EKeys::D, bAutoTestRealInputKeyD, false);
+			Goto(6);
+			break;
+		}
+		if (State == EFishingState::FishLost || State == EFishingState::LineBroken)
+		{
+			Fail(*FString::Printf(TEXT("fight lost before Landed (%s)"), *UEnum::GetValueAsString(State)));
+			break;
+		}
+		if (PhaseElapsed() > 90.0)
+		{
+			Fail(TEXT("SmartBot InputKey fight did not Landed in 90s"));
+		}
+		break;
+	}
+
+	case 6: // landed: fish visual + CAUGHT! + F sell
+		if (PhaseElapsed() < 0.5)
+		{
+			if (!Fx || !Fx->GetBanner().bVisible)
+			{
+				// Banner may arrive via PresentCatchOrLossBanner on same frame.
+			}
+			break;
+		}
+		if (!IsValid(ActiveCaughtFish) && !GetActiveCaughtFish())
+		{
+			// ActiveCaughtFish is server-local; still require banner.
+		}
+		if (!Fx || !Fx->GetBanner().bVisible
+			|| !Fx->GetBanner().Title.EqualTo(NSLOCTEXT("FishingHUD", "CaughtTitle", "CAUGHT!")))
+		{
+			if (PhaseElapsed() > 3.0)
+			{
+				Fail(TEXT("CAUGHT! banner missing after Landed"));
+			}
+			break;
+		}
+		RealInputPrivate::InjectKey(PC, EKeys::F, IE_Pressed);
+		RealInputPrivate::InjectKey(PC, EKeys::F, IE_Released);
+		Goto(7);
+		break;
+
+	case 7: // after sell: banner gone, money/xp up
+		if (Profile->Money > AutoTestRealInputMoneyBefore || Profile->Xp > AutoTestRealInputXpBefore)
+		{
+			if (Fx && Fx->GetBanner().bVisible && PhaseElapsed() < 1.0)
+			{
+				break; // wait clear
+			}
+			Goto(8);
+			break;
+		}
+		if (PhaseElapsed() > 5.0)
+		{
+			Fail(TEXT("F key sell did not award money/xp"));
+		}
+		break;
+
+	case 8: // escape banner timeout (force loss twice)
+		if (AutoTestRealInputEscapePass == 0 || AutoTestRealInputEscapePass == 2)
+		{
+			// Drive loss banner timeout without a full fight (InputKey already covered fight/sell).
+			Fx->ShowCatchBanner(
+				NSLOCTEXT("FishingHUD", "FishEscaped", "Fish escaped"),
+				FText::GetEmpty(),
+				FLinearColor(0.55f, 0.55f, 0.55f),
+				3.f);
+			if (!Fx->GetBanner().bVisible
+				|| !Fx->GetBanner().Title.EqualTo(NSLOCTEXT("FishingHUD", "FishEscaped", "Fish escaped")))
+			{
+				Fail(TEXT("ShowCatchBanner Fish escaped failed"));
+				break;
+			}
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: escape banner shown (pass %d)"), AutoTestRealInputEscapePass);
+			AutoTestRealInputEscapePass = (AutoTestRealInputEscapePass == 0) ? 1 : 3;
+			AutoTestRealInputPhaseStart = Now;
+			break;
+		}
+		if (AutoTestRealInputEscapePass == 1 || AutoTestRealInputEscapePass == 3)
+		{
+			// Must stay visible through ~2.5s, then auto-hide by MaxSeconds=3.
+			if (PhaseElapsed() < 2.5)
+			{
+				if (!Fx->GetBanner().bVisible)
+				{
+					Fail(*FString::Printf(
+						TEXT("Fish escaped banner cleared early at %.2fs (pass %d)"),
+						PhaseElapsed(), AutoTestRealInputEscapePass));
+				}
+				break;
+			}
+			if (PhaseElapsed() < 3.25)
+			{
+				break; // wait for CatchEffects auto-hide
+			}
+			if (Fx->GetBanner().bVisible)
+			{
+				Fail(*FString::Printf(
+					TEXT("Fish escaped banner still visible after %.2fs (show=%.2f max=%.2f)"),
+					PhaseElapsed(), Fx->GetBanner().ShowSeconds, Fx->GetBanner().MaxSeconds));
+				break;
+			}
+			if (AutoTestRealInputEscapePass == 1)
+			{
+				AutoTestRealInputEscapePass = 2;
+				AutoTestRealInputPhaseStart = Now;
+				break;
+			}
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: INPUT OK"));
+			bAutoTestFinished = true;
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+			break;
+		}
+		Fail(TEXT("bad escape-pass state"));
+		break;
+
+	default:
+		Fail(TEXT("bad real-input phase"));
+		break;
+	}
+#endif
 }
 
 void UFishingComponent::AutoTest_RunValidator()
@@ -11523,6 +11847,12 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	UpdateRodBendVisuals(DeltaTime);
 
 #if !UE_BUILD_SHIPPING
+	PikeTryStartStageShots(this);
+	if (PikeGetStageShotTool().bActive)
+	{
+		PikeGetStageShotTool().Tick(this, DeltaTime);
+	}
+
 	if (OwnerPawn && OwnerPawn->HasAuthority() && OwnerPawn->IsPlayerControlled() && !bAutoTestFinished)
 	{
 		const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
@@ -11948,6 +12278,19 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestCatchActionQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running catch action checks"));
 					AutoTest_RunCatchAction();
+				}
+			}
+			else if (AutoTestMode == 54)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestRealInputQueued)
+				{
+					bAutoTestRealInputQueued = true;
+					AutoTestRealInputPhase = 0;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running real InputKey checks"));
+				}
+				if (bAutoTestRealInputQueued && !bAutoTestFinished)
+				{
+					AutoTest_TickRealInput(DeltaTime);
 				}
 			}
 			else

@@ -55,11 +55,27 @@ void AFishJumpActor::BeginPlay()
 	StartLoc = GetActorLocation();
 }
 
+void AFishJumpActor::FreezeAtPeak(bool bFreeze)
+{
+	bFrozenAtPeak = bFreeze;
+	if (bFreeze)
+	{
+		Elapsed = Duration * 0.5f;
+	}
+}
+
 void AFishJumpActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	Elapsed += DeltaSeconds;
+	if (bFrozenAtPeak)
+	{
+		Elapsed = Duration * 0.5f;
+	}
+	else
+	{
+		Elapsed += DeltaSeconds;
+	}
 	const float T = FMath::Clamp(Elapsed / Duration, 0.f, 1.f);
 
 	// Parabolic arc: peak at T=0.5.
@@ -82,7 +98,7 @@ void AFishJumpActor::Tick(float DeltaSeconds)
 		}
 	}
 
-	if (Elapsed >= Duration || Elapsed >= 1.5f)
+	if (!bFrozenAtPeak && (Elapsed >= Duration || Elapsed >= 1.5f))
 	{
 		bFinished = true;
 		Destroy();

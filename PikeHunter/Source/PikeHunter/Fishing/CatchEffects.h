@@ -31,6 +31,10 @@ struct FCatchBannerState
 
 	UPROPERTY(BlueprintReadOnly, Category="Catch")
 	float ShowSeconds = 0.f;
+
+	/** Auto-hide after this many seconds (0 = no auto-hide). */
+	UPROPERTY(BlueprintReadOnly, Category="Catch")
+	float MaxSeconds = 3.f;
 };
 
 /**
@@ -57,9 +61,16 @@ public:
 	void ShowBiteHint(bool bShow);
 	bool IsBiteHintVisible() const { return bBiteHintVisible; }
 
-	void ShowCatchBanner(const FText& Title, const FText& Detail, const FLinearColor& Color);
+	/**
+	 * Show a catch/loss banner. MaxSeconds: loss/snapped typically 3.0; CAUGHT! 8.0
+	 * (cleared earlier on Idle / decision / new cast).
+	 */
+	void ShowCatchBanner(const FText& Title, const FText& Detail, const FLinearColor& Color, float MaxSeconds = 3.f);
 	void ClearCatchBanner();
 	const FCatchBannerState& GetBanner() const { return Banner; }
+
+	/** Seconds the current banner has been visible (0 when hidden). */
+	float GetBannerShowSeconds() const { return Banner.ShowSeconds; }
 
 	void TriggerCameraShake(float DurationSec, float RotDeg, float LocCm);
 	void TriggerFovPunch(float Degrees, float DurationSec);

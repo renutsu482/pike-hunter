@@ -12,7 +12,7 @@
 ALure::ALure()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.bStartWithTickEnabled = false;
+	PrimaryActorTick.bStartWithTickEnabled = true;
 
 	bReplicates = true;
 	SetReplicateMovement(true);
@@ -30,7 +30,7 @@ ALure::ALure()
 	ProjectileMovement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("ProjectileMovement"));
 	ProjectileMovement->UpdatedComponent = CollisionSphere;
 	ProjectileMovement->InitialSpeed = 0.f;
-	ProjectileMovement->bRotationFollowsVelocity = true;
+	ProjectileMovement->bRotationFollowsVelocity = false;
 	ProjectileMovement->bShouldBounce = false;
 
 	VisualMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("VisualMesh"));
@@ -39,7 +39,7 @@ ALure::ALure()
 	VisualMesh->SetGenerateOverlapEvents(false);
 	VisualMesh->SetCastShadow(true);
 	VisualMesh->SetCanEverAffectNavigation(false);
-	VisualMesh->SetRelativeScale3D(FVector::OneVector);
+	VisualMesh->SetRelativeScale3D(FVector(LureVisualScale));
 }
 
 void ALure::PostInitializeComponents()
@@ -75,6 +75,20 @@ void ALure::HideBlueprintMeshes()
 	}
 }
 
+ALure::ELureMeshKind ALure::ResolveMeshKind() const
+{
+	const FString IdLower = LureVisualId.ToString().ToLower();
+	if (IdLower.Contains(TEXT("jerkbait")))
+	{
+		return ELureMeshKind::Jerkbait;
+	}
+	if (IdLower.Contains(TEXT("spoon")))
+	{
+		return ELureMeshKind::Spoon;
+	}
+	return ELureMeshKind::Float;
+}
+
 void ALure::SetLureVisualId(FName InVisualId)
 {
 	if (!HasAuthority())
@@ -94,11 +108,19 @@ void ALure::ApplyLureVisualMesh()
 		return;
 	}
 
-	const FString IdLower = LureVisualId.ToString().ToLower();
-	const bool bSpoon = IdLower.Contains(TEXT("spoon"));
-	const TCHAR* Path = bSpoon
-		? TEXT("/Game/Fishing/Visuals/SM_Lure_Spoon.SM_Lure_Spoon")
-		: TEXT("/Game/Fishing/Visuals/SM_Lure_Float.SM_Lure_Float");
+	MeshKind = ResolveMeshKind();
+	const TCHAR* Path = TEXT("/Game/Fishing/Visuals/SM_Lure_Float.SM_Lure_Float");
+	switch (MeshKind)
+	{
+	case ELureMeshKind::Jerkbait:
+		Path = TEXT("/Game/Fishing/Visuals/SM_Lure_Jerkbait.SM_Lure_Jerkbait");
+		break;
+	case ELureMeshKind::Spoon:
+		Path = TEXT("/Game/Fishing/Visuals/SM_Lure_Spoon.SM_Lure_Spoon");
+		break;
+	default:
+		break;
+	}
 
 	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, Path);
 	if (!Mesh)
@@ -111,22 +133,28 @@ void ALure::ApplyLureVisualMesh()
 	VisualMesh->SetStaticMesh(Mesh);
 	VisualMesh->SetVisibility(true, true);
 	VisualMesh->SetHiddenInGame(false, true);
-	VisualMesh->SetRelativeScale3D(FVector::OneVector);
+	VisualMesh->SetRelativeScale3D(FVector(LureVisualScale));
+	HideBlueprintMeshes();
 }
 
 FVector ALure::GetLineAttachWorldLocation() const
 {
 	if (VisualMesh && VisualMesh->GetStaticMesh())
 	{
-		static const FName LineSocket(TEXT("Line"));
 		static const FName EyeSocket(TEXT("Eye"));
-		if (VisualMesh->DoesSocketExist(LineSocket))
+		static const FName LineSocket(TEXT("Line"));
+		// Float uses Line (top); spoon/jerkbait use Eye (nose).
+		if (MeshKind == ELureMeshKind::Float && VisualMesh->DoesSocketExist(LineSocket))
 		{
 			return VisualMesh->GetSocketLocation(LineSocket);
 		}
 		if (VisualMesh->DoesSocketExist(EyeSocket))
 		{
 			return VisualMesh->GetSocketLocation(EyeSocket);
+		}
+		if (VisualMesh->DoesSocketExist(LineSocket))
+		{
+			return VisualMesh->GetSocketLocation(LineSocket);
 		}
 	}
 	return GetActorLocation();
@@ -163,6 +191,7 @@ void ALure::Launch(const FVector& InVelocity, float InGravityScale, AActor* InCa
 	ProjectileMovement->ProjectileGravityScale = InGravityScale;
 	ProjectileMovement->Velocity = InVelocity;
 	ProjectileMovement->UpdateComponentVelocity();
+	SetActorTickEnabled(true);
 }
 
 void ALure::EnterWater(AFishingWater* Water)
@@ -180,13 +209,17 @@ void ALure::EnterWater(AFishingWater* Water)
 
 	// Set first: StopSimulating() fires OnProjectileStop, and HandleProjectileStop must not report a ground landing.
 	bInWater = true;
+	WaterSurfaceZ = Water->GetSurfaceWorldZ();
+	WaterBobTime = 0.f;
 
 	ProjectileMovement->StopSimulating(FHitResult());
 
 	// Keep XY, snap Z to the water surface. Teleport, no sweep.
 	FVector NewLocation = GetActorLocation();
-	NewLocation.Z = Water->GetSurfaceWorldZ();
+	NewLocation.Z = WaterSurfaceZ;
 	SetActorLocation(NewLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	BiteBaseLocation = NewLocation;
+	SetActorTickEnabled(true);
 
 	UE_LOG(LogPikeFishing, Log, TEXT("Lure '%s' entered water '%s' at %s"), *GetName(), *Water->GetName(), *NewLocation.ToCompactString());
 	OnLureEnteredWater.Broadcast();
@@ -209,31 +242,100 @@ void ALure::SetBiting(bool bInBiting)
 		}
 
 		BiteBaseLocation = GetActorLocation();
+		BiteBaseLocation.Z = WaterSurfaceZ;
 		bBiting = true;
 		SetActorTickEnabled(true);
 	}
 	else
 	{
 		bBiting = false;
-		SetActorTickEnabled(false);
-		SetActorLocation(BiteBaseLocation, false, nullptr, ETeleportType::TeleportPhysics);
+		FVector Rest = BiteBaseLocation;
+		Rest.Z = WaterSurfaceZ;
+		SetActorLocation(Rest, false, nullptr, ETeleportType::TeleportPhysics);
 	}
+}
+
+void ALure::UpdateVisualOrientation(float DeltaSeconds)
+{
+	if (!VisualMesh)
+	{
+		return;
+	}
+
+	const FVector Vel = ProjectileMovement ? ProjectileMovement->Velocity : FVector::ZeroVector;
+	const bool bFlying = !bInWater && !bLanded && Vel.SizeSquared() > 100.f;
+
+	if (bFlying)
+	{
+		// Nose (+X) points along velocity.
+		const FRotator Face = Vel.GetSafeNormal().Rotation();
+		SetActorRotation(Face);
+		return;
+	}
+
+	if (!bInWater)
+	{
+		return;
+	}
+
+	WaterBobTime += DeltaSeconds;
+	const float Wave = FMath::Sin(WaterBobTime * 2.f * PI * 0.4f);
+
+	FVector Loc = GetActorLocation();
+	FRotator Rot = GetActorRotation();
+
+	float BodyHalfHeight = 3.f;
+	if (VisualMesh->GetStaticMesh())
+	{
+		const FBoxSphereBounds B = VisualMesh->GetStaticMesh()->GetBounds();
+		BodyHalfHeight = FMath::Max(1.f, B.BoxExtent.Z * LureVisualScale);
+	}
+
+	switch (MeshKind)
+	{
+	case ELureMeshKind::Jerkbait:
+		// Horizontal float: half body underwater; slight rock ±1.5°.
+		Loc.Z = WaterSurfaceZ - 0.35f * (BodyHalfHeight * 2.f);
+		Rot = FRotator(Wave * 1.5f, Rot.Yaw, Wave * 1.5f);
+		break;
+	case ELureMeshKind::Spoon:
+		// Slight lateral lean.
+		Loc.Z = WaterSurfaceZ - 1.5f;
+		Rot = FRotator(12.f + Wave * 2.f, Rot.Yaw, 35.f + Wave * 3.f);
+		break;
+	case ELureMeshKind::Float:
+	default:
+		// Upright float: top above water.
+		Loc.Z = WaterSurfaceZ - 0.2f * (BodyHalfHeight * 2.f);
+		Rot = FRotator(Wave * 1.0f, Rot.Yaw, Wave * 1.0f);
+		break;
+	}
+
+	if (bBiting)
+	{
+		const UWorld* World = GetWorld();
+		const float TimeSeconds = World ? World->GetTimeSeconds() : WaterBobTime;
+		Loc.Z = WaterSurfaceZ - BiteDipDepth * (0.5f + 0.5f * FMath::Sin(2.f * PI * BiteBobFrequency * TimeSeconds));
+		Rot.Pitch += FMath::Sin(TimeSeconds * 18.f) * 8.f;
+	}
+
+	if (HasAuthority())
+	{
+		SetActorLocation(Loc, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	SetActorRotation(Rot);
 }
 
 void ALure::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (!HasAuthority() || !bBiting)
+	if (HasAuthority() && bBiting)
 	{
-		return;
+		// Bite bob driven in UpdateVisualOrientation via bBiting.
 	}
 
-	const UWorld* World = GetWorld();
-	const float TimeSeconds = World ? World->GetTimeSeconds() : 0.f;
-	FVector NewLocation = BiteBaseLocation;
-	NewLocation.Z = BiteBaseLocation.Z - BiteDipDepth * (0.5f + 0.5f * FMath::Sin(2.f * PI * BiteBobFrequency * TimeSeconds));
-	SetActorLocation(NewLocation, false, nullptr, ETeleportType::TeleportPhysics);
+	UpdateVisualOrientation(DeltaSeconds);
 }
 
 void ALure::HandleProjectileStop(const FHitResult& ImpactResult)
@@ -256,11 +358,22 @@ void ALure::OnRep_bLanded()
 void ALure::OnRep_bInWater()
 {
 	UE_LOG(LogPikeFishing, Verbose, TEXT("Lure '%s' bInWater replicated: %d"), *GetName(), bInWater);
+	if (bInWater)
+	{
+		WaterSurfaceZ = GetActorLocation().Z;
+		WaterBobTime = 0.f;
+		SetActorTickEnabled(true);
+	}
 }
 
 void ALure::OnRep_bBiting()
 {
 	UE_LOG(LogPikeFishing, Verbose, TEXT("Lure '%s' bBiting replicated: %d"), *GetName(), bBiting);
+	if (bBiting)
+	{
+		BiteBaseLocation = GetActorLocation();
+		SetActorTickEnabled(true);
+	}
 }
 
 void ALure::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

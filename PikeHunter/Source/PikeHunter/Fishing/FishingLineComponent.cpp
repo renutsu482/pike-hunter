@@ -6,10 +6,15 @@
 #include "Fishing/Lure.h"
 #include "Fishing/RodBendComponent.h"
 #include "PikeHunterCharacter.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Kismet/GameplayStatics.h"
 
 UFishingLineComponent::UFishingLineComponent()
 {
@@ -51,6 +56,9 @@ void UFishingLineComponent::EnsureLineMesh()
 	LineISM->SetCastShadow(false);
 	LineISM->SetCanEverAffectNavigation(false);
 	LineISM->SetMobility(EComponentMobility::Movable);
+	LineISM->SetOnlyOwnerSee(false);
+	LineISM->SetOwnerNoSee(false);
+	LineISM->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::None;
 	LineISM->NumCustomDataFloats = 0;
 
 	if (UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
@@ -67,7 +75,7 @@ void UFishingLineComponent::EnsureLineMesh()
 	{
 		if (UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(BaseMat, LineISM))
 		{
-			Mid->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.85f, 0.88f));
+			Mid->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.88f, 0.9f));
 			LineColorMID = Mid;
 			LineISM->SetMaterial(0, Mid);
 		}
@@ -99,7 +107,7 @@ void UFishingLineComponent::ApplyTensionColor(float Tension)
 		return;
 	}
 
-	FLinearColor Color(0.85f, 0.85f, 0.88f);
+	FLinearColor Color(0.85f, 0.88f, 0.9f);
 	if (Tension >= 0.9f)
 	{
 		Color = FLinearColor(1.f, 0.15f, 0.1f);
@@ -110,7 +118,7 @@ void UFishingLineComponent::ApplyTensionColor(float Tension)
 	}
 	else if (Tension >= 0.5f)
 	{
-		Color = FLinearColor::LerpUsingHSV(FLinearColor(0.85f, 0.85f, 0.88f), FLinearColor(1.f, 0.85f, 0.15f),
+		Color = FLinearColor::LerpUsingHSV(FLinearColor(0.85f, 0.88f, 0.9f), FLinearColor(1.f, 0.85f, 0.15f),
 			(Tension - 0.5f) / 0.25f);
 	}
 	LineColorMID->SetVectorParameterValue(TEXT("Color"), Color);
@@ -212,7 +220,30 @@ void UFishingLineComponent::UpdateLineGeometry(const FVector& Tip, const FVector
 		LineISM->RemoveInstance(LineISM->GetInstanceCount() - 1);
 	}
 
-	const float RadiusScale = LineRadiusCm / 50.f;
+	// Screen-space thickness: world radius so the line reads ~LineThicknessPx tall on screen.
+	FVector CamLoc = TipUse;
+	float FovDeg = 90.f;
+	float ViewportHeight = 720.f;
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
+	{
+		FRotator CamRot;
+		PC->GetPlayerViewPoint(CamLoc, CamRot);
+		if (PC->PlayerCameraManager)
+		{
+			FovDeg = PC->PlayerCameraManager->GetFOVAngle();
+		}
+		if (ULocalPlayer* LP = PC->GetLocalPlayer())
+		{
+			if (LP->ViewportClient)
+			{
+				FVector2D Size(1280.f, 720.f);
+				LP->ViewportClient->GetViewportSize(Size);
+				ViewportHeight = FMath::Max(1.f, static_cast<float>(Size.Y));
+			}
+		}
+	}
+	const float TanHalfFov = FMath::Tan(FMath::DegreesToRadians(FovDeg * 0.5f));
+
 	TArray<FTransform> Transforms;
 	Transforms.SetNum(SegmentCount);
 	for (int32 i = 0; i < SegmentCount; ++i)
@@ -221,13 +252,17 @@ void UFishingLineComponent::UpdateLineGeometry(const FVector& Tip, const FVector
 		const FVector& B = Points[i + 1];
 		FVector Delta = B - A;
 		const float Len = Delta.Size();
+		const FVector Mid = (A + B) * 0.5f;
+		const float Dist = FVector::Dist(CamLoc, Mid);
+		float WorldRadius = 0.5f * LineThicknessPx * (2.f * Dist * TanHalfFov / ViewportHeight);
+		WorldRadius = FMath::Clamp(WorldRadius, 0.08f, 1.2f);
+		const float RadiusScale = WorldRadius / 50.f;
 		if (Len < KINDA_SMALL_NUMBER)
 		{
 			Transforms[i] = FTransform(FRotator::ZeroRotator, A, FVector(RadiusScale, RadiusScale, 0.01f));
 			continue;
 		}
 
-		const FVector Mid = (A + B) * 0.5f;
 		const FRotator Rot = FRotationMatrix::MakeFromZ(Delta / Len).Rotator();
 		const float ZScale = Len / 100.f;
 		Transforms[i] = FTransform(Rot, Mid, FVector(RadiusScale, RadiusScale, ZScale));

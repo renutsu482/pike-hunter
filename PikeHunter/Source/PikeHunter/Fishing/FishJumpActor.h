@@ -44,6 +44,15 @@ public:
 	UFUNCTION(BlueprintPure, Category="Visuals")
 	bool IsFinished() const { return bFinished; }
 
+	/** Test/shots: hold the jump at the arc peak (T=0.5). */
+	void FreezeAtPeak(bool bFreeze);
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	float GetElapsed() const { return Elapsed; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	float GetDuration() const { return Duration; }
+
 protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
@@ -58,6 +67,7 @@ protected:
 	FVector StartLoc = FVector::ZeroVector;
 	bool bFinished = false;
 	bool bExitSplashDone = false;
+	bool bFrozenAtPeak = false;
 
 	TWeakObjectPtr<UCatchEffectsComponent> Effects;
 };
