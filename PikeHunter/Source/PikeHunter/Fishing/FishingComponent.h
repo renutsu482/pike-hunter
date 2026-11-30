@@ -10,8 +10,10 @@
 #include "TimerManager.h"
 #include "FishingComponent.generated.h"
 
+class AFishJumpActor;
 class AFishVisual;
 class ALure;
+class UCatchEffectsComponent;
 class UCatchScreenWidget;
 class UFishData;
 class UFishSpeciesCatalog;
@@ -19,6 +21,7 @@ class UFishingHUDWidget;
 class UFishingRodData;
 class UInventoryComponent;
 class UPlayerProfileComponent;
+class URodBendComponent;
 enum class EActivityRating : uint8;
 
 /**
@@ -139,8 +142,12 @@ public:
 	void NetTest_ForceLandCatch();
 	/** From FishBiting or Fighting: end in CatchScreen. */
 	void NetTest_ForceHookAndLand();
+	/** From FishBiting: start fight only (no land). */
+	void NetTest_ForceStartFight();
 	void NetTest_ForceCastIntoWater();
 	void NetTest_CancelToIdle();
+	/** Fire one cosmetic Multicast_FishJump (authority). */
+	void NetTest_ForceFishJump();
 #endif
 
 	/** Replicated fight readouts for HUD / clients (no OnRep). */
@@ -206,6 +213,25 @@ public:
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fishing")
 	FName ActiveZoneId = NAME_None;
 
+	/**
+	 * Quantized rod tension for remote viewers (0..255). Narrow-band; server writes on change.
+	 * Owner uses FightTension directly for FirstPersonRodBend.
+	 */
+	UPROPERTY(ReplicatedUsing=OnRep_RodBendQuantized, VisibleAnywhere, BlueprintReadOnly, Category="Visuals")
+	uint8 RodBendQuantized = 0;
+
+	/** Local cosmetic helpers (splash pool, banner, camera). */
+	UCatchEffectsComponent* ResolveCatchEffects() const;
+
+	URodBendComponent* ResolveLocalRodBend() const;
+	URodBendComponent* ResolveRemoteRodBend() const;
+
+#if !UE_BUILD_SHIPPING
+	/** Mode 53 / net: force Multicast_FishJump on a short interval. */
+	bool bAutoTestForceFishJumps = false;
+	int32 AutoTestFishJumpCount = 0;
+#endif
+
 protected:
 
 	UFUNCTION(Server, Reliable)
@@ -246,6 +272,26 @@ protected:
 
 	UFUNCTION()
 	void OnRep_State();
+
+	UFUNCTION()
+	void OnRep_RodBendQuantized();
+
+	/** Cosmetic: fish jump (all clients). */
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_FishJump(FVector WaterLocation, FName SpeciesId, float LengthCm, float YawDeg);
+
+	/** Cosmetic: bite / hook / land / loss FX (all clients). */
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_CatchActionFx(ECatchActionFx Kind, FVector WaterLocation);
+
+	/** Local: apply rod bend from sim / quantized value. */
+	void UpdateRodBendVisuals(float DeltaTime);
+
+	/** Server: schedule / fire cosmetic fish jumps during fight. */
+	void UpdateFishJumpTimer(float DeltaTime);
+
+	/** Local: play catch / loss banner from current state. */
+	void PresentCatchOrLossBanner();
 
 	/** Bound to ALure::OnLureLanded on the server. */
 	UFUNCTION()
@@ -504,6 +550,9 @@ protected:
 	/** Auto-test mode 45: rod/line/lure/fish/cap visuals (Lvl_Lake01). */
 	void AutoTest_RunVisuals();
 
+	/** Auto-test mode 53: catch action + bending rod (Lvl_Lake01). */
+	void AutoTest_RunCatchAction();
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -621,6 +670,11 @@ protected:
 	/** Server only. World time when the current bite started (for reaction-time logging). */
 	double BiteStartServerTime = 0.0;
 
+	/** Server only. Cosmetic jump RNG (does not touch fight sim RNG). */
+	FRandomStream FishJumpRng;
+	float FishJumpCooldownLeft = 0.f;
+	EFishingState PrevCosmeticState = EFishingState::Idle;
+
 #if !UE_BUILD_SHIPPING
 	bool bAutoTestFinished = false;
 	bool bAutoTestCastQueued = false;
@@ -649,6 +703,7 @@ protected:
 	bool bAutoTestTournamentQueued = false;
 	bool bAutoTestEventsQueued = false;
 	bool bAutoTestWalkCollisionQueued = false;
+	bool bAutoTestCatchActionQueued = false;
 	bool bAutoTestModernFightQueued = false;
 	/** Mode 46 live section: force timing/rate rules even while autotest is active. */
 	bool bAutoTestEnforceCatchRules = false;

@@ -58,6 +58,17 @@ enum class EFishRarity : uint8
 	Legendary
 };
 
+/** Cosmetic catch-action FX kinds (multicast, unreliable). */
+UENUM(BlueprintType)
+enum class ECatchActionFx : uint8
+{
+	BiteStart,
+	HookSuccess,
+	LandSplash,
+	LossEscaped,
+	LossSnapped
+};
+
 /** Why a fight ended in LineBroken / FishLost (HUD message). */
 UENUM(BlueprintType)
 enum class ELossReason : uint8

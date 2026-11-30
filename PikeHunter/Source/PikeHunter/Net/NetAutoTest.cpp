@@ -1,6 +1,8 @@
 // Pike Hunter - two/three-process network autotest (pike.net.autotest).
 
 #include "Net/NetAutoTest.h"
+#include "Fishing/FishJumpActor.h"
+#include "Fishing/RodBendComponent.h"
 #include "Boats/Boat.h"
 #include "Boats/BoatDock.h"
 #include "Boats/BoatRiderComponent.h"
@@ -2898,13 +2900,30 @@ void UNetAutoTestSubsystem::TickHostFishing(float DeltaTime)
 		}
 
 		const EFishingState St = Fish->GetState();
-		if (!bHostForcedLand && (Now - PhaseStartTime) > 1.0)
+		if (!bHostForcedJump && (Now - PhaseStartTime) > 1.0
+			&& (St == EFishingState::FishBiting || St == EFishingState::Fighting))
 		{
-			if (St == EFishingState::FishBiting || St == EFishingState::Fighting)
+			if (St == EFishingState::FishBiting)
 			{
-				Fish->NetTest_ForceHookAndLand();
-				bHostForcedLand = true;
+				Fish->NetTest_ForceStartFight();
 			}
+			Fish->bAutoTestForceFishJumps = true;
+			Fish->FightTension = FMath::Max(Fish->FightTension, 0.55f);
+			Fish->RodBendQuantized = static_cast<uint8>(FMath::Clamp(
+				FMath::RoundToInt(FMath::Max(Fish->FightTension, 0.55f) * 255.f), 1, 255));
+			if (AActor* Own = Fish->GetOwner())
+			{
+				Own->ForceNetUpdate();
+			}
+			Fish->NetTest_ForceFishJump();
+			bHostForcedJump = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host forced fish jump + rod bend"));
+		}
+		if (!bHostForcedLand && bHostForcedJump && (Now - PhaseStartTime) > 2.2
+			&& (Fish->GetState() == EFishingState::Fighting || Fish->GetState() == EFishingState::FishBiting))
+		{
+			Fish->NetTest_ForceLandCatch();
+			bHostForcedLand = true;
 		}
 
 		if (Fish->GetState() == EFishingState::CatchScreen)
@@ -2950,8 +2969,8 @@ void UNetAutoTestSubsystem::TickHostFishing(float DeltaTime)
 			}
 			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host sell ok fisher money %d->%d xp %d->%d"),
 				BaselineFisherMoney, FisherProfile->Money, BaselineFisherXp, FisherProfile->Xp);
-			// Brief settle so clients observe Idle/CatchScreen before isolation recast.
-			if ((Now - PhaseStartTime) < 2.0 && Fish->GetState() != EFishingState::Idle)
+			// Always settle ≥2.5s after CatchScreen entry so observer saw AFishVisual.
+			if ((Now - PhaseStartTime) < 2.5)
 			{
 				break;
 			}
@@ -3104,6 +3123,10 @@ void UNetAutoTestSubsystem::TickClientFishing(float DeltaTime)
 	const double Now = World->GetTimeSeconds();
 	const int32 LocalId = GetLocalPlayerId();
 	const int32 RoleIndex = GetLocalClientRoleIndex();
+	// PikeNetClient=N is authoritative for mode-2 roles (1=fisher, 2=observer).
+	// PlayerId sort can briefly disagree while remote PlayerStates replicate.
+	const int32 ClientIdx = NetAutoTestPrivate::GetPikeNetClientIndex();
+	const int32 Role = (ClientIdx >= 1) ? ClientIdx : RoleIndex;
 
 	switch (Phase)
 	{
@@ -3115,14 +3138,20 @@ void UNetAutoTestSubsystem::TickClientFishing(float DeltaTime)
 		if (!bLoggedWaiting)
 		{
 			bLoggedWaiting = true;
-			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client waiting (playerId=%d role=%d)"), LocalId, RoleIndex);
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client waiting (playerId=%d role=%d cli=%d)"),
+				LocalId, RoleIndex, ClientIdx);
 		}
 
-		if (Chars.Num() >= 3 && Local && RoleIndex >= 1)
+		if (Chars.Num() >= 3 && Local && Role >= 1)
 		{
-			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client ready chars=%d playerId=%d role=%d"),
-				Chars.Num(), LocalId, RoleIndex);
-			Phase = (RoleIndex == 1) ? EPhase::FisherCast : EPhase::ObserverWatchLure;
+			// Prefer waiting until PlayerId order matches CLI (host ResolveFisherObserver uses Ids).
+			if (RoleIndex != INDEX_NONE && RoleIndex != Role && (Now - TestStartTime) < 12.0)
+			{
+				break;
+			}
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: client ready chars=%d playerId=%d role=%d cli=%d"),
+				Chars.Num(), LocalId, Role, ClientIdx);
+			Phase = (Role == 1) ? EPhase::FisherCast : EPhase::ObserverWatchLure;
 			PhaseStartTime = Now;
 			bCastStarted = false;
 			bCastReleased = false;
@@ -3130,7 +3159,8 @@ void UNetAutoTestSubsystem::TickClientFishing(float DeltaTime)
 		}
 		else if ((Now - TestStartTime) > NetAutoTestPrivate::PlayerWaitSeconds)
 		{
-			Fail(FString::Printf(TEXT("client timeout chars=%d id=%d role=%d"), Chars.Num(), LocalId, RoleIndex));
+			Fail(FString::Printf(TEXT("client timeout chars=%d id=%d role=%d cli=%d"),
+				Chars.Num(), LocalId, RoleIndex, ClientIdx));
 		}
 		break;
 	}
@@ -3317,8 +3347,13 @@ void UNetAutoTestSubsystem::TickClientFishing(float DeltaTime)
 			break;
 		}
 
+		// Hold CatchScreen so AFishVisual can replicate to the observer before Sell destroys it.
 		if (Fish->GetState() == EFishingState::CatchScreen && !bSellSent)
 		{
+			if ((Now - PhaseStartTime) < 2.5)
+			{
+				break;
+			}
 			FisherMoneyBeforeSell = Profile->Money;
 			Fish->SellFish();
 			bSellSent = true;
@@ -3415,6 +3450,22 @@ void UNetAutoTestSubsystem::TickClientFishing(float DeltaTime)
 					bObsCancelChecked = true;
 					UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: observer OwnerOnly ok (fisher fight hidden)"));
 				}
+				if (!bObsRodBendSeen && FisherFish->RodBendQuantized > 0)
+				{
+					bObsRodBendSeen = true;
+					UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: observer saw RodBendQuantized=%d"),
+						FisherFish->RodBendQuantized);
+				}
+			}
+
+			if (!bObsFishJumpSeen)
+			{
+				for (TActorIterator<AFishJumpActor> It(World); It; ++It)
+				{
+					bObsFishJumpSeen = true;
+					UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: observer saw AFishJumpActor"));
+					break;
+				}
 			}
 
 			// Visual catch prop: observer must see fisher's AFishVisual with mesh + scale.
@@ -3477,7 +3528,15 @@ void UNetAutoTestSubsystem::TickClientFishing(float DeltaTime)
 
 			// After catch screen, cast own lure for isolation (do not wait for Idle —
 			// host may recast fisher quickly for the dual-lure check).
-			const bool bVisualGateOk = bObsFishVisualSeen && bObsVisualChecked;
+			if (bObsFishVisualSeen && (!bObsRodBendSeen || !bObsFishJumpSeen)
+				&& (Now - PhaseStartTime) > 8.0)
+			{
+				Fail(FString::Printf(TEXT("observer missing bend/jump (bend=%d jump=%d)"),
+					bObsRodBendSeen ? 1 : 0, bObsFishJumpSeen ? 1 : 0));
+				break;
+			}
+			const bool bVisualGateOk = bObsFishVisualSeen && bObsVisualChecked
+				&& bObsRodBendSeen && bObsFishJumpSeen;
 			if (bSawFisherProgress && bVisualGateOk
 				&& (FS == EFishingState::CatchScreen || FS == EFishingState::Idle)
 				&& (Now - PhaseStartTime) > 3.0)

@@ -1,8 +1,10 @@
 // Pike Hunter - C++-only fight HUD.
 
 #include "Fishing/FishingHUDWidget.h"
+#include "Fishing/CatchEffects.h"
 #include "Fishing/FishingComponent.h"
 #include "Fishing/FishingTypes.h"
+#include "PikeHunterCharacter.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -73,6 +75,44 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 
 	ResultText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 28));
 
+	BiteHintText = SNew(STextBlock)
+		.Text(NSLOCTEXT("FishingHUD", "HookNow", "! Hook now! (Left click)"))
+		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.15f, 0.1f)))
+		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 26))
+		.Justification(ETextJustify::Center);
+
+	BiteHintBox = SNew(SBox)
+		.Visibility(EVisibility::Collapsed)
+		[
+			BiteHintText.ToSharedRef()
+		];
+
+	CatchBannerTitle = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.ColorAndOpacity(FSlateColor(FLinearColor::White))
+		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 42))
+		.Justification(ETextJustify::Center);
+
+	CatchBannerDetail = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.ColorAndOpacity(FSlateColor(FLinearColor::White))
+		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 22))
+		.Justification(ETextJustify::Center);
+
+	CatchBannerBox = SNew(SBox)
+		.Visibility(EVisibility::Collapsed)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+			[
+				CatchBannerTitle.ToSharedRef()
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+			[
+				CatchBannerDetail.ToSharedRef()
+			]
+		];
+
 	const auto MakeLabeledBar = [](const FString& Label, const TSharedPtr<SProgressBar>& Bar) -> TSharedRef<SWidget>
 	{
 		return SNew(SVerticalBox)
@@ -142,6 +182,20 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Center)
+		.Padding(FMargin(0.f, 0.f, 0.f, 160.f))
+		[
+			CatchBannerBox.ToSharedRef()
+		]
+		+ SOverlay::Slot()
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Center)
+		.Padding(FMargin(0.f, 0.f, 0.f, 40.f))
+		[
+			BiteHintBox.ToSharedRef()
+		]
+		+ SOverlay::Slot()
 		.VAlign(VAlign_Bottom)
 		.HAlign(HAlign_Center)
 		.Padding(FMargin(0.f, 0.f, 0.f, 48.f))
@@ -177,6 +231,38 @@ void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
 	UFishingComponent* Comp = FishingComponent.Get();
+	UCatchEffectsComponent* Fx = nullptr;
+	if (Comp)
+	{
+		if (APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(Comp->GetOwner()))
+		{
+			Fx = Char->GetCatchEffects();
+		}
+	}
+
+	if (BiteHintBox.IsValid() && BiteHintText.IsValid())
+	{
+		const bool bShowBite = Fx && Fx->IsBiteHintVisible();
+		BiteHintBox->SetVisibility(bShowBite ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	}
+
+	if (CatchBannerBox.IsValid() && CatchBannerTitle.IsValid() && CatchBannerDetail.IsValid())
+	{
+		if (Fx && Fx->GetBanner().bVisible)
+		{
+			const FCatchBannerState& Banner = Fx->GetBanner();
+			CatchBannerTitle->SetText(Banner.Title);
+			CatchBannerTitle->SetColorAndOpacity(FSlateColor(Banner.Color));
+			CatchBannerDetail->SetText(Banner.Detail);
+			CatchBannerDetail->SetColorAndOpacity(FSlateColor(Banner.Color));
+			CatchBannerBox->SetVisibility(EVisibility::HitTestInvisible);
+		}
+		else
+		{
+			CatchBannerBox->SetVisibility(EVisibility::Collapsed);
+		}
+	}
+
 	if (!Comp || !TensionBar.IsValid() || !PanelBox.IsValid())
 	{
 		if (PanelBox.IsValid())
@@ -301,30 +387,8 @@ void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 
 	if (ResultText.IsValid())
 	{
-		if (bResult)
-		{
-			FText Banner = Comp->LastFightResultBanner;
-			if (Banner.IsEmpty())
-			{
-				switch (State)
-				{
-				case EFishingState::LineBroken:
-					Banner = NSLOCTEXT("FishingHUD", "LineBroke", "LINE BROKE!");
-					break;
-				case EFishingState::FishLost:
-					Banner = NSLOCTEXT("FishingHUD", "FishLost", "FISH LOST!");
-					break;
-				default:
-					break;
-				}
-			}
-			ResultText->SetText(Banner);
-			ResultText->SetVisibility(EVisibility::Visible);
-		}
-		else
-		{
-			ResultText->SetText(FText::GetEmpty());
-			ResultText->SetVisibility(EVisibility::Collapsed);
-		}
+		// Large catch/loss banners live in CatchBannerBox; keep fight ResultText collapsed.
+		ResultText->SetText(FText::GetEmpty());
+		ResultText->SetVisibility(EVisibility::Collapsed);
 	}
 }

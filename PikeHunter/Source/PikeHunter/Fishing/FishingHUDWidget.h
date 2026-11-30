@@ -49,4 +49,9 @@ private:
 	TSharedPtr<STextBlock> CastPowerText;
 	TSharedPtr<SBox> FightBarsBox;
 	TSharedPtr<SBox> CastPowerBox;
+	TSharedPtr<SBox> BiteHintBox;
+	TSharedPtr<STextBlock> BiteHintText;
+	TSharedPtr<SBox> CatchBannerBox;
+	TSharedPtr<STextBlock> CatchBannerTitle;
+	TSharedPtr<STextBlock> CatchBannerDetail;
 };

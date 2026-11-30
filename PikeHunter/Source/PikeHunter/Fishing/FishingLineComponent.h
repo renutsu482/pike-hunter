@@ -7,6 +7,7 @@
 #include "FishingLineComponent.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 
 /**
@@ -42,15 +43,22 @@ public:
 	UFUNCTION(BlueprintPure, Category="Visuals")
 	UInstancedStaticMeshComponent* GetLineMesh() const { return LineISM; }
 
+	/** Cosmetic slack after a fish jump (does not affect sim). */
+	void SetVisualSlack(float InSlack01, float DurationSec);
+
 protected:
 
 	void EnsureLineMesh();
 	bool ResolveEndpoints(FVector& OutTip, FVector& OutLure, float& OutTension) const;
 	void UpdateLineGeometry(const FVector& Tip, const FVector& Lure, float Tension);
 	void SetLineHidden();
+	void ApplyTensionColor(float Tension);
 
 	UPROPERTY(VisibleAnywhere, Category="Visuals")
 	TObjectPtr<UInstancedStaticMeshComponent> LineISM;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> LineColorMID;
 
 	/** Number of cylinder segments between tip and lure. */
 	UPROPERTY(EditAnywhere, Category="Visuals", meta=(ClampMin="1", ClampMax="64"))
@@ -67,4 +75,6 @@ protected:
 	bool bLineVisible = false;
 	FVector CachedTipLocation = FVector::ZeroVector;
 	FVector CachedLureLocation = FVector::ZeroVector;
+	float VisualSlack01 = 0.f;
+	float VisualSlackTimeLeft = 0.f;
 };

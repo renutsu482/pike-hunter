@@ -1,0 +1,442 @@
+// Pike Hunter - pooled splash rings / droplets and catch banner state.
+
+#include "Fishing/CatchEffects.h"
+#include "Camera/CameraComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/ForceFeedbackEffect.h"
+#include "Kismet/GameplayStatics.h"
+#include "PikeHunterCharacter.h"
+
+UCatchEffectsComponent::UCatchEffectsComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = true;
+	SetIsReplicatedByDefault(false);
+}
+
+void UCatchEffectsComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	EnsurePools();
+}
+
+void UCatchEffectsComponent::EnsurePools()
+{
+	AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return;
+	}
+
+	if (!RingISM)
+	{
+		RingISM = NewObject<UInstancedStaticMeshComponent>(Owner, TEXT("CatchRingISM"));
+		if (RingISM)
+		{
+			RingISM->SetupAttachment(Owner->GetRootComponent());
+			RingISM->RegisterComponent();
+			RingISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			RingISM->SetCastShadow(false);
+			RingISM->SetGenerateOverlapEvents(false);
+			RingISM->SetCanEverAffectNavigation(false);
+			RingISM->SetMobility(EComponentMobility::Movable);
+			if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Fishing/Visuals/SM_SplashRing.SM_SplashRing")))
+			{
+				RingISM->SetStaticMesh(Mesh);
+			}
+			else
+			{
+				UE_LOG(LogPikeFishing, Warning, TEXT("UCatchEffectsComponent: SM_SplashRing missing"));
+			}
+			RingISM->ClearInstances();
+			for (int32 i = 0; i < MaxRings; ++i)
+			{
+				RingISM->AddInstance(FTransform(FVector(0.f, 0.f, -100000.f)), false);
+			}
+		}
+	}
+
+	if (!DropletISM)
+	{
+		DropletISM = NewObject<UInstancedStaticMeshComponent>(Owner, TEXT("CatchDropletISM"));
+		if (DropletISM)
+		{
+			DropletISM->SetupAttachment(Owner->GetRootComponent());
+			DropletISM->RegisterComponent();
+			DropletISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			DropletISM->SetCastShadow(false);
+			DropletISM->SetGenerateOverlapEvents(false);
+			DropletISM->SetCanEverAffectNavigation(false);
+			DropletISM->SetMobility(EComponentMobility::Movable);
+			if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Fishing/Visuals/SM_Droplet.SM_Droplet")))
+			{
+				DropletISM->SetStaticMesh(Mesh);
+			}
+			else
+			{
+				UE_LOG(LogPikeFishing, Warning, TEXT("UCatchEffectsComponent: SM_Droplet missing"));
+			}
+			DropletISM->ClearInstances();
+			for (int32 i = 0; i < MaxDroplets; ++i)
+			{
+				DropletISM->AddInstance(FTransform(FVector(0.f, 0.f, -100000.f)), false);
+			}
+		}
+	}
+
+	if (!BiteMarkerMesh)
+	{
+		BiteMarkerMesh = NewObject<UStaticMeshComponent>(Owner, TEXT("BiteMarker"));
+		if (BiteMarkerMesh)
+		{
+			BiteMarkerMesh->SetupAttachment(Owner->GetRootComponent());
+			BiteMarkerMesh->RegisterComponent();
+			BiteMarkerMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			BiteMarkerMesh->SetCastShadow(false);
+			BiteMarkerMesh->SetGenerateOverlapEvents(false);
+			BiteMarkerMesh->SetCanEverAffectNavigation(false);
+			BiteMarkerMesh->SetMobility(EComponentMobility::Movable);
+			BiteMarkerMesh->SetHiddenInGame(true, true);
+			BiteMarkerMesh->SetVisibility(false, true);
+			if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Fishing/Visuals/SM_BiteMarker.SM_BiteMarker")))
+			{
+				BiteMarkerMesh->SetStaticMesh(Mesh);
+			}
+			else
+			{
+				UE_LOG(LogPikeFishing, Warning, TEXT("UCatchEffectsComponent: SM_BiteMarker missing"));
+			}
+		}
+	}
+}
+
+FLinearColor UCatchEffectsComponent::RarityColor(EFishRarity Rarity)
+{
+	switch (Rarity)
+	{
+	case EFishRarity::Uncommon: return FLinearColor(0.25f, 0.9f, 0.35f);
+	case EFishRarity::Rare: return FLinearColor(0.3f, 0.55f, 1.f);
+	case EFishRarity::Legendary: return FLinearColor(1.f, 0.82f, 0.2f);
+	default: return FLinearColor::White;
+	}
+}
+
+void UCatchEffectsComponent::SpawnSplashBurst(const FVector& WorldLoc, int32 RingCount, int32 DropletCount)
+{
+	EnsurePools();
+
+	RingCount = FMath::Clamp(RingCount, 0, MaxRings);
+	DropletCount = FMath::Clamp(DropletCount, 0, MaxDroplets);
+
+	int32 RingsSpawned = 0;
+	for (int32 i = 0; i < MaxRings && RingsSpawned < RingCount; ++i)
+	{
+		if (Rings[i].bActive)
+		{
+			continue;
+		}
+		Rings[i].bActive = true;
+		Rings[i].Location = WorldLoc + FVector(0.f, 0.f, 2.f);
+		Rings[i].Age = 0.f;
+		Rings[i].Life = 1.2f;
+		Rings[i].StartScale = 0.35f + 0.1f * RingsSpawned;
+		Rings[i].EndScale = 2.2f + 0.4f * RingsSpawned;
+		++RingsSpawned;
+	}
+
+	int32 DropsSpawned = 0;
+	for (int32 i = 0; i < MaxDroplets && DropsSpawned < DropletCount; ++i)
+	{
+		if (Droplets[i].bActive)
+		{
+			continue;
+		}
+		const float Angle = FMath::FRandRange(0.f, 2.f * PI);
+		const float Speed = FMath::FRandRange(80.f, 220.f);
+		Droplets[i].bActive = true;
+		Droplets[i].Location = WorldLoc + FVector(0.f, 0.f, 8.f);
+		Droplets[i].Velocity = FVector(
+			FMath::Cos(Angle) * Speed * 0.35f,
+			FMath::Sin(Angle) * Speed * 0.35f,
+			FMath::FRandRange(160.f, 380.f));
+		Droplets[i].Age = 0.f;
+		Droplets[i].Life = FMath::FRandRange(0.8f, 1.4f);
+		++DropsSpawned;
+	}
+}
+
+void UCatchEffectsComponent::SpawnBiteMarker(const FVector& WorldLoc)
+{
+	EnsurePools();
+	if (!BiteMarkerMesh)
+	{
+		return;
+	}
+
+	BiteMarkerBase = WorldLoc + FVector(0.f, 0.f, 30.f);
+	BiteMarkerBobTime = 0.f;
+	BiteMarkerMesh->SetWorldLocation(BiteMarkerBase);
+	BiteMarkerMesh->SetHiddenInGame(false, true);
+	BiteMarkerMesh->SetVisibility(true, true);
+}
+
+void UCatchEffectsComponent::ClearBiteMarker()
+{
+	if (BiteMarkerMesh)
+	{
+		BiteMarkerMesh->SetHiddenInGame(true, true);
+		BiteMarkerMesh->SetVisibility(false, true);
+		BiteMarkerMesh->SetWorldLocation(FVector(0.f, 0.f, -100000.f));
+	}
+}
+
+bool UCatchEffectsComponent::HasBiteMarker() const
+{
+	return BiteMarkerMesh && BiteMarkerMesh->IsVisible() && !BiteMarkerMesh->bHiddenInGame;
+}
+
+void UCatchEffectsComponent::ShowBiteHint(bool bShow)
+{
+	bBiteHintVisible = bShow;
+}
+
+void UCatchEffectsComponent::ShowCatchBanner(const FText& Title, const FText& Detail, const FLinearColor& Color)
+{
+	Banner.bVisible = true;
+	Banner.Title = Title;
+	Banner.Detail = Detail;
+	Banner.Color = Color;
+	Banner.ShowSeconds = 0.f;
+}
+
+void UCatchEffectsComponent::ClearCatchBanner()
+{
+	Banner = FCatchBannerState();
+}
+
+void UCatchEffectsComponent::TriggerCameraShake(float DurationSec, float RotDeg, float LocCm)
+{
+	CameraShakeDuration = FMath::Max(0.05f, DurationSec);
+	CameraShakeTimeLeft = CameraShakeDuration;
+	CameraShakeRotDeg = RotDeg;
+	CameraShakeLocCm = LocCm;
+	bCameraShakeWasActive = true;
+}
+
+void UCatchEffectsComponent::TriggerFovPunch(float Degrees, float DurationSec)
+{
+	FovPunchDegrees = Degrees;
+	FovPunchDuration = FMath::Max(0.05f, DurationSec);
+	FovPunchTimeLeft = FovPunchDuration;
+	bStoredBaseFov = false;
+}
+
+void UCatchEffectsComponent::TriggerGamepadPulse(float DurationSec, float Strength)
+{
+	GamepadPulseLeft = FMath::Max(0.05f, DurationSec);
+	APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn || !Pawn->IsLocallyControlled())
+	{
+		return;
+	}
+	if (APlayerController* PC = Cast<APlayerController>(Pawn->GetController()))
+	{
+		const float S = FMath::Clamp(Strength, 0.f, 1.f);
+		PC->PlayDynamicForceFeedback(S, S, true, true, true, true);
+	}
+}
+
+int32 UCatchEffectsComponent::GetActiveRingCount() const
+{
+	int32 N = 0;
+	for (int32 i = 0; i < MaxRings; ++i)
+	{
+		if (Rings[i].bActive)
+		{
+			++N;
+		}
+	}
+	return N;
+}
+
+int32 UCatchEffectsComponent::GetActiveDropletCount() const
+{
+	int32 N = 0;
+	for (int32 i = 0; i < MaxDroplets; ++i)
+	{
+		if (Droplets[i].bActive)
+		{
+			++N;
+		}
+	}
+	return N;
+}
+
+void UCatchEffectsComponent::UpdateRingInstances(float DeltaTime)
+{
+	if (!RingISM)
+	{
+		return;
+	}
+
+	TArray<FTransform> Transforms;
+	Transforms.SetNum(MaxRings);
+	for (int32 i = 0; i < MaxRings; ++i)
+	{
+		if (!Rings[i].bActive)
+		{
+			Transforms[i] = FTransform(FVector(0.f, 0.f, -100000.f));
+			continue;
+		}
+
+		Rings[i].Age += DeltaTime;
+		if (Rings[i].Age >= Rings[i].Life)
+		{
+			Rings[i].bActive = false;
+			Transforms[i] = FTransform(FVector(0.f, 0.f, -100000.f));
+			continue;
+		}
+
+		const float T = Rings[i].Age / Rings[i].Life;
+		const float Scale = FMath::Lerp(Rings[i].StartScale, Rings[i].EndScale, T);
+		Transforms[i] = FTransform(FRotator::ZeroRotator, Rings[i].Location, FVector(Scale));
+	}
+	RingISM->BatchUpdateInstancesTransforms(0, Transforms, true, true, false);
+}
+
+void UCatchEffectsComponent::UpdateDropletInstances(float DeltaTime)
+{
+	if (!DropletISM)
+	{
+		return;
+	}
+
+	TArray<FTransform> Transforms;
+	Transforms.SetNum(MaxDroplets);
+	for (int32 i = 0; i < MaxDroplets; ++i)
+	{
+		if (!Droplets[i].bActive)
+		{
+			Transforms[i] = FTransform(FVector(0.f, 0.f, -100000.f));
+			continue;
+		}
+
+		Droplets[i].Age += DeltaTime;
+		Droplets[i].Velocity.Z -= 980.f * DeltaTime;
+		Droplets[i].Location += Droplets[i].Velocity * DeltaTime;
+		if (Droplets[i].Age >= Droplets[i].Life)
+		{
+			Droplets[i].bActive = false;
+			Transforms[i] = FTransform(FVector(0.f, 0.f, -100000.f));
+			continue;
+		}
+
+		Transforms[i] = FTransform(FRotator::ZeroRotator, Droplets[i].Location, FVector(0.35f));
+	}
+	DropletISM->BatchUpdateInstancesTransforms(0, Transforms, true, true, false);
+}
+
+void UCatchEffectsComponent::UpdateBiteMarker(float DeltaTime)
+{
+	if (!HasBiteMarker())
+	{
+		return;
+	}
+
+	BiteMarkerBobTime += DeltaTime;
+	const FVector Loc = BiteMarkerBase + FVector(0.f, 0.f, 4.f * FMath::Sin(BiteMarkerBobTime * 6.f));
+	BiteMarkerMesh->SetWorldLocation(Loc);
+
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
+	{
+		FVector CamLoc;
+		FRotator CamRot;
+		PC->GetPlayerViewPoint(CamLoc, CamRot);
+		const FVector ToCam = CamLoc - Loc;
+		BiteMarkerMesh->SetWorldRotation(ToCam.Rotation());
+	}
+}
+
+void UCatchEffectsComponent::ApplyCameraFx(float DeltaTime)
+{
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	if (!Char || !Char->IsLocallyControlled())
+	{
+		return;
+	}
+
+	UCameraComponent* Cam = Char->GetFirstPersonCameraComponent();
+	if (!Cam)
+	{
+		return;
+	}
+
+	if (CameraShakeTimeLeft > 0.f)
+	{
+		CameraShakeTimeLeft = FMath::Max(0.f, CameraShakeTimeLeft - DeltaTime);
+		const float T = CameraShakeDuration > KINDA_SMALL_NUMBER
+			? (CameraShakeTimeLeft / CameraShakeDuration)
+			: 0.f;
+		const float Wave = FMath::Sin(GetWorld()->GetTimeSeconds() * 55.f) * T;
+		Cam->SetRelativeRotation(FRotator(CameraShakeRotDeg * Wave, CameraShakeRotDeg * 0.5f * Wave, 0.f));
+		Cam->SetRelativeLocation(FVector(
+			-2.8f + CameraShakeLocCm * Wave * 0.3f,
+			5.89f,
+			CameraShakeLocCm * Wave));
+		if (CameraShakeTimeLeft <= 0.f)
+		{
+			Cam->SetRelativeLocationAndRotation(FVector(-2.8f, 5.89f, 0.0f), FRotator(0.f, 90.f, -90.f));
+		}
+	}
+
+	if (FovPunchTimeLeft > 0.f)
+	{
+		if (!bStoredBaseFov)
+		{
+			BaseFov = Cam->FieldOfView;
+			bStoredBaseFov = true;
+		}
+		FovPunchTimeLeft = FMath::Max(0.f, FovPunchTimeLeft - DeltaTime);
+		const float T = FovPunchDuration > KINDA_SMALL_NUMBER
+			? (1.f - FovPunchTimeLeft / FovPunchDuration)
+			: 1.f;
+		const float Envelope = T < 0.35f ? (T / 0.35f) : (1.f - (T - 0.35f) / 0.65f);
+		Cam->SetFieldOfView(BaseFov - FovPunchDegrees * FMath::Clamp(Envelope, 0.f, 1.f));
+		if (FovPunchTimeLeft <= 0.f)
+		{
+			Cam->SetFieldOfView(BaseFov);
+			bStoredBaseFov = false;
+		}
+	}
+
+	if (GamepadPulseLeft > 0.f)
+	{
+		GamepadPulseLeft = FMath::Max(0.f, GamepadPulseLeft - DeltaTime);
+		if (GamepadPulseLeft <= 0.f)
+		{
+			if (APlayerController* PC = Cast<APlayerController>(Char->GetController()))
+			{
+				PC->PlayDynamicForceFeedback(0.f, 0.f, false, false, false, false);
+			}
+		}
+	}
+}
+
+void UCatchEffectsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (Banner.bVisible)
+	{
+		Banner.ShowSeconds += DeltaTime;
+	}
+
+	UpdateRingInstances(DeltaTime);
+	UpdateDropletInstances(DeltaTime);
+	UpdateBiteMarker(DeltaTime);
+	ApplyCameraFx(DeltaTime);
+}

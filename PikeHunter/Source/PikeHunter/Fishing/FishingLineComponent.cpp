@@ -4,6 +4,7 @@
 #include "Fishing/FishingComponent.h"
 #include "Fishing/FishingTypes.h"
 #include "Fishing/Lure.h"
+#include "Fishing/RodBendComponent.h"
 #include "PikeHunterCharacter.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -67,6 +68,7 @@ void UFishingLineComponent::EnsureLineMesh()
 		if (UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(BaseMat, LineISM))
 		{
 			Mid->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.85f, 0.88f));
+			LineColorMID = Mid;
 			LineISM->SetMaterial(0, Mid);
 		}
 	}
@@ -88,6 +90,30 @@ void UFishingLineComponent::SetLineHidden()
 		LineISM->SetVisibility(false, true);
 		LineISM->SetHiddenInGame(true, true);
 	}
+}
+
+void UFishingLineComponent::ApplyTensionColor(float Tension)
+{
+	if (!LineColorMID)
+	{
+		return;
+	}
+
+	FLinearColor Color(0.85f, 0.85f, 0.88f);
+	if (Tension >= 0.9f)
+	{
+		Color = FLinearColor(1.f, 0.15f, 0.1f);
+	}
+	else if (Tension >= 0.75f)
+	{
+		Color = FLinearColor(1.f, 0.85f, 0.15f);
+	}
+	else if (Tension >= 0.5f)
+	{
+		Color = FLinearColor::LerpUsingHSV(FLinearColor(0.85f, 0.85f, 0.88f), FLinearColor(1.f, 0.85f, 0.15f),
+			(Tension - 0.5f) / 0.25f);
+	}
+	LineColorMID->SetVectorParameterValue(TEXT("Color"), Color);
 }
 
 bool UFishingLineComponent::ResolveEndpoints(FVector& OutTip, FVector& OutLure, float& OutTension) const
@@ -116,39 +142,24 @@ bool UFishingLineComponent::ResolveEndpoints(FVector& OutTip, FVector& OutLure, 
 		return false;
 	}
 
-	const UStaticMeshComponent* Rod = nullptr;
-	const APawn* Pawn = Char;
-	if (Pawn && Pawn->IsLocallyControlled())
-	{
-		Rod = Char->GetFirstPersonRod();
-	}
-	else
-	{
-		Rod = Char->GetThirdPersonRod();
-	}
-
-	if (!Rod || !Rod->GetStaticMesh())
-	{
-		return false;
-	}
-
-	static const FName TipSocket(TEXT("Tip"));
-	if (Rod->DoesSocketExist(TipSocket))
-	{
-		OutTip = Rod->GetSocketLocation(TipSocket);
-	}
-	else
-	{
-		OutTip = Rod->GetComponentLocation();
-	}
-
+	OutTip = Char->GetActiveRodTipWorldLocation();
 	OutLure = Lure->GetLineAttachWorldLocation();
 	OutTension = 0.f;
 	if (State == EFishingState::Fighting)
 	{
 		OutTension = FMath::Clamp(Fishing->FightTension, 0.f, 1.f);
+		if (VisualSlack01 > 0.f)
+		{
+			OutTension *= (1.f - VisualSlack01);
+		}
 	}
 	return true;
+}
+
+void UFishingLineComponent::SetVisualSlack(float InSlack01, float DurationSec)
+{
+	VisualSlack01 = FMath::Clamp(InSlack01, 0.f, 1.f);
+	VisualSlackTimeLeft = FMath::Max(0.f, DurationSec);
 }
 
 void UFishingLineComponent::UpdateLineGeometry(const FVector& Tip, const FVector& Lure, float Tension)
@@ -164,7 +175,21 @@ void UFishingLineComponent::UpdateLineGeometry(const FVector& Tip, const FVector
 	CachedLureLocation = Lure;
 
 	const float Distance = FVector::Dist(Tip, Lure);
-	const float SagAmount = Distance * SagFactor * (1.f - FMath::Clamp(Tension, 0.f, 1.f));
+	float EffectiveTension = FMath::Clamp(Tension, 0.f, 1.f);
+	float SagAmount = Distance * SagFactor * (1.f - EffectiveTension);
+
+	// High tension: slight jitter.
+	FVector TipJitter = FVector::ZeroVector;
+	if (EffectiveTension > 0.85f && GetWorld())
+	{
+		const float T = GetWorld()->GetTimeSeconds();
+		TipJitter = FVector(
+			FMath::Sin(T * 40.f) * 1.2f,
+			FMath::Cos(T * 47.f) * 1.2f,
+			FMath::Sin(T * 53.f) * 0.8f);
+	}
+
+	const FVector TipUse = Tip + TipJitter;
 
 	const int32 PointCount = SegmentCount + 1;
 	TArray<FVector, TInlineAllocator<33>> Points;
@@ -172,13 +197,12 @@ void UFishingLineComponent::UpdateLineGeometry(const FVector& Tip, const FVector
 	for (int32 i = 0; i < PointCount; ++i)
 	{
 		const float T = static_cast<float>(i) / static_cast<float>(SegmentCount);
-		FVector P = FMath::Lerp(Tip, Lure, T);
+		FVector P = FMath::Lerp(TipUse, Lure, T);
 		const float Parabola = 4.f * T * (1.f - T);
 		P.Z -= SagAmount * Parabola;
 		Points[i] = P;
 	}
 
-	// Keep instance count exact.
 	while (LineISM->GetInstanceCount() < SegmentCount)
 	{
 		LineISM->AddInstance(FTransform::Identity, false);
@@ -212,12 +236,22 @@ void UFishingLineComponent::UpdateLineGeometry(const FVector& Tip, const FVector
 	LineISM->BatchUpdateInstancesTransforms(0, Transforms, false, true, false);
 	LineISM->SetVisibility(true, true);
 	LineISM->SetHiddenInGame(false, true);
+	ApplyTensionColor(EffectiveTension);
 	bLineVisible = true;
 }
 
 void UFishingLineComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (VisualSlackTimeLeft > 0.f)
+	{
+		VisualSlackTimeLeft = FMath::Max(0.f, VisualSlackTimeLeft - DeltaTime);
+		if (VisualSlackTimeLeft <= 0.f)
+		{
+			VisualSlack01 = 0.f;
+		}
+	}
 
 	FVector Tip, Lure;
 	float Tension = 0.f;

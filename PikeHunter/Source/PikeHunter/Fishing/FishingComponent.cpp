@@ -12,9 +12,11 @@
 #include "Engine/GameInstance.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Fishing/CatchEffects.h"
 #include "Fishing/CatchScreenWidget.h"
 #include "Fishing/FishActivity.h"
 #include "Fishing/FishData.h"
+#include "Fishing/FishJumpActor.h"
 #include "Fishing/FishSpeciesCatalog.h"
 #include "Fishing/FishVisual.h"
 #include "Fishing/FishingHUDWidget.h"
@@ -22,6 +24,7 @@
 #include "Fishing/FishingRodData.h"
 #include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
+#include "Fishing/RodBendComponent.h"
 #include "PikeHunterCharacter.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -89,6 +92,7 @@ void UFishingComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(UFishingComponent, ChargeStartServerTime);
 	DOREPLIFETIME(UFishingComponent, ActiveLure);
 	DOREPLIFETIME(UFishingComponent, ActiveZoneId);
+	DOREPLIFETIME(UFishingComponent, RodBendQuantized);
 
 	// Owner-only HUD fight/catch readouts (other clients keep defaults on this pawn).
 	DOREPLIFETIME_CONDITION(UFishingComponent, FightTension, COND_OwnerOnly);
@@ -457,6 +461,10 @@ void UFishingComponent::Server_ReelHold_Implementation()
 
 		const double ReactionSeconds = GetServerNow() - BiteStartServerTime;
 		UE_LOG(LogPikeFishing, Log, TEXT("Hook set: reaction time %.2f s"), ReactionSeconds);
+		{
+			FVector SplashLoc = ActiveLure ? ActiveLure->GetActorLocation() : FVector::ZeroVector;
+			Multicast_CatchActionFx(ECatchActionFx::HookSuccess, SplashLoc);
+		}
 		StartFight();
 		return;
 	}
@@ -675,6 +683,7 @@ void UFishingComponent::SpawnCaughtFishVisual()
 
 	Fish->Configure(LastCatch.SpeciesId, LastCatch.LengthCm);
 	ActiveCaughtFish = Fish;
+	Fish->ForceNetUpdate();
 }
 
 void UFishingComponent::DestroyCaughtFishVisual(bool bAnimateRelease)
@@ -1119,6 +1128,14 @@ void UFishingComponent::StartFight()
 	LastLossReason = ELossReason::LineSnapped;
 	LastFightResultBanner = FText::GetEmpty();
 	FightStartServerTime = GetServerNow();
+	FishJumpRng.Initialize(Seed ^ 0xA5A5u);
+	FishJumpCooldownLeft = FishJumpRng.FRandRange(6.f, 14.f);
+#if !UE_BUILD_SHIPPING
+	if (bAutoTestForceFishJumps || CVarFishingAutoTest.GetValueOnGameThread() == 53)
+	{
+		FishJumpCooldownLeft = 1.f;
+	}
+#endif
 
 	State = EFishingState::Fighting;
 	MarkFishingNetDirty();
@@ -1156,12 +1173,12 @@ void UFishingComponent::FinishFight(EFishingState EndState, bool bLostToSlack, E
 		}
 		else
 		{
-			LastFightResultBanner = NSLOCTEXT("FishingHUD", "LineBroke", "LINE BROKE!");
+			LastFightResultBanner = NSLOCTEXT("FishingHUD", "LineSnapped", "Line snapped");
 			UE_LOG(LogPikeFishing, Log, TEXT("Fight result: LineBroken (tension %.2f, time %.1f s)"), FightSim.Tension, FightSeconds);
 		}
 		break;
 	case EFishingState::FishLost:
-		LastFightResultBanner = NSLOCTEXT("FishingHUD", "FishLost", "FISH LOST!");
+		LastFightResultBanner = NSLOCTEXT("FishingHUD", "FishEscaped", "Fish escaped");
 		UE_LOG(LogPikeFishing, Log, TEXT("Fight result: FishLost (%s)"), bLostToSlack ? TEXT("slack") : TEXT("line out"));
 		break;
 	default:
@@ -1181,11 +1198,24 @@ void UFishingComponent::FinishFight(EFishingState EndState, bool bLostToSlack, E
 		State = EFishingState::CatchScreen;
 		MarkFishingNetDirty();
 		SpawnCaughtFishVisual();
+		{
+			FVector SplashLoc = GetOwner() ? GetOwner()->GetActorLocation() : FVector::ZeroVector;
+			if (APawn* Pawn = Cast<APawn>(GetOwner()))
+			{
+				SplashLoc = Pawn->GetActorLocation() + Pawn->GetActorForwardVector() * 120.f;
+			}
+			Multicast_CatchActionFx(ECatchActionFx::LandSplash, SplashLoc);
+		}
+		RodBendQuantized = 0;
 		return;
 	}
 
 	State = EndState;
 	MarkFishingNetDirty();
+	Multicast_CatchActionFx(
+		EndState == EFishingState::LineBroken ? ECatchActionFx::LossSnapped : ECatchActionFx::LossEscaped,
+		GetOwner() ? GetOwner()->GetActorLocation() : FVector::ZeroVector);
+	RodBendQuantized = 0;
 
 	const float DisplaySeconds = RodData ? RodData->EndStateDisplaySeconds : 2.5f;
 	if (UWorld* World = GetWorld())
@@ -1304,6 +1334,7 @@ void UFishingComponent::HandleBiteStart()
 	MarkFishingNetDirty();
 	ActiveLure->SetBiting(true);
 	BiteStartServerTime = GetServerNow();
+	Multicast_CatchActionFx(ECatchActionFx::BiteStart, ActiveLure->GetActorLocation());
 
 	const FEffectiveTackle Eff = GetActiveEffectiveTackle();
 	const float BiteWindow = RodData->BiteWindowSeconds + Eff.BiteWindowBonusSeconds;
@@ -1845,6 +1876,320 @@ float UFishingComponent::ComputeChargeAlpha() const
 void UFishingComponent::OnRep_State()
 {
 	UE_LOG(LogPikeFishing, Verbose, TEXT("Fishing state replicated: %s"), *UEnum::GetValueAsString(State));
+
+	if (State == EFishingState::CatchScreen
+		|| State == EFishingState::LineBroken
+		|| State == EFishingState::FishLost)
+	{
+		PresentCatchOrLossBanner();
+	}
+	else if (State == EFishingState::Idle)
+	{
+		if (UCatchEffectsComponent* Fx = ResolveCatchEffects())
+		{
+			Fx->ClearCatchBanner();
+			Fx->ClearBiteMarker();
+			Fx->ShowBiteHint(false);
+		}
+	}
+	else if (State != EFishingState::FishBiting)
+	{
+		if (UCatchEffectsComponent* Fx = ResolveCatchEffects())
+		{
+			Fx->ClearBiteMarker();
+			Fx->ShowBiteHint(false);
+		}
+	}
+
+	PrevCosmeticState = State;
+}
+
+void UFishingComponent::OnRep_RodBendQuantized()
+{
+	UpdateRodBendVisuals(0.f);
+}
+
+UCatchEffectsComponent* UFishingComponent::ResolveCatchEffects() const
+{
+	if (const APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner()))
+	{
+		return Char->GetCatchEffects();
+	}
+	return nullptr;
+}
+
+URodBendComponent* UFishingComponent::ResolveLocalRodBend() const
+{
+	if (const APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner()))
+	{
+		return Char->GetFirstPersonRodBend();
+	}
+	return nullptr;
+}
+
+URodBendComponent* UFishingComponent::ResolveRemoteRodBend() const
+{
+	if (const APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner()))
+	{
+		return Char->GetThirdPersonRodBend();
+	}
+	return nullptr;
+}
+
+void UFishingComponent::UpdateRodBendVisuals(float /*DeltaTime*/)
+{
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	if (!Char)
+	{
+		return;
+	}
+
+	float Tension = 0.f;
+	float Side = 0.f;
+	float Slack = 0.f;
+
+	if (State == EFishingState::Fighting)
+	{
+		if (Char->IsLocallyControlled())
+		{
+			Tension = FMath::Clamp(FightTension, 0.f, 1.f);
+			Side = FightFishSide;
+			Slack = FightSlackSeconds > 0.f ? FMath::Clamp(FightSlackSeconds / 4.f, 0.f, 1.f) : 0.f;
+		}
+		else
+		{
+			Tension = static_cast<float>(RodBendQuantized) / 255.f;
+			Side = 0.f;
+		}
+	}
+
+	if (URodBendComponent* FP = Char->GetFirstPersonRodBend())
+	{
+		if (Char->IsLocallyControlled())
+		{
+			FP->SetBendInputs(Tension, Side, Slack);
+		}
+		else
+		{
+			FP->SetBendInputs(0.f, 0.f, 0.f);
+		}
+	}
+	if (URodBendComponent* TP = Char->GetThirdPersonRodBend())
+	{
+		TP->SetBendInputs(Tension, Side, Slack);
+	}
+}
+
+void UFishingComponent::UpdateFishJumpTimer(float DeltaTime)
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority() || State != EFishingState::Fighting)
+	{
+		return;
+	}
+
+	if (FightSim.Stamina <= 0.25f)
+	{
+		return;
+	}
+
+	// Prefer run phase; allow forced test jumps anytime.
+	const bool bAllowPhase = (FightPhase == EFishPhase::Running);
+#if !UE_BUILD_SHIPPING
+	const bool bForce = bAutoTestForceFishJumps || CVarFishingAutoTest.GetValueOnGameThread() == 53;
+#else
+	const bool bForce = false;
+#endif
+	if (!bAllowPhase && !bForce)
+	{
+		return;
+	}
+
+	FishJumpCooldownLeft -= DeltaTime;
+	if (FishJumpCooldownLeft > 0.f)
+	{
+		return;
+	}
+
+	FVector WaterLoc = OwnerActor->GetActorLocation();
+	if (ActiveLure)
+	{
+		WaterLoc = ActiveLure->GetActorLocation();
+	}
+
+	const UFishData* Fish = ResolveFishData();
+	const FName SpeciesId = Fish ? Fish->SpeciesId : FName(TEXT("pike"));
+	const float LengthCm = LastCatch.LengthCm > 1.f
+		? LastCatch.LengthCm
+		: FMath::Lerp(Fish ? Fish->MinLengthCm : 45.f, Fish ? Fish->MaxLengthCm : 120.f, PendingSizeAlpha);
+	const float YawDeg = FishJumpRng.FRandRange(0.f, 360.f);
+
+	Multicast_FishJump(WaterLoc, SpeciesId, LengthCm, YawDeg);
+#if !UE_BUILD_SHIPPING
+	++AutoTestFishJumpCount;
+#endif
+
+	FishJumpCooldownLeft = bForce ? 1.f : FishJumpRng.FRandRange(6.f, 14.f);
+}
+
+void UFishingComponent::PresentCatchOrLossBanner()
+{
+	UCatchEffectsComponent* Fx = ResolveCatchEffects();
+	if (!Fx)
+	{
+		return;
+	}
+
+	if (State == EFishingState::CatchScreen)
+	{
+		const FText Title = NSLOCTEXT("FishingHUD", "CaughtTitle", "CAUGHT!");
+		const FText Detail = FText::Format(
+			NSLOCTEXT("FishingHUD", "CaughtDetail", "{0}  {1} cm  {2} kg"),
+			LastCatch.SpeciesName,
+			FText::AsNumber(FMath::RoundToInt(LastCatch.LengthCm)),
+			FText::AsNumber(LastCatch.WeightKg));
+		Fx->ShowCatchBanner(Title, Detail, UCatchEffectsComponent::RarityColor(LastCatch.Rarity));
+		Fx->TriggerFovPunch(2.5f, 0.4f);
+	}
+	else if (State == EFishingState::FishLost)
+	{
+		Fx->ShowCatchBanner(
+			NSLOCTEXT("FishingHUD", "FishEscaped", "Fish escaped"),
+			LastFightResultBanner,
+			FLinearColor(0.55f, 0.55f, 0.55f));
+		if (URodBendComponent* Rod = ResolveLocalRodBend())
+		{
+			Rod->Kick(1.2f);
+		}
+		if (URodBendComponent* RodTP = ResolveRemoteRodBend())
+		{
+			RodTP->Kick(1.2f);
+		}
+	}
+	else if (State == EFishingState::LineBroken)
+	{
+		Fx->ShowCatchBanner(
+			NSLOCTEXT("FishingHUD", "LineSnapped", "Line snapped"),
+			LastFightResultBanner,
+			FLinearColor(0.9f, 0.2f, 0.15f));
+		if (URodBendComponent* Rod = ResolveLocalRodBend())
+		{
+			Rod->Kick(1.2f);
+		}
+		if (URodBendComponent* RodTP = ResolveRemoteRodBend())
+		{
+			RodTP->Kick(1.2f);
+		}
+	}
+}
+
+void UFishingComponent::Multicast_FishJump_Implementation(FVector WaterLocation, FName SpeciesId, float LengthCm, float YawDeg)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Params.Owner = GetOwner();
+	AFishJumpActor* Jump = World->SpawnActor<AFishJumpActor>(
+		AFishJumpActor::StaticClass(), WaterLocation, FRotator(0.f, YawDeg, 0.f), Params);
+	if (!Jump)
+	{
+		return;
+	}
+
+	const float Peak = FMath::FRandRange(60.f, 120.f);
+	Jump->Configure(SpeciesId, LengthCm, YawDeg, Peak, ResolveCatchEffects());
+
+	if (APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner()))
+	{
+		if (URodBendComponent* FP = Char->GetFirstPersonRodBend())
+		{
+			FP->Kick(0.5f);
+		}
+		if (URodBendComponent* TP = Char->GetThirdPersonRodBend())
+		{
+			TP->Kick(0.5f);
+		}
+		if (UFishingLineComponent* Line = Char->GetFishingLineComponent())
+		{
+			Line->SetVisualSlack(0.7f, 0.4f);
+		}
+	}
+}
+
+void UFishingComponent::Multicast_CatchActionFx_Implementation(ECatchActionFx Kind, FVector WaterLocation)
+{
+	UCatchEffectsComponent* Fx = ResolveCatchEffects();
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+
+	switch (Kind)
+	{
+	case ECatchActionFx::BiteStart:
+		if (Fx)
+		{
+			Fx->SpawnBiteMarker(WaterLocation);
+			Fx->SpawnSplashBurst(WaterLocation, 2, 5);
+			Fx->ShowBiteHint(true);
+			Fx->TriggerGamepadPulse(0.2f, 0.55f);
+			// Second ring shortly after.
+			if (UWorld* World = GetWorld())
+			{
+				FTimerHandle Dummy;
+				TWeakObjectPtr<UCatchEffectsComponent> WeakFx(Fx);
+				const FVector Loc = WaterLocation;
+				World->GetTimerManager().SetTimer(Dummy, [WeakFx, Loc]()
+				{
+					if (UCatchEffectsComponent* Strong = WeakFx.Get())
+					{
+						Strong->SpawnSplashBurst(Loc, 1, 2);
+					}
+				}, 0.5f, false);
+			}
+		}
+		break;
+
+	case ECatchActionFx::HookSuccess:
+		if (Char)
+		{
+			if (URodBendComponent* FP = Char->GetFirstPersonRodBend())
+			{
+				FP->Kick(1.0f);
+			}
+			if (URodBendComponent* TP = Char->GetThirdPersonRodBend())
+			{
+				TP->Kick(1.0f);
+			}
+		}
+		if (Fx)
+		{
+			Fx->ClearBiteMarker();
+			Fx->ShowBiteHint(false);
+			Fx->SpawnSplashBurst(WaterLocation, 3, 10);
+			Fx->TriggerCameraShake(0.25f, 0.6f, 3.f);
+			Fx->TriggerGamepadPulse(0.3f, 0.75f);
+		}
+		break;
+
+	case ECatchActionFx::LandSplash:
+		if (Fx)
+		{
+			Fx->SpawnSplashBurst(WaterLocation, 2, 6);
+		}
+		PresentCatchOrLossBanner();
+		break;
+
+	case ECatchActionFx::LossEscaped:
+	case ECatchActionFx::LossSnapped:
+		PresentCatchOrLossBanner();
+		break;
+
+	default:
+		break;
+	}
 }
 
 #if !UE_BUILD_SHIPPING
@@ -1942,6 +2287,28 @@ void UFishingComponent::NetTest_ForceLandCatch()
 	UE_LOG(LogPikeFishing, Log, TEXT("NetTest: forced Landed / CatchScreen"));
 }
 
+void UFishingComponent::NetTest_ForceStartFight()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return;
+	}
+
+	if (State != EFishingState::FishBiting)
+	{
+		return;
+	}
+
+	ClearBiteTimers();
+	if (ActiveLure)
+	{
+		ActiveLure->SetBiting(false);
+	}
+	StartFight();
+	UE_LOG(LogPikeFishing, Log, TEXT("NetTest: forced StartFight"));
+}
+
 void UFishingComponent::NetTest_ForceHookAndLand()
 {
 	AActor* OwnerActor = GetOwner();
@@ -1952,12 +2319,7 @@ void UFishingComponent::NetTest_ForceHookAndLand()
 
 	if (State == EFishingState::FishBiting)
 	{
-		ClearBiteTimers();
-		if (ActiveLure)
-		{
-			ActiveLure->SetBiting(false);
-		}
-		StartFight();
+		NetTest_ForceStartFight();
 	}
 
 	if (State == EFishingState::Fighting)
@@ -2047,7 +2409,29 @@ void UFishingComponent::NetTest_CancelToIdle()
 	bReelHeld = false;
 	State = EFishingState::Idle;
 	MarkFishingNetDirty();
+	RodBendQuantized = 0;
 	UE_LOG(LogPikeFishing, Log, TEXT("NetTest: cancelled to Idle"));
+}
+
+void UFishingComponent::NetTest_ForceFishJump()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return;
+	}
+
+	FVector WaterLoc = OwnerActor->GetActorLocation();
+	if (ActiveLure)
+	{
+		WaterLoc = ActiveLure->GetActorLocation();
+	}
+	const UFishData* Fish = ResolveFishData();
+	const FName SpeciesId = Fish ? Fish->SpeciesId : FName(TEXT("pike"));
+	const float LengthCm = FMath::Lerp(Fish ? Fish->MinLengthCm : 45.f, Fish ? Fish->MaxLengthCm : 120.f, PendingSizeAlpha);
+	Multicast_FishJump(WaterLoc, SpeciesId, LengthCm, 90.f);
+	++AutoTestFishJumpCount;
+	UE_LOG(LogPikeFishing, Log, TEXT("NetTest: forced fish jump"));
 }
 
 void UFishingComponent::AutoTest_ReleaseCast()
@@ -7082,8 +7466,8 @@ void UFishingComponent::AutoTest_RunVisuals()
 		bOk = false;
 	};
 
-	UStaticMeshComponent* FPRod = Char->GetFirstPersonRod();
-	UStaticMeshComponent* TPRod = Char->GetThirdPersonRod();
+	URodBendComponent* FPRod = Char->GetFirstPersonRodBend();
+	URodBendComponent* TPRod = Char->GetThirdPersonRodBend();
 	UStaticMeshComponent* Cap = Char->GetCapMesh();
 	UFishingLineComponent* Line = Char->GetFishingLineComponent();
 
@@ -7093,28 +7477,27 @@ void UFishingComponent::AutoTest_RunVisuals()
 	}
 	else
 	{
-		if (!FPRod->GetStaticMesh() || !TPRod->GetStaticMesh())
+		if (FPRod->GetLoadedMeshCount() < 9 || TPRod->GetLoadedMeshCount() < 9)
 		{
-			Fail(TEXT("rod mesh empty"));
+			Fail(TEXT("rod bend mesh count < 9"));
 		}
 		if (!Cap->GetStaticMesh())
 		{
 			Fail(TEXT("cap mesh empty"));
 		}
-		if (FPRod->GetStaticMesh())
+		if (UStaticMeshComponent* Handle = FPRod->GetHandleMesh())
 		{
-			if (!FPRod->GetStaticMesh()->FindSocket(TEXT("Tip")))
+			if (!Handle->bOnlyOwnerSee)
 			{
-				Fail(TEXT("rod Tip socket missing"));
+				Fail(TEXT("FirstPersonRodBend bOnlyOwnerSee false"));
 			}
 		}
-		if (!FPRod->bOnlyOwnerSee)
+		if (UStaticMeshComponent* HandleTP = TPRod->GetHandleMesh())
 		{
-			Fail(TEXT("FirstPersonRod bOnlyOwnerSee false"));
-		}
-		if (!TPRod->bOwnerNoSee)
-		{
-			Fail(TEXT("ThirdPersonRod bOwnerNoSee false"));
+			if (!HandleTP->bOwnerNoSee)
+			{
+				Fail(TEXT("ThirdPersonRodBend bOwnerNoSee false"));
+			}
 		}
 		if (Line->IsLineVisible())
 		{
@@ -7166,11 +7549,7 @@ void UFishingComponent::AutoTest_RunVisuals()
 			{
 				const FVector Tip = Line->GetTipWorldLocation();
 				const FVector LureLoc = Line->GetLureAttachWorldLocation();
-				FVector RodTip = Tip;
-				if (FPRod && FPRod->DoesSocketExist(TEXT("Tip")))
-				{
-					RodTip = FPRod->GetSocketLocation(TEXT("Tip"));
-				}
+				const FVector RodTip = FPRod ? FPRod->GetTipWorldLocation() : Tip;
 				if (FVector::Dist(Tip, RodTip) > 30.f)
 				{
 					Fail(TEXT("line tip >30cm from rod Tip"));
@@ -7295,6 +7674,274 @@ void UFishingComponent::AutoTest_RunVisuals()
 	else
 	{
 		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: VISUAL FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
+void UFishingComponent::AutoTest_RunCatchAction()
+{
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!Char || !World)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTION FAIL missing character/world"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTION FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	URodBendComponent* FP = Char->GetFirstPersonRodBend();
+	URodBendComponent* TP = Char->GetThirdPersonRodBend();
+	UCatchEffectsComponent* Fx = Char->GetCatchEffects();
+	UFishingLineComponent* Line = Char->GetFishingLineComponent();
+
+	if (!FP || !TP || !Fx || !Line)
+	{
+		Fail(TEXT("missing bend/effects/line"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	if (FP->GetLoadedMeshCount() != 9 || TP->GetLoadedMeshCount() != 9)
+	{
+		Fail(*FString::Printf(TEXT("mesh count FP=%d TP=%d want 9"), FP->GetLoadedMeshCount(), TP->GetLoadedMeshCount()));
+	}
+
+	const FVector Tip0 = FP->GetTipWorldLocation();
+	if (Tip0.IsNearlyZero())
+	{
+		Fail(TEXT("GetTipWorldLocation invalid at rest"));
+	}
+
+	// Disable idle sway while measuring settle / bend (cosmetic; restored after).
+	const float SavedSway = FP->IdleSwayDeg;
+	FP->IdleSwayDeg = 0.f;
+
+	// Bend: tension 0 → 1, tip drops in local -Z of rod frame by ≥15cm and ≤90cm.
+	FP->SetBendInputs(0.f, 0.f, 0.f);
+	for (int32 i = 0; i < 45; ++i)
+	{
+		FP->TickComponent(0.033f, LEVELTICK_All, nullptr);
+	}
+	const FVector TipFlat = FP->GetTipWorldLocation();
+
+	FP->SetBendInputs(1.f, 1.f, 0.f);
+	for (int32 i = 0; i < 45; ++i)
+	{
+		FP->TickComponent(0.033f, LEVELTICK_All, nullptr);
+	}
+	const FVector TipBent = FP->GetTipWorldLocation();
+	const FVector LocalDrop = FP->GetComponentTransform().InverseTransformPosition(TipBent)
+		- FP->GetComponentTransform().InverseTransformPosition(TipFlat);
+	// Rod extends +X; pitch-down moves tip toward -Z in component space.
+	const float DropCm = -LocalDrop.Z;
+	if (DropCm < 15.f || DropCm > 90.f)
+	{
+		Fail(*FString::Printf(TEXT("bend drop %.1f cm (want 15-90)"), DropCm));
+	}
+	if (LocalDrop.Y <= 0.f)
+	{
+		Fail(*FString::Printf(TEXT("side bend sign wrong (dY=%.2f, expect +Y for FishSide +1)"), LocalDrop.Y));
+	}
+
+	FP->SetBendInputs(0.f, 0.f, 0.f);
+	for (int32 i = 0; i < 60; ++i)
+	{
+		FP->TickComponent(0.033f, LEVELTICK_All, nullptr);
+	}
+	if (FVector::Dist(FP->GetTipWorldLocation(), TipFlat) > 3.f)
+	{
+		Fail(*FString::Printf(TEXT("tip did not return within 3cm after tension 0 (dist=%.2f)"),
+			FVector::Dist(FP->GetTipWorldLocation(), TipFlat)));
+	}
+
+	FP->ClearKickFlag();
+	FP->Kick(1.0f);
+	if (!FP->WasKickCalled())
+	{
+		Fail(TEXT("Kick flag not set"));
+	}
+	for (int32 i = 0; i < 60; ++i)
+	{
+		FP->TickComponent(0.033f, LEVELTICK_All, nullptr);
+	}
+	if (FVector::Dist(FP->GetTipWorldLocation(), TipFlat) > 5.f)
+	{
+		Fail(*FString::Printf(TEXT("tip not resting after Kick (dist=%.2f)"),
+			FVector::Dist(FP->GetTipWorldLocation(), TipFlat)));
+	}
+	FP->IdleSwayDeg = SavedSway;
+
+	// Line tip vs rod tip.
+	NetTest_CancelToIdle();
+	NetTest_ForceCastIntoWater();
+	Line->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	if (FVector::Dist(Line->GetTipWorldLocation(), FP->GetTipWorldLocation()) > 5.f)
+	{
+		Fail(TEXT("line tip vs rod tip >5cm"));
+	}
+
+	// Bite marker.
+	NetTest_ForceBiteNow();
+	Multicast_CatchActionFx(ECatchActionFx::BiteStart, ActiveLure ? ActiveLure->GetActorLocation() : FVector::ZeroVector);
+	if (!Fx->HasBiteMarker())
+	{
+		Fail(TEXT("bite marker missing after BiteStart"));
+	}
+	if (ActiveLure)
+	{
+		ActiveLure->SetBiting(false);
+	}
+	Fx->ClearBiteMarker();
+	Fx->ShowBiteHint(false);
+	for (int32 i = 0; i < 20; ++i)
+	{
+		Fx->TickComponent(0.05f, LEVELTICK_All, nullptr);
+	}
+	if (Fx->HasBiteMarker())
+	{
+		Fail(TEXT("bite marker still visible after clear"));
+	}
+
+	// Hook kick + camera shake.
+	Fx->ClearCameraShakeFlag();
+	FP->ClearKickFlag();
+	Multicast_CatchActionFx(ECatchActionFx::HookSuccess, ActiveLure ? ActiveLure->GetActorLocation() : FVector::ZeroVector);
+	if (!FP->WasKickCalled())
+	{
+		Fail(TEXT("Kick not called on HookSuccess"));
+	}
+	if (!Fx->WasCameraShakeActive())
+	{
+		Fail(TEXT("camera shake not active on HookSuccess"));
+	}
+
+	// Fish jump.
+	bAutoTestForceFishJumps = true;
+	AutoTestFishJumpCount = 0;
+	if (State != EFishingState::Fighting)
+	{
+		if (State == EFishingState::FishBiting || State == EFishingState::LureInWater)
+		{
+			if (State == EFishingState::LureInWater)
+			{
+				NetTest_ForceBiteNow();
+			}
+			NetTest_ForceHookAndLand();
+		}
+		NetTest_CancelToIdle();
+		NetTest_ForceCastIntoWater();
+		NetTest_ForceBiteNow();
+		if (ActiveLure)
+		{
+			ActiveLure->SetBiting(false);
+		}
+		StartFight();
+	}
+
+	const FVector JumpLoc = ActiveLure ? ActiveLure->GetActorLocation() : Char->GetActorLocation();
+	Multicast_FishJump(JumpLoc, FName(TEXT("pike")), 83.f, 45.f);
+
+	AFishJumpActor* FoundJump = nullptr;
+	for (TActorIterator<AFishJumpActor> It(World); It; ++It)
+	{
+		FoundJump = *It;
+		break;
+	}
+	if (!FoundJump)
+	{
+		Fail(TEXT("AFishJumpActor missing after Multicast_FishJump"));
+	}
+	else
+	{
+		const float Scale = FoundJump->GetActorScale3D().X;
+		if (!FMath::IsNearlyEqual(Scale, 0.83f, 0.01f))
+		{
+			Fail(*FString::Printf(TEXT("jump scale %.3f want 0.83"), Scale));
+		}
+		const float Peak = FoundJump->GetPeakHeightCm();
+		if (Peak < 40.f || Peak > 140.f)
+		{
+			Fail(*FString::Printf(TEXT("jump peak %.1f want 40-140"), Peak));
+		}
+		for (int32 i = 0; i < 50; ++i)
+		{
+			FoundJump->Tick(0.03f);
+			if (!IsValid(FoundJump))
+			{
+				break;
+			}
+		}
+		if (IsValid(FoundJump))
+		{
+			Fail(TEXT("AFishJumpActor not cleaned within 1.5s"));
+			FoundJump->Destroy();
+		}
+	}
+
+	// Landed banner.
+	if (State != EFishingState::CatchScreen)
+	{
+		NetTest_ForceHookAndLand();
+	}
+	PresentCatchOrLossBanner();
+	const FCatchBannerState& Banner = Fx->GetBanner();
+	if (!Banner.bVisible || !Banner.Title.EqualTo(NSLOCTEXT("FishingHUD", "CaughtTitle", "CAUGHT!")))
+	{
+		Fail(TEXT("CAUGHT! banner missing"));
+	}
+
+	Server_SellFish_Implementation();
+	Fx->ClearCatchBanner();
+
+	// Loss banner.
+	State = EFishingState::FishLost;
+	LastFightResultBanner = NSLOCTEXT("FishingHUD", "FishEscaped", "Fish escaped");
+	PresentCatchOrLossBanner();
+	if (!Fx->GetBanner().Title.EqualTo(NSLOCTEXT("FishingHUD", "FishEscaped", "Fish escaped")))
+	{
+		Fail(TEXT("Fish escaped banner missing"));
+	}
+	State = EFishingState::LineBroken;
+	PresentCatchOrLossBanner();
+	if (!Fx->GetBanner().Title.EqualTo(NSLOCTEXT("FishingHUD", "LineSnapped", "Line snapped")))
+	{
+		Fail(TEXT("Line snapped banner missing"));
+	}
+
+	// Pool limits: spawn many, never exceed.
+	for (int32 i = 0; i < 20; ++i)
+	{
+		Fx->SpawnSplashBurst(Char->GetActorLocation(), 3, 10);
+	}
+	if (Fx->GetActiveRingCount() > 8 || Fx->GetActiveDropletCount() > 40)
+	{
+		Fail(*FString::Printf(TEXT("pool overflow rings=%d drops=%d"),
+			Fx->GetActiveRingCount(), Fx->GetActiveDropletCount()));
+	}
+
+	NetTest_CancelToIdle();
+	bAutoTestForceFishJumps = false;
+	Fx->ClearCatchBanner();
+	Fx->ClearBiteMarker();
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: ACTION OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ACTION FAIL"));
 	}
 
 	bAutoTestFinished = true;
@@ -10849,8 +11496,31 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 			{
 				FinishFight(StepResult.EndState, StepResult.bLostToSlack, StepResult.LossReason);
 			}
+			else
+			{
+				const uint8 NewQ = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(FightTension * 255.f), 0, 255));
+				if (NewQ != RodBendQuantized)
+				{
+					RodBendQuantized = NewQ;
+				}
+				UpdateFishJumpTimer(DeltaTime);
+
+				// Near-shore surface flutter (cosmetic): distance < 700 cm.
+				if (ActiveLure && FightSim.DistanceCm < 700.f && ActiveLure->bInWater)
+				{
+					if (UCatchEffectsComponent* Fx = ResolveCatchEffects())
+					{
+						if (FMath::Fmod(GetWorld()->GetTimeSeconds(), 0.35f) < DeltaTime)
+						{
+							Fx->SpawnSplashBurst(ActiveLure->GetActorLocation(), 1, 2);
+						}
+					}
+				}
+			}
 		}
 	}
+
+	UpdateRodBendVisuals(DeltaTime);
 
 #if !UE_BUILD_SHIPPING
 	if (OwnerPawn && OwnerPawn->HasAuthority() && OwnerPawn->IsPlayerControlled() && !bAutoTestFinished)
@@ -11269,6 +11939,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestWalkCollisionQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running walk/collision checks"));
 					AutoTest_RunWalkCollision();
+				}
+			}
+			else if (AutoTestMode == 53)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestCatchActionQueued)
+				{
+					bAutoTestCatchActionQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running catch action checks"));
+					AutoTest_RunCatchAction();
 				}
 			}
 			else

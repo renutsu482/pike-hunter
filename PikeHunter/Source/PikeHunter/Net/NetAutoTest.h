@@ -232,6 +232,9 @@ private:
 	bool bObsCancelChecked = false;
 	bool bObsVisualChecked = false;
 	bool bObsFishVisualSeen = false;
+	bool bObsRodBendSeen = false;
+	bool bObsFishJumpSeen = false;
+	bool bHostForcedJump = false;
 	TWeakObjectPtr<AFishVisual> TrackedFisherFishVisual;
 
 	int32 BaselineFisherMoney = 0;

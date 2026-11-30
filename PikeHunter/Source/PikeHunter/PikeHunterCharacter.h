@@ -13,12 +13,14 @@ class UStaticMeshComponent;
 class UCameraComponent;
 class UInputAction;
 class UBoatRiderComponent;
+class UCatchEffectsComponent;
 class UEventComponent;
 class UFishingComponent;
 class UFishingLineComponent;
 class UInventoryComponent;
 class UPlayerProfileComponent;
 class UQuestComponent;
+class URodBendComponent;
 enum class ETournamentRewardKind : uint8;
 struct FInputActionValue;
 
@@ -64,13 +66,17 @@ class APikeHunterCharacter : public ACharacter
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Boats", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UBoatRiderComponent> BoatRiderComponent;
 
-	/** First-person rod (owner only), attached to the first-person camera. */
+	/** First-person bending rod (owner only), attached to the first-person camera. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Visuals", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UStaticMeshComponent> FirstPersonRod;
+	TObjectPtr<URodBendComponent> FirstPersonRodBend;
 
-	/** Third-person rod (others only), attached to GetMesh() HandGrip_R. */
+	/** Third-person bending rod (others only), attached to GetMesh() HandGrip_R. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Visuals", meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UStaticMeshComponent> ThirdPersonRod;
+	TObjectPtr<URodBendComponent> ThirdPersonRodBend;
+
+	/** Local splash / bite marker / banner helpers. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Visuals", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UCatchEffectsComponent> CatchEffects;
 
 	/** Angler cap on third-person head (owner does not see). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Visuals", meta = (AllowPrivateAccess = "true"))
@@ -201,7 +207,7 @@ public:
 
 protected:
 
-	/** Loads SM_Rod / SM_Angler_Cap at runtime (safe no-op if missing). */
+	/** Loads SM_Angler_Cap at runtime (safe no-op if missing). Rods load in URodBendComponent. */
 	void LoadVisualMeshes();
 
 	/** Applies EditAnywhere relative transforms to rod/cap attachments. */
@@ -269,10 +275,14 @@ public:
 	/** Returns first person camera component **/
 	UCameraComponent* GetFirstPersonCameraComponent() const { return FirstPersonCameraComponent; }
 
-	UStaticMeshComponent* GetFirstPersonRod() const { return FirstPersonRod; }
-	UStaticMeshComponent* GetThirdPersonRod() const { return ThirdPersonRod; }
+	URodBendComponent* GetFirstPersonRodBend() const { return FirstPersonRodBend; }
+	URodBendComponent* GetThirdPersonRodBend() const { return ThirdPersonRodBend; }
+	UCatchEffectsComponent* GetCatchEffects() const { return CatchEffects; }
 	UStaticMeshComponent* GetCapMesh() const { return CapMesh; }
 	UFishingLineComponent* GetFishingLineComponent() const { return FishingLineComponent; }
+
+	/** Active rod tip for the local viewer (FP if locally controlled, else TP). */
+	FVector GetActiveRodTipWorldLocation() const;
 
 	/** Client: short tournament reward HUD line (winner / participation). */
 	UFUNCTION(Client, Reliable)

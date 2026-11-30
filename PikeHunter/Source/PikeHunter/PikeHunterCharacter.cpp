@@ -15,9 +15,11 @@
 #include "Competition/EventComponent.h"
 #include "Competition/TournamentManager.h"
 #include "Equipment/InventoryComponent.h"
+#include "Fishing/CatchEffects.h"
 #include "Fishing/FishingComponent.h"
 #include "Fishing/FishingLineComponent.h"
 #include "Fishing/FishingTypes.h"
+#include "Fishing/RodBendComponent.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Quests/QuestComponent.h"
 
@@ -76,27 +78,17 @@ APikeHunterCharacter::APikeHunterCharacter()
 	static const FName HandGripR(TEXT("HandGrip_R"));
 	static const FName HeadSocket(TEXT("head"));
 
-	FirstPersonRod = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FirstPersonRod"));
-	FirstPersonRod->SetupAttachment(FirstPersonCameraComponent);
-	FirstPersonRod->SetOnlyOwnerSee(true);
-	FirstPersonRod->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
-	FirstPersonRod->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	FirstPersonRod->SetGenerateOverlapEvents(false);
-	FirstPersonRod->SetCastShadow(false);
-	FirstPersonRod->SetCanEverAffectNavigation(false);
-	FirstPersonRod->SetRelativeLocation(RodFPLocation);
-	FirstPersonRod->SetRelativeRotation(RodFPRotation);
+	FirstPersonRodBend = CreateDefaultSubobject<URodBendComponent>(TEXT("FirstPersonRodBend"));
+	FirstPersonRodBend->SetupAttachment(FirstPersonCameraComponent);
+	FirstPersonRodBend->bFirstPersonView = true;
+	FirstPersonRodBend->SetRelativeLocation(RodFPLocation);
+	FirstPersonRodBend->SetRelativeRotation(RodFPRotation);
 
-	ThirdPersonRod = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ThirdPersonRod"));
-	ThirdPersonRod->SetupAttachment(GetMesh(), HandGripR);
-	ThirdPersonRod->SetOwnerNoSee(true);
-	ThirdPersonRod->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
-	ThirdPersonRod->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	ThirdPersonRod->SetGenerateOverlapEvents(false);
-	ThirdPersonRod->SetCastShadow(true);
-	ThirdPersonRod->SetCanEverAffectNavigation(false);
-	ThirdPersonRod->SetRelativeLocation(RodTPLocation);
-	ThirdPersonRod->SetRelativeRotation(RodTPRotation);
+	ThirdPersonRodBend = CreateDefaultSubobject<URodBendComponent>(TEXT("ThirdPersonRodBend"));
+	ThirdPersonRodBend->SetupAttachment(GetMesh(), HandGripR);
+	ThirdPersonRodBend->bFirstPersonView = false;
+	ThirdPersonRodBend->SetRelativeLocation(RodTPLocation);
+	ThirdPersonRodBend->SetRelativeRotation(RodTPRotation);
 
 	CapMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CapMesh"));
 	CapMesh->SetupAttachment(GetMesh(), HeadSocket);
@@ -109,6 +101,7 @@ APikeHunterCharacter::APikeHunterCharacter()
 	CapMesh->SetRelativeRotation(CapRotation);
 
 	FishingLineComponent = CreateDefaultSubobject<UFishingLineComponent>(TEXT("FishingLineComponent"));
+	CatchEffects = CreateDefaultSubobject<UCatchEffectsComponent>(TEXT("CatchEffects"));
 }
 
 void APikeHunterCharacter::BeginPlay()
@@ -148,25 +141,6 @@ void APikeHunterCharacter::Client_NotifyTournamentReward_Implementation(ETournam
 
 void APikeHunterCharacter::LoadVisualMeshes()
 {
-	if (UStaticMesh* RodMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Fishing/Visuals/SM_Rod.SM_Rod")))
-	{
-		if (FirstPersonRod)
-		{
-			FirstPersonRod->SetStaticMesh(RodMesh);
-			// SetStaticMesh can restore mesh collision defaults; keep visuals non-blocking.
-			FirstPersonRod->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		}
-		if (ThirdPersonRod)
-		{
-			ThirdPersonRod->SetStaticMesh(RodMesh);
-			ThirdPersonRod->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		}
-	}
-	else
-	{
-		UE_LOG(LogPikeFishing, Warning, TEXT("Failed to load SM_Rod; rod visuals skipped"));
-	}
-
 	if (UStaticMesh* Cap = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Characters/Angler/SM_Angler_Cap.SM_Angler_Cap")))
 	{
 		if (CapMesh)
@@ -183,21 +157,34 @@ void APikeHunterCharacter::LoadVisualMeshes()
 
 void APikeHunterCharacter::ApplyVisualAttachTransforms()
 {
-	if (FirstPersonRod)
+	if (FirstPersonRodBend)
 	{
-		FirstPersonRod->SetRelativeLocation(RodFPLocation);
-		FirstPersonRod->SetRelativeRotation(RodFPRotation);
+		FirstPersonRodBend->SetRelativeLocation(RodFPLocation);
+		FirstPersonRodBend->SetRelativeRotation(RodFPRotation);
 	}
-	if (ThirdPersonRod)
+	if (ThirdPersonRodBend)
 	{
-		ThirdPersonRod->SetRelativeLocation(RodTPLocation);
-		ThirdPersonRod->SetRelativeRotation(RodTPRotation);
+		ThirdPersonRodBend->SetRelativeLocation(RodTPLocation);
+		ThirdPersonRodBend->SetRelativeRotation(RodTPRotation);
 	}
 	if (CapMesh)
 	{
 		CapMesh->SetRelativeLocation(CapLocation);
 		CapMesh->SetRelativeRotation(CapRotation);
 	}
+}
+
+FVector APikeHunterCharacter::GetActiveRodTipWorldLocation() const
+{
+	if (IsLocallyControlled() && FirstPersonRodBend)
+	{
+		return FirstPersonRodBend->GetTipWorldLocation();
+	}
+	if (ThirdPersonRodBend)
+	{
+		return ThirdPersonRodBend->GetTipWorldLocation();
+	}
+	return GetActorLocation();
 }
 
 bool APikeHunterCharacter::IsInventoryMenuOpen() const
