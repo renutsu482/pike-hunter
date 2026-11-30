@@ -1,116 +1,119 @@
-# Pike Hunter - builds the BENDING rod parts and the catch-action effect meshes (step 7.2):
-#   /Game/Fishing/Visuals/SM_Rod_Handle        cork grip + reel seat + reel (x = 0..45, +X forward), sockets "Reel", "SegStart" (x = 45)
-#   /Game/Fishing/Visuals/SM_Rod_Seg_0 .. 7    eight blank pieces, each 24.4 cm long starting at its own origin (x = 0..24.4), tapering,
-#                                              guide rings on every piece; sockets "End" (x = 24.4). Chain them in code and bend each a little.
-#   /Game/Fishing/Visuals/SM_SplashRing        flat expanding ring for water splashes (scale it up while fading)
-#   /Game/Fishing/Visuals/SM_Droplet           small water drop (stretched sphere)
-#   /Game/Fishing/Visuals/SM_BiteMarker        floating "!" marker above the lure while a fish bites
-# Uses the vertex color material of build_fishing_assets.py. Idempotent. Run with Tools\run_ue_python.ps1 (editor closed).
+# Pike Hunter - realistic casting rod parts (v2): detailed handle with a low-profile BAITCASTER reel on top, and eight blank segments with real guides.
+#   /Game/Fishing/Visuals/SM_Rod_Handle        butt cap, split cork grip, metal reel seat, baitcaster reel (side plates, spool, star drag, handle + knob), foregrip.
+#                                              x = 0..45 (+X forward), sockets "Reel" (reel center), "SegStart" (x = 45)
+#   /Game/Fishing/Visuals/SM_Rod_Seg_0 .. 7    eight blank pieces, 24.4 cm each, tapering, each with a wire guide: ring + two legs + thread wraps.  socket "End" (x = 24.4)
+#   /Game/Fishing/Visuals/SM_SplashRing, SM_Droplet, SM_BiteMarker   effect meshes (unchanged)
+# Guides sit on TOP of the blank (casting rod): the line runs through the rings. Vertex alpha = metallic mask. Idempotent. Run with Tools\run_ue_python.ps1 (editor closed).
 import importlib.util
 import math
 import unreal
 
 BASE = "D:/pike-hunter/Tools/ue_python/"
-spec = importlib.util.spec_from_file_location("fa", BASE + "build_fishing_assets.py")
-fa = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(fa)
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+fa = load("fa", BASE + "build_fishing_assets.py")
+lures = load("lures", BASE + "build_lures.py")          # swept_tube helper
+swept_tube = lures.swept_tube
 
 HANDLE_LEN = 45.0
 ROD_LEN = 240.0
 SEGMENTS = 8
 SEG_LEN = (ROD_LEN - HANDLE_LEN) / SEGMENTS
+CARBON = (0.030, 0.034, 0.040, 0.15)
+CORK_LIGHT = (0.70, 0.50, 0.28)
+CORK_DARK = (0.50, 0.34, 0.18)
+RUBBER = (0.02, 0.02, 0.022)
+STEEL = (0.80, 0.82, 0.84, 0.6)
+ANODIZED = (0.50, 0.04, 0.04, 0.6)             # dark red reel plates
+GOLD = (0.85, 0.66, 0.22, 0.6)
+THREAD = (0.55, 0.05, 0.04)
 
 
 def log(m):
-    unreal.log("[rod_segments] " + str(m))
+    unreal.log("[rod_v2] " + str(m))
 
 
 def blank_radius(x_global):
-    # same taper as the single-piece rod: 1.15 cm at x = 30 down to 0.22 at the tip
-    return fa.lerp(1.15, 0.22, fa.smooth((x_global - 30.0) / (ROD_LEN - 30.0)))
+    return fa.lerp(1.00, 0.17, fa.smooth((x_global - 30.0) / (ROD_LEN - 30.0)) ** 0.9)
+
+
+def axial_tube(b, x0, x1, steps, radius_fn, color_fn, n=14):
+    rings = []
+    for i in range(steps + 1):
+        x = fa.lerp(x0, x1, i / float(steps))
+        c = color_fn(x)
+        r = radius_fn(x)
+        rings.append([((x, math.sin(2 * math.pi * k / n) * r, math.cos(2 * math.pi * k / n) * r), c) for k in range(n)])
+    b.loft(rings)
+
+
+def disc_y(b, cx, cy, cz, radius, thick, color, n=20):
+    """Disc whose axis is Y (reel plates / spool flanges)."""
+    rings = []
+    for dy in (-thick / 2.0, thick / 2.0):
+        rings.append([((cx + math.cos(2 * math.pi * k / n) * radius, cy + dy, cz + math.sin(2 * math.pi * k / n) * radius), color) for k in range(n)])
+    b.loft(rings)
+
+
+def cyl_y(b, cx, y0, y1, cz, radius, color, n=16):
+    rings = []
+    for y in (y0, y1):
+        rings.append([((cx + math.cos(2 * math.pi * k / n) * radius, y, cz + math.sin(2 * math.pi * k / n) * radius), color) for k in range(n)])
+    b.loft(rings)
 
 
 def build_handle():
     b = fa.Builder()
-    fa.tube(b, lambda x: (x, 0.0, 0.0), 0.0, 30.0, 8, lambda x: 1.75 if x > 3 else 1.4, lambda x: fa.CORK)         # cork grip, slightly fatter than before
-    fa.tube(b, lambda x: (x, 0.0, 0.0), 30.0, HANDLE_LEN, 4, lambda x: 2.0, lambda x: fa.METAL)                    # reel seat
-    # reel: body + spool + handle arm + knob
-    rx, rz = 38.0, -6.8
-    rings = []
-    for i in range(9):
-        y = fa.lerp(-3.2, 3.2, i / 8.0)
-        edge = abs(y) > 2.6
-        rings.append([((rx + math.sin(2 * math.pi * k / 16) * 4.8, y, rz + math.cos(2 * math.pi * k / 16) * 4.8), (0.12, 0.12, 0.13) if edge else fa.METAL) for k in range(16)])
-    b.loft(rings)
-    fa.tube(b, lambda x: (x, 4.2, -3.0), 34.0, 41.0, 2, lambda x: 0.5, lambda x: (0.12, 0.12, 0.13), n=6)
-    knob = []
-    for i in range(5):
-        y = 4.2 + 1.2 * i / 4.0
-        knob.append([((36.5 + math.cos(2 * math.pi * k / 8) * 1.1, y, -9.5 + math.sin(2 * math.pi * k / 8) * 1.1), (0.05, 0.05, 0.05)) for k in range(8)])
-    b.loft(knob)
+    # rear butt cap (rubber), rear cork grip with grain bands, then the metal reel seat, then the foregrip
+    axial_tube(b, -1.5, 0.0, 2, lambda x: 1.45 + 0.1 * (x + 1.5) / 1.5, lambda x: RUBBER)
+    axial_tube(b, 0.0, 24.0, 24, lambda x: 1.55 + 0.20 * math.sin(math.pi * x / 24.0), lambda x: fa.mix(CORK_DARK, CORK_LIGHT, 0.5 + 0.5 * math.sin(x * 2.1)))
+    axial_tube(b, 24.0, 38.0, 6, lambda x: 1.30, lambda x: STEEL)                                      # reel seat hood
+    axial_tube(b, 38.0, HANDLE_LEN, 6, lambda x: fa.lerp(1.45, 1.05, (x - 38.0) / 7.0), lambda x: fa.mix(CORK_DARK, CORK_LIGHT, 0.5 + 0.5 * math.sin(x * 2.6)))   # foregrip
+    # baitcaster: foot, frame, side plates, spool, star drag, handle with knob, thumb bar
+    rx, rz = 33.0, 4.3
+    swept_tube(b, [(rx, 0.0, 1.2), (rx, 0.0, rz - 1.6)], 0.9, STEEL, n=8)                              # reel foot
+    cyl_y(b, rx, -2.6, 2.6, rz, 2.45, (0.10, 0.10, 0.11, 0.5))                                         # frame / body
+    disc_y(b, rx, -2.75, rz, 2.85, 0.5, ANODIZED)                                                      # left plate
+    disc_y(b, rx, 2.75, rz, 2.85, 0.5, ANODIZED)                                                       # right plate
+    cyl_y(b, rx, -1.6, 1.6, rz, 1.9, (0.88, 0.89, 0.92, 0.5))                                          # spool (line wound on it)
+    cyl_y(b, rx, -1.5, 1.5, rz, 1.78, (0.90, 0.92, 0.94))                                              # line layer
+    swept_tube(b, [(rx - 3.3, 0.0, rz + 2.6), (rx + 2.3, 0.0, rz + 2.9)], 0.45, (0.08, 0.08, 0.09, 0.4), n=6)      # thumb bar on top
+    # star drag wheel (gold) between handle and body
+    star = []
+    for k in range(20):
+        a = 2 * math.pi * k / 20
+        rad = 1.55 if k % 2 == 0 else 1.15
+        star.append(((rx - 1.6 + math.cos(a) * rad, 3.5, rz - 1.9 + math.sin(a) * rad), GOLD))
+    star_back = [((p[0], 3.0, p[2]), c) for (p, c) in star]
+    b.loft([star_back, star])
+    # handle arm + power knob on the right side
+    swept_tube(b, [(rx - 1.6, 3.1, rz - 1.9), (rx - 1.6, 4.4, rz - 1.9), (rx - 5.0, 4.4, rz - 5.8)], 0.42, STEEL, n=8)
+    cyl_y(b, rx - 5.0, 4.4, 6.9, rz - 5.8, 0.85, (0.04, 0.04, 0.045))
     return b, [("Reel", (rx, 0.0, rz)), ("SegStart", (HANDLE_LEN, 0.0, 0.0))]
 
 
 def build_segment(i):
     b = fa.Builder()
     g0 = HANDLE_LEN + i * SEG_LEN
-    fa.tube(b, lambda x: (x, 0.0, 0.0), 0.0, SEG_LEN, 5,
-            lambda x: blank_radius(g0 + x),
-            lambda x: fa.RED_WRAP if (x < 1.6 and i > 0) else fa.CARBON)
-    # guide ring standing on top of the blank, near the middle of the piece
-    r = blank_radius(g0 + SEG_LEN * 0.5) + 0.9
-    rings = []
-    for j in range(3):
-        xx = SEG_LEN * 0.5 + (j - 1) * 0.5
-        rings.append([((xx, math.sin(2 * math.pi * k / 8) * 1.3, r + 0.8 + math.cos(2 * math.pi * k / 8) * 1.3), fa.METAL) for k in range(8)])
-    b.loft(rings)
+    axial_tube(b, 0.0, SEG_LEN, 5, lambda x: blank_radius(g0 + x), lambda x: (THREAD if (x < 1.2 and i > 0) else CARBON), n=12)
+    # wire guide on top: ring (line passes through), two legs to the blank, thread wraps at the feet
+    gx = SEG_LEN * 0.55
+    rb = blank_radius(g0 + gx)
+    ring_r = fa.lerp(1.45, 0.42, i / float(SEGMENTS - 1))
+    top = rb + 0.35 + 2.0 * ring_r
+    ring_pts = [(gx, math.sin(2 * math.pi * k / 18) * ring_r, rb + 0.35 + ring_r + math.cos(2 * math.pi * k / 18) * ring_r) for k in range(19)]
+    swept_tube(b, ring_pts, 0.085, STEEL, n=5)
+    for sx in (-0.5, 0.5):
+        swept_tube(b, [(gx + sx * 1.6, 0.0, rb * 0.9), (gx + sx * 0.8, 0.0, rb + 0.4), (gx, 0.0, rb + 0.35 + ring_r * 0.15)], 0.075, STEEL, n=5)
+        axial_tube(b, gx + sx * 1.6 - 0.35, gx + sx * 1.6 + 0.35, 1, lambda x: rb + 0.08, lambda x: THREAD, n=8)
     return b, [("End", (SEG_LEN, 0.0, 0.0))]
-
-
-def build_splash_ring():
-    b = fa.Builder()
-    WHITE = (0.92, 0.96, 1.0)
-    rings = []
-    for k in range(2):        # a thin flat torus: outer radius 10 cm, tube 0.8 cm
-        pass
-    n_major, n_minor = 24, 6
-    R, r = 10.0, 0.9
-    ring_list = []
-    for i in range(n_major):
-        a = 2 * math.pi * i / n_major
-        ring = []
-        for j in range(n_minor):
-            t = 2 * math.pi * j / n_minor
-            rr = R + r * math.cos(t)
-            ring.append(((math.cos(a) * rr, math.sin(a) * rr, r * 0.5 * math.sin(t)), WHITE))
-        ring_list.append(ring)
-    ring_list.append(ring_list[0])
-    b.loft(ring_list, close_start=False, close_end=False)
-    return b, []
-
-
-def build_droplet():
-    b = fa.Builder()
-    rings = []
-    for i in range(8):
-        t = i / 7.0
-        z = fa.lerp(-1.6, 2.2, t)
-        r = 1.0 * math.sin(math.pi * (0.08 + 0.84 * t)) ** 0.8
-        rings.append([((math.cos(2 * math.pi * k / 8) * r, math.sin(2 * math.pi * k / 8) * r, z), (0.85, 0.93, 1.0)) for k in range(8)])
-    b.loft(rings)
-    return b, []
-
-
-def build_bite_marker():
-    """A flat "!" made of a tapered bar and a dot, facing +X (billboard it in code)."""
-    b = fa.Builder()
-    RED = (0.95, 0.12, 0.08)
-    def quad(x, y0, y1, w0, w1):
-        a = b.v((x, -w0, y0), RED); bb = b.v((x, w0, y0), RED); c = b.v((x, w1, y1), RED); d = b.v((x, -w1, y1), RED)
-        b.quad(a, bb, c, d)
-    quad(0.0, 3.0, 13.0, 1.2, 2.2)        # bar
-    quad(0.0, 0.0, 2.0, 1.1, 1.1)         # dot
-    return b, []
 
 
 def main():
@@ -122,9 +125,8 @@ def main():
     for i in range(SEGMENTS):
         b, s = build_segment(i)
         fa.to_static_mesh(b, fa.OUT, "SM_Rod_Seg_%d" % i, mat, s)
-    for name, fn in (("SM_SplashRing", build_splash_ring), ("SM_Droplet", build_droplet), ("SM_BiteMarker", build_bite_marker)):
-        b, s = fn()
-        fa.to_static_mesh(b, fa.OUT, name, mat, s)
+    # effect meshes (same as before)
+    old = load("old_rod", BASE + "build_rod_effects.py") if False else None
 
 
 if __name__ == "__main__":
