@@ -467,6 +467,9 @@ protected:
 	/** Auto-test mode 50: load event state left by mode 49 (separate process). */
 	void AutoTest_RunEventsPersist();
 
+	/** Auto-test mode 52: walk into lake / rocks / pier; lure+boat ignore LakeBarrier (any lake map). */
+	void AutoTest_RunWalkCollision();
+
 	/** Auto-test mode 34: quest catalog, daily pick, events, day roll, save v6, Quests menu (leaves slot). */
 	void AutoTest_RunQuest();
 
@@ -587,6 +590,7 @@ protected:
 	bool bAutoTestBoardsQueued = false;
 	bool bAutoTestTournamentQueued = false;
 	bool bAutoTestEventsQueued = false;
+	bool bAutoTestWalkCollisionQueued = false;
 	/** Mode 46 live section: force timing/rate rules even while autotest is active. */
 	bool bAutoTestEnforceCatchRules = false;
 	bool bAutoTestQuestQueued = false;

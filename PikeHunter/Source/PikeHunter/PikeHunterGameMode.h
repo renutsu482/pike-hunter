@@ -8,6 +8,7 @@
 
 /**
  * First-person GameMode with a hard room cap (session MaxPlayers, at most 4).
+ * Also forces rock foliage instances to block pawns (Nanite ISM collision can be missing at runtime).
  */
 UCLASS(abstract)
 class APikeHunterGameMode : public AGameModeBase
@@ -17,6 +18,8 @@ class APikeHunterGameMode : public AGameModeBase
 public:
 	APikeHunterGameMode();
 
+	virtual void BeginPlay() override;
+
 	virtual void PreLogin(
 		const FString& Options,
 		const FString& Address,
@@ -25,4 +28,9 @@ public:
 
 	/** Effective player cap: min(session NumPublicConnections, 4), default 4. */
 	int32 GetRoomPlayerCap() const;
+
+protected:
+
+	/** Ensure rock InstancedStaticMesh components block pawns (idempotent). */
+	void EnsureRockFoliageBlocksPawns();
 };

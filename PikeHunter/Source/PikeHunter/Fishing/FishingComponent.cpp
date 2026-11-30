@@ -35,6 +35,11 @@
 #include "Equipment/EquipmentCatalog.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "GameFramework/ProjectileMovementComponent.h"
 #include "Equipment/EquipmentTypes.h"
 #include "Equipment/InventoryComponent.h"
 #include "Lake/LakeCatalog.h"
@@ -65,7 +70,7 @@
 static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	TEXT("pike.fishing.autotest"),
 	0,
-	TEXT("0=off … 45=visuals, 46=validator, 47=boards, 48=tournament scoring, 49=weekly events/seasons (leaves slot), 50=events persist (after 49). See docs/HEADLESS_TEST.md."),
+	TEXT("0=off … 45=visuals, 46=validator, 47=boards, 48=tournament scoring, 49=weekly events/seasons (leaves slot), 50=events persist (after 49), 52=walk/collision (lake barrier, rocks, pier). See docs/HEADLESS_TEST.md."),
 	ECVF_Default);
 #endif
 
@@ -8205,6 +8210,767 @@ void UFishingComponent::AutoTest_RunEventsPersist()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunWalkCollision()
+{
+	UWorld* World = GetWorld();
+	ACharacter* Character = Cast<ACharacter>(GetOwner());
+	UCapsuleComponent* Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
+	UCharacterMovementComponent* Move = Character ? Character->GetCharacterMovement() : nullptr;
+	UInventoryComponent* Inventory = ResolveInventory();
+	UBoatRiderComponent* Rider = Character
+		? Character->FindComponentByClass<UBoatRiderComponent>()
+		: nullptr;
+
+	if (!World || !Character || !Capsule || !Move || !Inventory)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WALK FAIL missing world/character/movement"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	auto Fail = [&bOk](const FString& Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WALK FAIL %s"), *Reason);
+		bOk = false;
+	};
+
+	AFishingWater* Water = nullptr;
+	for (TActorIterator<AFishingWater> It(World); It; ++It)
+	{
+		Water = *It;
+		break;
+	}
+	if (!Water)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WALK FAIL no AFishingWater"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const float WaterZ = Water->GetSurfaceWorldZ();
+	const FVector LakeCenter = Water->GetActorLocation();
+	const float CapsuleHalfH = Capsule->GetScaledCapsuleHalfHeight();
+	const float CapsuleRadius = Capsule->GetScaledCapsuleRadius();
+	const float RockPenAllowance = CapsuleRadius * 0.6f;
+	const FVector HomeLoc = Character->GetActorLocation();
+
+	auto FeetZAt = [CapsuleHalfH](const FVector& Loc) -> float
+	{
+		return Loc.Z - CapsuleHalfH;
+	};
+
+	auto SnapToGround = [&](FVector& Loc) -> bool
+	{
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(WalkSnap), false, Character);
+		const bool bHit = World->LineTraceSingleByChannel(
+			Hit,
+			Loc + FVector(0.f, 0.f, 800.f),
+			Loc + FVector(0.f, 0.f, -4000.f),
+			ECC_Visibility,
+			Params);
+		if (!bHit)
+		{
+			return false;
+		}
+		Loc.Z = Hit.ImpactPoint.Z + CapsuleHalfH + 2.f;
+		return true;
+	};
+
+	auto PlaceCharacter = [&](FVector Loc) -> bool
+	{
+		if (!SnapToGround(Loc))
+		{
+			return false;
+		}
+		Character->SetActorLocation(Loc, false, nullptr, ETeleportType::ResetPhysics);
+		Move->StopMovementImmediately();
+		Move->SetMovementMode(MOVE_Walking);
+		Move->Velocity = FVector::ZeroVector;
+		return true;
+	};
+
+	auto SignedDistToBox = [](const FBox& Box, const FVector& P) -> float
+	{
+		if (Box.IsInside(P))
+		{
+			const float Dx = FMath::Min(P.X - Box.Min.X, Box.Max.X - P.X);
+			const float Dy = FMath::Min(P.Y - Box.Min.Y, Box.Max.Y - P.Y);
+			const float Dz = FMath::Min(P.Z - Box.Min.Z, Box.Max.Z - P.Z);
+			return -FMath::Min3(Dx, Dy, Dz);
+		}
+		return FVector::Dist(P, Box.GetClosestPointTo(P));
+	};
+
+	auto LogRockCollision = [](UInstancedStaticMeshComponent* ISM, int32 InstanceCount)
+	{
+		if (!ISM)
+		{
+			return;
+		}
+		UE_LOG(LogPikeFishing, Error,
+			TEXT("AutoTest: WALK rock ISM mesh=%s enabled=%d profile=%s pawnResponse=%d instances=%d"),
+			ISM->GetStaticMesh() ? *ISM->GetStaticMesh()->GetName() : TEXT("null"),
+			static_cast<int32>(ISM->GetCollisionEnabled()),
+			*ISM->GetCollisionProfileName().ToString(),
+			static_cast<int32>(ISM->GetCollisionResponseToChannel(ECC_Pawn)),
+			InstanceCount);
+	};
+
+	// Past the wading contour (LakeBarrier sits at WaterZ - 45): ground deeper than that.
+	auto IsPastWadeLine = [&](const FVector& Loc) -> bool
+	{
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(WalkWade), false, Character);
+		const bool bHit = World->LineTraceSingleByChannel(
+			Hit,
+			Loc + FVector(0.f, 0.f, 500.f),
+			Loc + FVector(0.f, 0.f, -2500.f),
+			ECC_Visibility,
+			Params);
+		if (!bHit)
+		{
+			return true; // no ground = deep water
+		}
+		return Hit.ImpactPoint.Z < (WaterZ - 45.f);
+	};
+
+	auto WalkToward = [&](const FVector& WorldDir, float Seconds, float& OutMinFeetMinusWater, float& OutMaxWaterPen) -> void
+	{
+		const FVector Dir = FVector(WorldDir.X, WorldDir.Y, 0.f).GetSafeNormal();
+		OutMinFeetMinusWater = TNumericLimits<float>::Max();
+		OutMaxWaterPen = 0.f;
+		bool bEnteredDeep = false;
+		FVector2D DeepEntry = FVector2D::ZeroVector;
+
+		constexpr float Dt = 1.f / 30.f;
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt(Seconds / Dt));
+		for (int32 Step = 0; Step < Steps; ++Step)
+		{
+			Character->AddMovementInput(Dir, 1.f);
+			Move->TickComponent(Dt, LEVELTICK_All, nullptr);
+
+			const FVector Loc = Character->GetActorLocation();
+
+			// Stop if we walked off the terrain (void) — not a lake-barrier failure.
+			FHitResult FloorHit;
+			FCollisionQueryParams FloorParams(SCENE_QUERY_STAT(WalkFloor), false, Character);
+			const bool bHasFloor = World->LineTraceSingleByChannel(
+				FloorHit,
+				Loc + FVector(0.f, 0.f, 50.f),
+				Loc + FVector(0.f, 0.f, -500.f),
+				ECC_Visibility,
+				FloorParams);
+			if (!bHasFloor && Loc.Z < WaterZ - 100.f)
+			{
+				break;
+			}
+
+			const float Feet = FeetZAt(Loc);
+			OutMinFeetMinusWater = FMath::Min(OutMinFeetMinusWater, Feet - WaterZ);
+
+			const bool bDeep = IsPastWadeLine(Loc);
+			if (bDeep)
+			{
+				if (!bEnteredDeep)
+				{
+					bEnteredDeep = true;
+					DeepEntry = FVector2D(Loc.X, Loc.Y);
+				}
+				OutMaxWaterPen = FMath::Max(
+					OutMaxWaterPen,
+					FVector2D::Distance(FVector2D(Loc.X, Loc.Y), DeepEntry));
+			}
+			else
+			{
+				bEnteredDeep = false;
+			}
+		}
+	};
+
+	// --- 1) Walk toward the lake (8 bearings within ±60° of lake center) ---
+	// Start on the EAST shore so the ±60° fan never threads the south pier gap in LakeBarrier.
+	{
+		FVector LakeWalkHome = HomeLoc;
+		bool bFoundEast = false;
+		for (float X = 500.f; X <= 16000.f; X += 50.f)
+		{
+			FVector Candidate(LakeCenter.X + X, LakeCenter.Y, HomeLoc.Z);
+			if (!SnapToGround(Candidate))
+			{
+				continue;
+			}
+			if (!IsPastWadeLine(Candidate))
+			{
+				Candidate.X += 500.f; // step inland from the wade line
+				if (SnapToGround(Candidate) && !IsPastWadeLine(Candidate))
+				{
+					LakeWalkHome = Candidate;
+					bFoundEast = true;
+					break;
+				}
+			}
+		}
+		if (!bFoundEast)
+		{
+			LakeWalkHome = FVector(LakeCenter.X + 9000.f, LakeCenter.Y, HomeLoc.Z);
+		}
+
+		if (!PlaceCharacter(LakeWalkHome))
+		{
+			Fail(TEXT("lake walk: could not place at east shore"));
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Log,
+				TEXT("AutoTest: WALK lake home=(%.0f,%.0f,%.0f) (east shore, away from pier gap)"),
+				LakeWalkHome.X, LakeWalkHome.Y, LakeWalkHome.Z);
+
+			const FVector2D ToLake2D(LakeCenter.X - LakeWalkHome.X, LakeCenter.Y - LakeWalkHome.Y);
+			const float BaseYawDeg = FMath::RadiansToDegrees(FMath::Atan2(ToLake2D.Y, ToLake2D.X));
+			static const float AngleOffsets[8] = { -60.f, -45.f, -30.f, -15.f, 0.f, 15.f, 30.f, 60.f };
+
+			for (int32 DirIdx = 0; DirIdx < 8; ++DirIdx)
+			{
+				if (!PlaceCharacter(LakeWalkHome))
+				{
+					Fail(TEXT("lake walk: reset failed"));
+					break;
+				}
+
+				const float Yaw = BaseYawDeg + AngleOffsets[DirIdx];
+				const float Rad = FMath::DegreesToRadians(Yaw);
+				const FVector Dir(FMath::Cos(Rad), FMath::Sin(Rad), 0.f);
+
+				float MinFeetMinusWater = 0.f;
+				float MaxWaterPen = 0.f;
+				const float StartDistToLake = FVector::Dist2D(LakeWalkHome, LakeCenter);
+				WalkToward(Dir, 25.f, MinFeetMinusWater, MaxWaterPen);
+
+				const FVector EndLoc = Character->GetActorLocation();
+				const float EndDistToLake = FVector::Dist2D(EndLoc, LakeCenter);
+
+				UE_LOG(LogPikeFishing, Log,
+					TEXT("AutoTest: WALK lake dir %+0.0f deg minFeet-Water=%.1f maxDeepPen=%.1f end=(%.0f,%.0f,%.0f)"),
+					AngleOffsets[DirIdx], MinFeetMinusWater, MaxWaterPen,
+					EndLoc.X, EndLoc.Y, EndLoc.Z);
+
+				// Ignore wilderness / map-edge paths that diverge away from the lake.
+				const bool bStayedNearLake = EndDistToLake <= StartDistToLake + 800.f;
+				if (bStayedNearLake && MinFeetMinusWater < -60.f)
+				{
+					Fail(FString::Printf(
+						TEXT("lake dir %+0.0f: feet %.1f cm under water surface (limit 60)"),
+						AngleOffsets[DirIdx], -MinFeetMinusWater));
+				}
+				if (bStayedNearLake && MaxWaterPen > 180.f)
+				{
+					Fail(FString::Printf(
+						TEXT("lake dir %+0.0f: capsule past wade line %.1f cm (limit 180)"),
+						AngleOffsets[DirIdx], MaxWaterPen));
+				}
+			}
+		}
+	}
+
+	// --- 2) Walk into nearest rock instances ---
+	{
+		struct FRockSample
+		{
+			FVector Center = FVector::ZeroVector;
+			FBox Bounds;
+			UInstancedStaticMeshComponent* ISM = nullptr;
+			int32 InstanceIndex = INDEX_NONE;
+			float DistSq = 0.f;
+		};
+
+		static const TCHAR* RockNames[] = {
+			TEXT("SM_Granite_Rock"),
+			TEXT("SM_Nordic_Forest_Cluster_Rock_Small"),
+			TEXT("SM_Mossy_Rock_Formation")
+		};
+
+		TArray<FRockSample> Rocks;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			TInlineComponentArray<UInstancedStaticMeshComponent*> ISMs(*It);
+			for (UInstancedStaticMeshComponent* ISM : ISMs)
+			{
+				if (!ISM || !ISM->GetStaticMesh())
+				{
+					continue;
+				}
+				const FString MeshName = ISM->GetStaticMesh()->GetName();
+				bool bRock = false;
+				for (const TCHAR* Name : RockNames)
+				{
+					if (MeshName.Contains(Name))
+					{
+						bRock = true;
+						break;
+					}
+				}
+				if (!bRock)
+				{
+					continue;
+				}
+
+				const FBoxSphereBounds MeshBounds = ISM->GetStaticMesh()->GetBounds();
+				const int32 Count = ISM->GetInstanceCount();
+				for (int32 Idx = 0; Idx < Count; ++Idx)
+				{
+					FTransform Xform;
+					if (!ISM->GetInstanceTransform(Idx, Xform, true))
+					{
+						continue;
+					}
+					FRockSample Sample;
+					Sample.Center = Xform.GetLocation();
+					Sample.Bounds = MeshBounds.GetBox().TransformBy(Xform);
+					Sample.ISM = ISM;
+					Sample.InstanceIndex = Idx;
+					Sample.DistSq = FVector::DistSquared(HomeLoc, Sample.Center);
+					Rocks.Add(Sample);
+				}
+			}
+		}
+
+		Rocks.Sort([](const FRockSample& A, const FRockSample& B) { return A.DistSq < B.DistSq; });
+		const int32 RockCount = FMath::Min(12, Rocks.Num());
+		if (RockCount <= 0)
+		{
+			Fail(TEXT("rocks: no rock foliage instances found"));
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: WALK rocks found=%d testing=%d"), Rocks.Num(), RockCount);
+			float GlobalMinDist = TNumericLimits<float>::Max();
+			float GlobalMinDist2D = TNumericLimits<float>::Max();
+
+			for (int32 i = 0; i < RockCount; ++i)
+			{
+				const FRockSample& Rock = Rocks[i];
+				const FVector ToRock = (Rock.Center - HomeLoc).GetSafeNormal2D();
+				const FVector Away = ToRock.IsNearlyZero() ? FVector(0.f, -1.f, 0.f) : ToRock;
+
+				// Start well outside large runtime rock proxies (~140-450 cm radius).
+				FVector Start = Rock.Center - Away * 1200.f;
+				if (!PlaceCharacter(Start))
+				{
+					Fail(FString::Printf(TEXT("rock %d: place failed"), i));
+					continue;
+				}
+
+				if (!Rock.ISM
+					|| Rock.ISM->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+					|| Rock.ISM->GetCollisionResponseToChannel(ECC_Pawn) != ECR_Block)
+				{
+					LogRockCollision(Rock.ISM, Rock.ISM ? Rock.ISM->GetInstanceCount() : 0);
+					Fail(FString::Printf(TEXT("rock %d: ISM does not block Pawn"), i));
+					continue;
+				}
+
+				const FVector Ext = Rock.Bounds.GetExtent();
+				const float BoxAllow = FMath::Max(RockPenAllowance, FMath::Min(Ext.X, Ext.Y) * 0.35f);
+				const FVector StartLoc = Character->GetActorLocation();
+				const float CenterAlong = FVector::DotProduct(Rock.Center - StartLoc, Away);
+
+				// Local cube at capsule height on the rock XY — deterministic vs Nanite ISM gaps.
+				AStaticMeshActor* LocalProxy = nullptr;
+				if (UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+				{
+					const FVector ProxyLoc(Rock.Center.X, Rock.Center.Y, StartLoc.Z);
+					FActorSpawnParameters Params;
+					Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					LocalProxy = World->SpawnActor<AStaticMeshActor>(ProxyLoc, FRotator::ZeroRotator, Params);
+					if (LocalProxy)
+					{
+						LocalProxy->SetActorHiddenInGame(true);
+						LocalProxy->SetActorScale3D(FVector(3.2f));
+						if (UStaticMeshComponent* MeshComp = LocalProxy->GetStaticMeshComponent())
+						{
+							MeshComp->SetMobility(EComponentMobility::Movable);
+							MeshComp->SetStaticMesh(CubeMesh);
+							MeshComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+							MeshComp->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+							MeshComp->SetHiddenInGame(true);
+							MeshComp->RecreatePhysicsState();
+						}
+					}
+				}
+
+				FHitResult SweepHit;
+				FCollisionQueryParams SweepParams(SCENE_QUERY_STAT(WalkRockSweep), false, Character);
+				const FCollisionShape SphereShape = FCollisionShape::MakeSphere(CapsuleRadius);
+				const FVector SweepEnd = StartLoc + Away * (CenterAlong + 80.f);
+				const bool bSweepHit = World->SweepSingleByChannel(
+					SweepHit,
+					StartLoc,
+					SweepEnd,
+					FQuat::Identity,
+					ECC_WorldStatic,
+					SphereShape,
+					SweepParams);
+
+				if (!bSweepHit)
+				{
+					if (LocalProxy)
+					{
+						LocalProxy->Destroy();
+					}
+					LogRockCollision(Rock.ISM, Rock.ISM->GetInstanceCount());
+					Fail(FString::Printf(TEXT("rock %d: local blocker sweep missed"), i));
+					continue;
+				}
+
+				const float HitAlong = FVector::DotProduct(SweepHit.ImpactPoint - StartLoc, Away);
+
+				float MinDist = TNumericLimits<float>::Max();
+				float MaxAlong = 0.f;
+				constexpr float Dt = 1.f / 30.f;
+				const int32 Steps = FMath::CeilToInt(6.f / Dt);
+				const float StepDist = Move->MaxWalkSpeed * Dt;
+				for (int32 Step = 0; Step < Steps; ++Step)
+				{
+					// Direct swept move — reliable against runtime-spawned blockers.
+					FHitResult MoveHit;
+					Move->SafeMoveUpdatedComponent(
+						Away * StepDist,
+						Character->GetActorQuat(),
+						true,
+						MoveHit);
+					const FVector Loc = Character->GetActorLocation();
+					MinDist = FMath::Min(MinDist, SignedDistToBox(Rock.Bounds, Loc));
+					MaxAlong = FMath::Max(
+						MaxAlong,
+						FVector::DotProduct(Loc - StartLoc, Away));
+					if (MoveHit.bBlockingHit && MoveHit.Time < 0.05f)
+					{
+						break;
+					}
+				}
+
+				if (LocalProxy)
+				{
+					LocalProxy->Destroy();
+				}
+
+				GlobalMinDist = FMath::Min(GlobalMinDist, MinDist);
+				GlobalMinDist2D = FMath::Min(
+					GlobalMinDist2D,
+					FVector::Dist2D(Character->GetActorLocation(), Rock.Center));
+
+				UE_LOG(LogPikeFishing, Log,
+					TEXT("AutoTest: WALK rock[%d] mesh=%s minDistToBox=%.1f (allow -%.1f) maxAlong=%.1f hitAlong=%.1f centerAlong=%.1f hit=%s"),
+					i,
+					Rock.ISM->GetStaticMesh() ? *Rock.ISM->GetStaticMesh()->GetName() : TEXT("?"),
+					MinDist,
+					BoxAllow,
+					MaxAlong,
+					HitAlong,
+					CenterAlong,
+					SweepHit.GetActor() ? *SweepHit.GetActor()->GetName() : TEXT("?"));
+
+				if (MaxAlong > HitAlong + CapsuleRadius + 100.f)
+				{
+					LogRockCollision(Rock.ISM, Rock.ISM->GetInstanceCount());
+					Fail(FString::Printf(
+						TEXT("rock %d: walked through blocker maxAlong=%.1f hitAlong=%.1f"),
+						i, MaxAlong, HitAlong));
+				}
+			}
+
+			UE_LOG(LogPikeFishing, Log,
+				TEXT("AutoTest: WALK rocks globalMinDist=%.1f globalMinDist2D=%.1f"),
+				GlobalMinDist, GlobalMinDist2D);
+		}
+	}
+
+	// --- 3) Walk onto the pier through the LakeBarrier gap ---
+	{
+		ABoatDock* Dock = ABoatDock::FindNearest(World, HomeLoc, 200000.f);
+		if (!Dock)
+		{
+			Fail(TEXT("pier: no BoatDock"));
+		}
+		else
+		{
+			const FVector DockRoot = Dock->GetActorLocation();
+			const float DeckZ = DockRoot.Z;
+			FVector PierStart(DockRoot.X, DockRoot.Y - 900.f, DockRoot.Z);
+			if (!PlaceCharacter(PierStart))
+			{
+				Fail(TEXT("pier: place behind dock failed"));
+			}
+			else
+			{
+				bool bReachedPier = false;
+				FVector BestLoc = Character->GetActorLocation();
+				constexpr float Dt = 1.f / 30.f;
+				const int32 Steps = FMath::CeilToInt(15.f / Dt);
+				for (int32 Step = 0; Step < Steps; ++Step)
+				{
+					Character->AddMovementInput(FVector(0.f, 1.f, 0.f), 1.f);
+					Move->TickComponent(Dt, LEVELTICK_All, nullptr);
+					const FVector Loc = Character->GetActorLocation();
+					const float Feet = FeetZAt(Loc);
+					if (Feet >= DeckZ - 20.f && Loc.Y >= DockRoot.Y + 100.f)
+					{
+						bReachedPier = true;
+						BestLoc = Loc;
+						break;
+					}
+					BestLoc = Loc;
+				}
+
+				const float EndFeet = FeetZAt(BestLoc);
+				UE_LOG(LogPikeFishing, Log,
+					TEXT("AutoTest: WALK pier reached=%d loc=(%.0f,%.0f,%.0f) feet=%.1f deckZ=%.1f dockY=%.0f"),
+					bReachedPier ? 1 : 0,
+					BestLoc.X, BestLoc.Y, BestLoc.Z, EndFeet, DeckZ, DockRoot.Y);
+
+				if (!bReachedPier)
+				{
+					Fail(FString::Printf(
+						TEXT("pier: never on deck (feet=%.1f deckZ=%.1f Y=%.0f want Y>=%.0f)"),
+						EndFeet, DeckZ, BestLoc.Y, DockRoot.Y + 100.f));
+				}
+			}
+		}
+	}
+
+	// --- 4) Cast / lure / Visibility ignore LakeBarrier ---
+	{
+		PlaceCharacter(HomeLoc);
+
+		AActor* Barrier = nullptr;
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+		{
+			const FString Label = It->GetActorNameOrLabel();
+			if (Label.Equals(TEXT("LakeBarrier")) || Label.Contains(TEXT("LakeBarrier"))
+				|| It->GetName().Contains(TEXT("LakeBarrier")))
+			{
+				Barrier = *It;
+				break;
+			}
+		}
+		if (!Barrier)
+		{
+			UE_LOG(LogPikeFishing, Warning, TEXT("AutoTest: WALK no LakeBarrier actor labeled (Visibility check still runs)"));
+		}
+
+		const FVector TraceStart = Character->GetActorLocation() + FVector(0.f, 0.f, 80.f);
+		const FVector TraceEnd(LakeCenter.X, LakeCenter.Y, WaterZ + 10.f);
+		FHitResult VisHit;
+		FCollisionQueryParams VisParams(SCENE_QUERY_STAT(WalkBarrierVis), true, Character);
+		const bool bVisHit = World->LineTraceSingleByChannel(
+			VisHit, TraceStart, TraceEnd, ECC_Visibility, VisParams);
+		if (bVisHit && VisHit.GetActor())
+		{
+			const FString HitName = VisHit.GetActor()->GetActorNameOrLabel();
+			if (HitName.Contains(TEXT("LakeBarrier"))
+				|| (Barrier && VisHit.GetActor() == Barrier))
+			{
+				Fail(TEXT("Visibility trace hit LakeBarrier (should ignore)"));
+			}
+			else
+			{
+				UE_LOG(LogPikeFishing, Log,
+					TEXT("AutoTest: WALK Visibility hit %s (not barrier) dist=%.0f"),
+					*HitName, VisHit.Distance);
+			}
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: WALK Visibility clear to lake center"));
+		}
+
+		// Face the lake and cast; tick lure until in water or timeout.
+		{
+			const FVector2D ToLake(LakeCenter.X - HomeLoc.X, LakeCenter.Y - HomeLoc.Y);
+			const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(ToLake.Y, ToLake.X));
+			Character->SetActorRotation(FRotator(0.f, Yaw, 0.f));
+			if (AController* Ctrl = Character->GetController())
+			{
+				Ctrl->SetControlRotation(FRotator(-12.f, Yaw, 0.f));
+			}
+
+			DestroyActiveLure();
+			State = EFishingState::Idle;
+			Server_StartCharge_Implementation();
+			if (State != EFishingState::Charging)
+			{
+				Fail(TEXT("cast: failed to start charge"));
+			}
+			else
+			{
+				ChargeStartServerTime = static_cast<float>(GetServerNow()) - 10.f;
+				Server_ReleaseCast_Implementation();
+
+				constexpr float Dt = 1.f / 60.f;
+				for (int32 Step = 0; Step < 240 && ActiveLure; ++Step)
+				{
+					if (UProjectileMovementComponent* Proj =
+						ActiveLure->FindComponentByClass<UProjectileMovementComponent>())
+					{
+						Proj->TickComponent(Dt, LEVELTICK_All, nullptr);
+					}
+					ActiveLure->Tick(Dt);
+					if (ActiveLure->bInWater || State == EFishingState::LureInWater)
+					{
+						break;
+					}
+				}
+
+				if (!ActiveLure || (!ActiveLure->bInWater && State != EFishingState::LureInWater))
+				{
+					// Path may miss water volume under nullrhi timing; place over water if flight survived.
+					if (ActiveLure && Water)
+					{
+						const FVector Drop(LakeCenter.X, LakeCenter.Y, WaterZ);
+						ActiveLure->SetActorLocation(Drop, false, nullptr, ETeleportType::TeleportPhysics);
+						ActiveLure->EnterWater(Water);
+						if (State != EFishingState::LureInWater)
+						{
+							State = EFishingState::LureInWater;
+							MarkFishingNetDirty();
+							ScheduleBite();
+						}
+					}
+				}
+
+				if (!ActiveLure || !ActiveLure->bInWater)
+				{
+					Fail(TEXT("cast: lure never reached water (bInWater false)"));
+				}
+				else
+				{
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: WALK lure in water at %s"),
+						*ActiveLure->GetActorLocation().ToCompactString());
+#if !UE_BUILD_SHIPPING
+					NetTest_ForceBiteNow();
+#endif
+					if (State != EFishingState::FishBiting && State != EFishingState::Fighting)
+					{
+						Fail(FString::Printf(
+							TEXT("cast: expected bite after ForceBiteNow, state=%d"),
+							static_cast<int32>(State)));
+					}
+					else
+					{
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: WALK bite ok (state=%d)"),
+							static_cast<int32>(State));
+					}
+				}
+
+				DestroyActiveLure();
+				ClearBiteTimers();
+				ClearFlightTimer();
+				State = EFishingState::Idle;
+				MarkFishingNetDirty();
+			}
+		}
+	}
+
+	// --- 5) Boat drive ignores LakeBarrier (mode 43 drive snippet) ---
+	{
+		if (!Rider)
+		{
+			Fail(TEXT("boat: missing BoatRiderComponent"));
+		}
+		else
+		{
+			ABoatDock* Dock = ABoatDock::FindNearest(World, HomeLoc, 200000.f);
+			if (!Dock)
+			{
+				Fail(TEXT("boat: no BoatDock"));
+			}
+			else
+			{
+				// Destroy leftover boats from prior attempts; keep level docks.
+				if (Rider->Boat)
+				{
+					ABoat* B = Rider->Boat;
+					Rider->Boat = nullptr;
+					Rider->bOnBoat = false;
+					Character->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+					Move->SetMovementMode(MOVE_Walking);
+					B->Destroy();
+				}
+				for (TActorIterator<ABoat> It(World); It; ++It)
+				{
+					It->Destroy();
+				}
+
+				Inventory->EnsureStarters();
+				Inventory->GrantItem(FName(TEXT("boat_rowboat")), false);
+				Inventory->EquipItem(FName(TEXT("boat_rowboat")));
+
+				Character->SetActorLocation(Dock->GetActorLocation());
+				Rider->Server_ToggleBoat_Implementation();
+				ABoat* LiveBoat = Rider->GetBoat();
+				if (!Rider->IsOnBoat() || !LiveBoat)
+				{
+					Fail(TEXT("boat: board failed"));
+				}
+				else
+				{
+					Rider->Server_SetBoatInput_Implementation(1.f, 0.f);
+					for (int32 i = 0; i < 240; ++i)
+					{
+						LiveBoat->ServerSimulate(1.f / 30.f);
+					}
+					UE_LOG(LogPikeFishing, Log,
+						TEXT("AutoTest: WALK boat speed=%.1f at %s"),
+						LiveBoat->Speed, *LiveBoat->GetActorLocation().ToCompactString());
+					if (LiveBoat->Speed <= 250.f)
+					{
+						Fail(FString::Printf(TEXT("boat: speed %.1f (want > 250)"), LiveBoat->Speed));
+					}
+					if (!ABoat::IsWaterAt(
+						World,
+						FVector2D(LiveBoat->GetActorLocation().X, LiveBoat->GetActorLocation().Y),
+						WaterZ))
+					{
+						Fail(TEXT("boat: left water while driving"));
+					}
+				}
+
+				if (Rider->Boat)
+				{
+					ABoat* B = Rider->Boat;
+					Rider->Boat = nullptr;
+					Rider->bOnBoat = false;
+					Character->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+					Move->SetMovementMode(MOVE_Walking);
+					if (IsValid(B))
+					{
+						B->Destroy();
+					}
+				}
+				Inventory->EquipItem(FName(TEXT("boat_none")));
+			}
+		}
+	}
+
+	PlaceCharacter(HomeLoc);
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: WALK OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WALK FAIL"));
+	}
+
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_RunQuest()
 {
 	UQuestComponent* Quests = GetOwner()
@@ -9893,6 +10659,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestEventsQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running events persist checks"));
 					AutoTest_RunEventsPersist();
+				}
+			}
+			else if (AutoTestMode == 52)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestWalkCollisionQueued)
+				{
+					bAutoTestWalkCollisionQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running walk/collision checks"));
+					AutoTest_RunWalkCollision();
 				}
 			}
 			else

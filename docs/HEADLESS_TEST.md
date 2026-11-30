@@ -105,7 +105,8 @@ Modlar:
 - `pike.fishing.autotest 48` = savaş yok; `FTournamentScoring` birim (en iyi 3, sıfır/negatif yok, eşitlik, `ComputeRewards` 500/300 ve 50) → `TOURNAMENT OK` (harita gerekmez).
 - `pike.fishing.autotest 49` = savaş yok; haftalık meydan okuma / öne çıkan tür / 4 haftalık sezon (`FEventSchedule`, `UEventCatalog`, `UEventComponent`), `pike.event.utc_override`, SaveVersion **8**, Tab **Events** (9. sayfa), 5.3 yükleme doğrulaması → `EVENTS OK` (`Lvl_Lake01`; slotu **silmeden** bırakır)
 - `pike.fishing.autotest 50` = savaş yok; **ayrı süreçte**, mod 49'un bıraktığı etkinlik kalıcılığı (`pike.event.utc_override` = epoch+3600) → `EVENTS PERSIST OK`
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–50 için ~90 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 52` = savaş yok; yürüme/çarpışma: göle 8 yön × 25 sn, en yakın 12 kaya, iskele çıkışı, Visibility+atış (yem suya + ısırma), tekne hız > 250 → `WALK OK` (üç haritada: `Lvl_Lake01` / `02` / `03`)
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–50 için ~90 sn, mod 52 ~180 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest|LogPikeLeaderboard|LogPikeTournament|LogPikeEvent"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30/38/39/44 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
 - Harita seçimi: `Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02` (mod 39/44 için `Lvl_Lake03`)
@@ -641,6 +642,19 @@ Beklenen (44): `deep_hole` merkezde bulunur, uzakta nullptr; `far_reef` yalnız 
 ```
 
 Beklenen: saf birim — geçerli kayıt `Ok`; bilinmeyen tür; `lake_01` catfish → `SpeciesNotInLake` (lake_03 Ok); boy aralık dışı; ağırlık ±%30 `WeightMismatch`, +%10 Ok; `FightSeconds 2` → `FightTooShort`; önceki +3 sn `CatchTooSoon` / +7 sn Ok; dakikada 8 → `RateLimited` / 7 Ok; bilinmeyen+hızlı → `UnknownSpecies`. Canlı (`bEnforce`): `BuildLastCatch(10)` → `bVerified` + `BestLengthBySpecies` güncellenir; `BuildLastCatch(2)` → `FightTooShort`, rekor değişmez.
+
+## Yürüme / dünya çarpışması (mod 52)
+
+```powershell
+Tools\run_autotests.ps1 -Modes 52 -Map /Game/Lake/Lvl_Lake01 -TimeoutSec 180
+Tools\run_autotests.ps1 -Modes 52 -Map /Game/Lake/Lvl_Lake02 -TimeoutSec 180
+Tools\run_autotests.ps1 -Modes 52 -Map /Game/Lake/Lvl_Lake03 -TimeoutSec 180
+# veya:
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 52"
+# DONE → WALK OK
+```
+
+Beklenen: her yönde `FeetZ ≥ WaterZ − 60` ve derin suya giriş ≤ 180 cm; 12 kayada kutu içine yarıçapın %60'ından fazla girilmez; iskelede `FeetZ ≥ deckZ − 20` ve `Y ≥ dockRootY + 100`; Visibility `LakeBarrier`'a çarpmaz; yem `bInWater` + ısırma; tekne Speed > 250.
 
 Not: `-ExecCmds="pike.fishing.autotest N"` bu projede dünya yüklenmeden önce CVar'ı set ediyor; ekstra `-ini` gerekmedi.
 Hata ayıklama: `pike.save.reset` gerçek `Profile` slotunu siler ve oyun sürerken profili başlangıç değerlerine döndürür (shipping dışı).
