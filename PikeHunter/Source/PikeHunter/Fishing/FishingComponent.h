@@ -590,6 +590,9 @@ protected:
 	/** Auto-test mode 56: catch card state machine, rewards, unlocks, toast queue. */
 	void AutoTest_RunCatchCard();
 
+	/** Auto-test mode 57: redesigned Tab menu open/pages/categories/badges/stat compare. */
+	void AutoTest_RunMenuUI();
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -744,6 +747,7 @@ protected:
 	bool bAutoTestRealInputQueued = false;
 	bool bAutoTestUIKitQueued = false;
 	bool bAutoTestCatchCardQueued = false;
+	bool bAutoTestMenuUIQueued = false;
 	bool bAutoTestModernFightQueued = false;
 	/** Mode 54 phase machine. */
 	int32 AutoTestRealInputPhase = 0;

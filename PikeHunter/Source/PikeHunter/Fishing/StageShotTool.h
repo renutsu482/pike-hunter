@@ -6,6 +6,9 @@
 
 #if !UE_BUILD_SHIPPING
 
+#include "Fishing/FishingTypes.h"
+#include "Progression/PlayerProfileComponent.h"
+
 class UWorld;
 class UFishingComponent;
 class APikeHunterCharacter;
@@ -40,6 +43,11 @@ struct FStageShotTool
 		LevelUp,
 		RewardToast,
 		QuestToast,
+		ShopLockedCard,
+		ShopNotEnough,
+		InventoryEquipped,
+		MenuScale720,
+		MenuScale1440,
 		WriteReport,
 		Done
 	};
@@ -82,7 +90,24 @@ struct FStageShotTool
 	FString PendingReadyNote;
 	bool bPendingReadyOk = false;
 
+	/** Profile / inventory values saved before menu staging mutates them (restored afterwards, never saved to disk). */
+	bool bProfileSnapshot = false;
+	int32 SnapMoney = 0;
+	int32 SnapLevel = 1;
+	int32 SnapTotalCatches = 0;
+	TArray<FCaughtFish> SnapTrophies;
+	TArray<FSpeciesRecord> SnapSpeciesRecords;
+	TMap<FName, int32> SnapCatchCounts;
+	TMap<FName, float> SnapBestLengths;
+	TArray<FName> SnapOwnedItems;
+	TArray<FName> SnapEquippedItems;
+
 	void Reset();
+	void SnapshotMenuState(APikeHunterCharacter* Char);
+	void RestoreMenuState(APikeHunterCharacter* Char);
+	void StageMenuPage(UFishingComponent* Fish, APikeHunterCharacter* Char, FString& OutNote, bool& bOutOk);
+	void StageMenuExtra(UFishingComponent* Fish, APikeHunterCharacter* Char, FString& OutNote, bool& bOutOk);
+	static bool IsMenuStep(EStep InStep);
 	void Tick(UFishingComponent* Fish, float DeltaTime);
 	bool TakeShot(UWorld* World, const TCHAR* Name);
 	void FaceLake(APawn* Pawn, float PitchDeg = -10.f);

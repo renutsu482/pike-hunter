@@ -51,6 +51,7 @@ public:
 
 	/** True when this component created a local inventory/shop widget (never on remote pawns). */
 	bool HasLocalInventoryHUD() const { return InventoryHUD != nullptr; }
+	UInventoryWidget* GetLocalInventoryHUD() const { return InventoryHUD; }
 
 	const UEquipmentCatalog* ResolveCatalog() const;
 
@@ -245,6 +246,8 @@ protected:
 
 	/** Local only. */
 	bool bMenuOpen = false;
+	/** Cursor visibility before the menu opened (restored on close). */
+	bool bPrevShowMouseCursor = false;
 	EMenuPage MenuPage = EMenuPage::Inventory;
 	int32 SelectedCategoryIndex = 0;
 	int32 SelectedItemIndex = 0;

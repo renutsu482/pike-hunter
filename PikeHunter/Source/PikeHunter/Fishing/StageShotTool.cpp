@@ -18,6 +18,8 @@
 #include "Fishing/Lure.h"
 #include "Fishing/RodBendComponent.h"
 #include "Boats/Boat.h"
+#include "Equipment/EquipmentCatalog.h"
+#include "Equipment/EquipmentTypes.h"
 #include "Equipment/InventoryComponent.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Progression/ProfileHUDWidget.h"
@@ -71,7 +73,73 @@ void FStageShotTool::Reset()
 	PendingShotName.Reset();
 	PendingReadyNote.Reset();
 	bPendingReadyOk = false;
+	bProfileSnapshot = false;
+	SnapTrophies.Reset();
+	SnapSpeciesRecords.Reset();
+	SnapCatchCounts.Reset();
+	SnapBestLengths.Reset();
+	SnapOwnedItems.Reset();
+	SnapEquippedItems.Reset();
 	FPikeUITheme::SetForcedViewportHeight(0.f);
+}
+
+bool FStageShotTool::IsMenuStep(EStep InStep)
+{
+	return InStep == EStep::MenuPages
+		|| InStep == EStep::ShopLockedCard
+		|| InStep == EStep::ShopNotEnough
+		|| InStep == EStep::InventoryEquipped
+		|| InStep == EStep::MenuScale720
+		|| InStep == EStep::MenuScale1440;
+}
+
+void FStageShotTool::SnapshotMenuState(APikeHunterCharacter* Char)
+{
+	if (bProfileSnapshot || !Char)
+	{
+		return;
+	}
+	if (UPlayerProfileComponent* Profile = Char->FindComponentByClass<UPlayerProfileComponent>())
+	{
+		SnapMoney = Profile->Money;
+		SnapLevel = Profile->Level;
+		SnapTotalCatches = Profile->TotalCatches;
+		SnapTrophies = Profile->Trophies;
+		SnapSpeciesRecords = Profile->SpeciesRecords;
+		SnapCatchCounts = Profile->CatchCountBySpecies;
+		SnapBestLengths = Profile->BestLengthBySpecies;
+	}
+	if (UInventoryComponent* Inv = Char->FindComponentByClass<UInventoryComponent>())
+	{
+		SnapOwnedItems = Inv->OwnedItems;
+		SnapEquippedItems = Inv->EquippedItems;
+	}
+	bProfileSnapshot = true;
+}
+
+void FStageShotTool::RestoreMenuState(APikeHunterCharacter* Char)
+{
+	if (!bProfileSnapshot || !Char)
+	{
+		return;
+	}
+	if (UPlayerProfileComponent* Profile = Char->FindComponentByClass<UPlayerProfileComponent>())
+	{
+		Profile->Money = SnapMoney;
+		Profile->Level = SnapLevel;
+		Profile->TotalCatches = SnapTotalCatches;
+		Profile->Trophies = SnapTrophies;
+		Profile->SpeciesRecords = SnapSpeciesRecords;
+		Profile->CatchCountBySpecies = SnapCatchCounts;
+		Profile->BestLengthBySpecies = SnapBestLengths;
+	}
+	if (UInventoryComponent* Inv = Char->FindComponentByClass<UInventoryComponent>())
+	{
+		Inv->OwnedItems = SnapOwnedItems;
+		Inv->EquippedItems = SnapEquippedItems;
+	}
+	bProfileSnapshot = false;
+	UE_LOG(LogPikeShots, Log, TEXT("ShotTool: restored profile/inventory after menu staging (not saved)"));
 }
 
 void FStageShotTool::FaceLake(APawn* Pawn, float PitchDeg)
@@ -497,6 +565,368 @@ void FStageShotTool::StageFightScene(UFishingComponent* Fish, APikeHunterCharact
 	}
 }
 
+namespace StageShotMenuPrivate
+{
+	static const FName RodTrailId(TEXT("rod_trail"));
+	static const FName RodProId(TEXT("rod_pro"));
+
+	/** Open the menu (if closed) and cycle to Page. */
+	static bool OpenMenuPage(UInventoryComponent* Inv, EMenuPage Page)
+	{
+		if (!Inv)
+		{
+			return false;
+		}
+		if (!Inv->IsMenuOpen())
+		{
+			Inv->ToggleMenu();
+		}
+		for (int32 Guard = 0; Guard < MenuPageCount + 1 && Inv->IsMenuOpen() && Inv->GetMenuPage() != Page; ++Guard)
+		{
+			Inv->CycleMenuPage(+1);
+		}
+		return Inv->IsMenuOpen() && Inv->GetMenuPage() == Page;
+	}
+
+	/** MenuMove to the category tab, then down to the item with ItemId. Menu must be open on Inventory/Shop. */
+	static bool SelectMenuItem(UInventoryComponent* Inv, EEquipmentCategory Category, FName ItemId)
+	{
+		if (!Inv || !Inv->IsMenuOpen())
+		{
+			return false;
+		}
+		for (int32 Guard = 0; Guard < EquipmentCategoryCount + 1
+			&& Inv->GetSelectedCategoryIndex() != static_cast<int32>(Category); ++Guard)
+		{
+			Inv->MenuMove(+1, 0);
+		}
+		for (int32 Guard = 0; Guard < 32; ++Guard)
+		{
+			const TArray<const FEquipmentDef*> Items = Inv->GetMenuItems();
+			const int32 Idx = Inv->GetSelectedItemIndex();
+			if (Items.IsValidIndex(Idx) && Items[Idx] && Items[Idx]->Id == ItemId)
+			{
+				return true;
+			}
+			if (Items.Num() <= 1)
+			{
+				break;
+			}
+			Inv->MenuMove(0, +1);
+		}
+		return false;
+	}
+
+	/** Pick a Rod shop item: locked (Level < Required) or level-OK but unaffordable. Prefers rod_pro. */
+	static const FEquipmentDef* FindRodForShop(UInventoryComponent* Inv, UPlayerProfileComponent* Profile, bool bLocked)
+	{
+		if (!Inv || !Profile)
+		{
+			return nullptr;
+		}
+		const UEquipmentCatalog* Cat = Inv->ResolveCatalog();
+		if (!Cat)
+		{
+			return nullptr;
+		}
+		const int32 Level = Profile->GetLevel();
+		const int32 Money = Profile->GetMoney();
+		auto Matches = [&](const FEquipmentDef* D)
+		{
+			if (!D || D->Price <= 0 || Inv->OwnsItem(D->Id))
+			{
+				return false;
+			}
+			return bLocked ? (Level < D->RequiredLevel) : (Level >= D->RequiredLevel && Money < D->Price);
+		};
+		const FEquipmentDef* Pro = Cat->Find(RodProId);
+		if (Matches(Pro))
+		{
+			return Pro;
+		}
+		for (const FEquipmentDef* D : Cat->GetByCategory(EEquipmentCategory::Rod))
+		{
+			if (Matches(D))
+			{
+				return D;
+			}
+		}
+		return nullptr;
+	}
+
+	static FCaughtFish MakeFakeCatch(FName SpeciesId, float LengthCm, EFishRarity Rarity)
+	{
+		FCaughtFish Fish;
+		Fish.SpeciesId = SpeciesId;
+		Fish.SpeciesName = FText::FromName(SpeciesId);
+		Fish.LengthCm = LengthCm;
+		Fish.Rarity = Rarity;
+		Fish.WeightKg = 1.f + LengthCm * 0.05f;
+		Fish.SizeAlpha = FMath::Clamp(LengthCm / 120.f, 0.f, 1.f);
+		if (const UFishSpeciesCatalog* Cat = UFishSpeciesCatalog::Get())
+		{
+			if (const UFishData* Data = Cat->Find(SpeciesId))
+			{
+				Fish.SpeciesName = Data->SpeciesName;
+				Fish.WeightKg = Data->WeightCoefficient * FMath::Pow(LengthCm, 3.f);
+			}
+		}
+		return Fish;
+	}
+
+	/** Journal: 1-2 discovered species via catch-count maps (server-only TMaps) + rebuilt SpeciesRecords. */
+	static void SeedJournal(UPlayerProfileComponent* Profile)
+	{
+		if (!Profile || Profile->SpeciesRecords.Num() > 0)
+		{
+			return;
+		}
+		Profile->CatchCountBySpecies.Add(FName(TEXT("pike")), 3);
+		Profile->BestLengthBySpecies.Add(FName(TEXT("pike")), 85.f);
+		Profile->CatchCountBySpecies.Add(FName(TEXT("perch")), 5);
+		Profile->BestLengthBySpecies.Add(FName(TEXT("perch")), 31.f);
+		Profile->TotalCatches = FMath::Max(Profile->TotalCatches, 8);
+		Profile->RebuildSpeciesRecords();
+	}
+
+	/** Trophies: 2-3 fake entries when the room is empty. */
+	static void SeedTrophies(UPlayerProfileComponent* Profile)
+	{
+		if (!Profile || Profile->Trophies.Num() > 0)
+		{
+			return;
+		}
+		Profile->Trophies.Add(MakeFakeCatch(FName(TEXT("pike")), 96.f, EFishRarity::Rare));
+		Profile->Trophies.Add(MakeFakeCatch(FName(TEXT("pike")), 78.f, EFishRarity::Uncommon));
+		Profile->Trophies.Add(MakeFakeCatch(FName(TEXT("perch")), 33.f, EFishRarity::Common));
+	}
+
+	static void EnsureRodTrailEquipped(UInventoryComponent* Inv)
+	{
+		if (!Inv)
+		{
+			return;
+		}
+		Inv->GrantItem(RodTrailId, /*bAutosave=*/false);
+		if (Inv->OwnsItem(RodTrailId))
+		{
+			const int32 RodIdx = static_cast<int32>(EEquipmentCategory::Rod);
+			if (Inv->EquippedItems.Num() < EquipmentCategoryCount)
+			{
+				Inv->EquippedItems.SetNum(EquipmentCategoryCount);
+			}
+			Inv->EquippedItems[RodIdx] = RodTrailId; // direct write: EquipItem would autosave the profile
+		}
+	}
+
+	static bool MenuBaseOk(APikeHunterCharacter* Char, UInventoryComponent* Inv, bool& bOutMenu, bool& bOutRodHidden)
+	{
+		URodBendComponent* Rod = Char ? Char->GetFirstPersonRodBend() : nullptr;
+		bOutRodHidden = Rod && Rod->IsRodHidden();
+		bOutMenu = Inv && Inv->IsMenuOpen();
+		return bOutMenu && bOutRodHidden;
+	}
+
+	static void ClearOverlays(APikeHunterCharacter* Char)
+	{
+		if (UPlayerProfileComponent* Profile = Char ? Char->FindComponentByClass<UPlayerProfileComponent>() : nullptr)
+		{
+			if (UProfileHUDWidget* Hud = Profile->GetLocalProfileHUD())
+			{
+				Hud->DebugClearOverlays();
+			}
+		}
+	}
+}
+
+void FStageShotTool::StageMenuPage(UFishingComponent* Fish, APikeHunterCharacter* Char, FString& OutNote, bool& bOutOk)
+{
+	using namespace StageShotMenuPrivate;
+
+	Fish->NetTest_CancelToIdle();
+	ClearOverlays(Char);
+	SnapshotMenuState(Char);
+
+	UPlayerProfileComponent* Profile = Char->FindComponentByClass<UPlayerProfileComponent>();
+	UInventoryComponent* Inv = Char->FindComponentByClass<UInventoryComponent>();
+	const EMenuPage Page = static_cast<EMenuPage>(FMath::Clamp(MenuPageIndex, 0, MenuPageCount - 1));
+
+	// Seed data before the menu opens so the first painted frame already has content.
+	switch (Page)
+	{
+	case EMenuPage::Inventory:
+		if (Inv)
+		{
+			Inv->GrantItem(RodTrailId, /*bAutosave=*/false);
+		}
+		break;
+	case EMenuPage::Shop:
+		if (Profile)
+		{
+			Profile->Level = 1;   // rod_pro (Lv6) stays locked
+			Profile->Money = 10;  // nothing affordable
+		}
+		break;
+	case EMenuPage::Journal:
+		SeedJournal(Profile);
+		break;
+	case EMenuPage::Trophies:
+		SeedTrophies(Profile);
+		break;
+	default:
+		break;
+	}
+
+	const bool bOpened = OpenMenuPage(Inv, Page);
+	bool bPageOk = true;
+	FString Content;
+
+	switch (Page)
+	{
+	case EMenuPage::Inventory:
+	{
+		// Starter rod stays equipped; the (owned, not equipped) Trail Rod is selected.
+		bPageOk = SelectMenuItem(Inv, EEquipmentCategory::Rod, RodTrailId);
+		Content = FString::Printf(TEXT("select rod_trail=%d owned=%d"),
+			bPageOk ? 1 : 0, (Inv && Inv->OwnsItem(RodTrailId)) ? 1 : 0);
+		break;
+	}
+	case EMenuPage::Shop:
+	{
+		const FEquipmentDef* Def = FindRodForShop(Inv, Profile, /*bLocked=*/true);
+		bPageOk = Def && SelectMenuItem(Inv, EEquipmentCategory::Rod, Def->Id);
+		Content = FString::Printf(TEXT("lockedCard=%s level=%d money=%d"),
+			Def ? *Def->Id.ToString() : TEXT("none"),
+			Profile ? Profile->GetLevel() : -1, Profile ? Profile->GetMoney() : -1);
+		break;
+	}
+	case EMenuPage::Map:
+		Content = FString::Printf(TEXT("lastLake=%s (You are here)"),
+			Profile ? *Profile->LastLakeId.ToString() : TEXT("?"));
+		break;
+	case EMenuPage::Quests:
+		Content = FString::Printf(TEXT("quests=%d"), Inv ? Inv->GetMenuQuests().Num() : 0);
+		break;
+	case EMenuPage::Journal:
+		bPageOk = Profile && Profile->SpeciesRecords.Num() > 0;
+		Content = FString::Printf(TEXT("discovered=%d"), Profile ? Profile->SpeciesRecords.Num() : 0);
+		break;
+	case EMenuPage::Trophies:
+		bPageOk = Profile && Profile->Trophies.Num() > 0;
+		Content = FString::Printf(TEXT("trophies=%d"), Profile ? Profile->Trophies.Num() : 0);
+		break;
+	case EMenuPage::Boards:
+		if (Inv)
+		{
+			Inv->RequestCurrentLeaderboard(); // rate-limited; CycleMenuPage already asked once
+		}
+		Content = FString::Printf(TEXT("boardRows=%d"), Inv ? Inv->GetCachedLeaderboard().Num() : 0);
+		break;
+	case EMenuPage::Events:
+		Content = TEXT("weekly event card");
+		break;
+	case EMenuPage::Online:
+		Content = FString::Printf(TEXT("row=%d (host/find)"), Inv ? Inv->GetSelectedItemIndex() : -1);
+		break;
+	default:
+		break;
+	}
+
+	bool bMenu = false;
+	bool bRodHidden = false;
+	const bool bBaseOk = MenuBaseOk(Char, Inv, bMenu, bRodHidden);
+	UE_LOG(LogPikeShots, Log, TEXT("ShotTool: menuOpen=%d rodHidden=%d handsHidden=%d page=%d"),
+		bMenu ? 1 : 0, bRodHidden ? 1 : 0,
+		Char->GetFirstPersonMesh() && Char->GetFirstPersonMesh()->bHiddenInGame ? 1 : 0,
+		MenuPageIndex);
+	bOutOk = bOpened && bBaseOk && bPageOk;
+	OutNote = FString::Printf(TEXT("menu=%d rodHidden=%d page=%d %s"),
+		bMenu ? 1 : 0, bRodHidden ? 1 : 0, MenuPageIndex, *Content);
+}
+
+void FStageShotTool::StageMenuExtra(UFishingComponent* Fish, APikeHunterCharacter* Char, FString& OutNote, bool& bOutOk)
+{
+	using namespace StageShotMenuPrivate;
+
+	Fish->NetTest_CancelToIdle();
+	ClearOverlays(Char);
+	SnapshotMenuState(Char);
+
+	UPlayerProfileComponent* Profile = Char->FindComponentByClass<UPlayerProfileComponent>();
+	UInventoryComponent* Inv = Char->FindComponentByClass<UInventoryComponent>();
+
+	bool bOpened = false;
+	bool bPageOk = false;
+	FString Content;
+
+	switch (Step)
+	{
+	case EStep::ShopLockedCard:
+	case EStep::MenuScale720:
+	case EStep::MenuScale1440:
+	{
+		if (Step == EStep::MenuScale720)
+		{
+			FPikeUITheme::SetForcedViewportHeight(720.f);
+		}
+		else if (Step == EStep::MenuScale1440)
+		{
+			FPikeUITheme::SetForcedViewportHeight(1440.f);
+		}
+		if (Profile)
+		{
+			Profile->Level = 1;
+			// Scale shots: low coins too, so both the lock and the coin state are on screen.
+			Profile->Money = (Step == EStep::ShopLockedCard) ? 500 : 10;
+		}
+		bOpened = OpenMenuPage(Inv, EMenuPage::Shop);
+		const FEquipmentDef* Def = FindRodForShop(Inv, Profile, /*bLocked=*/true);
+		bPageOk = Def && SelectMenuItem(Inv, EEquipmentCategory::Rod, Def->Id)
+			&& Profile && Profile->GetLevel() < Def->RequiredLevel;
+		Content = FString::Printf(TEXT("shop locked=%s level=%d money=%d forcedH=%.0f scale=%.2f"),
+			Def ? *Def->Id.ToString() : TEXT("none"),
+			Profile ? Profile->GetLevel() : -1, Profile ? Profile->GetMoney() : -1,
+			Step == EStep::MenuScale720 ? 720.f : (Step == EStep::MenuScale1440 ? 1440.f : 0.f),
+			FPikeUITheme::GetUIScale());
+		break;
+	}
+	case EStep::ShopNotEnough:
+	{
+		if (Profile)
+		{
+			Profile->Level = 10; // every rod level-unlocked
+			Profile->Money = 10;
+		}
+		bOpened = OpenMenuPage(Inv, EMenuPage::Shop);
+		const FEquipmentDef* Def = FindRodForShop(Inv, Profile, /*bLocked=*/false);
+		bPageOk = Def && SelectMenuItem(Inv, EEquipmentCategory::Rod, Def->Id)
+			&& Profile && Profile->GetMoney() < Def->Price && Profile->GetLevel() >= Def->RequiredLevel;
+		Content = FString::Printf(TEXT("shop unaffordable=%s price=%d money=%d level=%d"),
+			Def ? *Def->Id.ToString() : TEXT("none"), Def ? Def->Price : -1,
+			Profile ? Profile->GetMoney() : -1, Profile ? Profile->GetLevel() : -1);
+		break;
+	}
+	case EStep::InventoryEquipped:
+	{
+		EnsureRodTrailEquipped(Inv);
+		bOpened = OpenMenuPage(Inv, EMenuPage::Inventory);
+		bPageOk = SelectMenuItem(Inv, EEquipmentCategory::Rod, RodTrailId)
+			&& Inv && Inv->GetEquipped(EEquipmentCategory::Rod) == RodTrailId;
+		Content = FString::Printf(TEXT("inventory equipped rod=%s"),
+			Inv ? *Inv->GetEquipped(EEquipmentCategory::Rod).ToString() : TEXT("?"));
+		break;
+	}
+	default:
+		break;
+	}
+
+	bool bMenu = false;
+	bool bRodHidden = false;
+	const bool bBaseOk = MenuBaseOk(Char, Inv, bMenu, bRodHidden);
+	bOutOk = bOpened && bBaseOk && bPageOk;
+	OutNote = FString::Printf(TEXT("menu=%d rodHidden=%d %s"), bMenu ? 1 : 0, bRodHidden ? 1 : 0, *Content);
+}
+
 void FStageShotTool::WriteReportFile() const
 {
 	const FString Path = StageShotsDir() / TEXT("report.txt");
@@ -567,9 +997,15 @@ bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharac
 		bSetupDone = false;
 		bReadyLogged = false;
 		PendingShotName.Reset();
-		if (Next != EStep::UiScale720 && Next != EStep::UiScale1440)
+		if (Next != EStep::UiScale720 && Next != EStep::UiScale1440
+			&& Next != EStep::MenuScale720 && Next != EStep::MenuScale1440)
 		{
 			FPikeUITheme::SetForcedViewportHeight(0.f);
+		}
+		if (!IsMenuStep(Next))
+		{
+			// Menu staging mutated profile/inventory in memory only; put it back.
+			RestoreMenuState(Char);
 		}
 	};
 
@@ -617,7 +1053,12 @@ bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharac
 	case EStep::CatchCardTrophyFull: Go(EStep::LevelUp); break;
 	case EStep::LevelUp: Go(EStep::RewardToast); break;
 	case EStep::RewardToast: Go(EStep::QuestToast); break;
-	case EStep::QuestToast: Go(EStep::WriteReport); break;
+	case EStep::QuestToast: Go(EStep::ShopLockedCard); break;
+	case EStep::ShopLockedCard: Go(EStep::ShopNotEnough); break;
+	case EStep::ShopNotEnough: Go(EStep::InventoryEquipped); break;
+	case EStep::InventoryEquipped: Go(EStep::MenuScale720); break;
+	case EStep::MenuScale720: Go(EStep::MenuScale1440); break;
+	case EStep::MenuScale1440: Go(EStep::WriteReport); break;
 	default:
 		Go(EStep::WriteReport);
 		break;
@@ -659,6 +1100,8 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 
 	if (Step == EStep::WriteReport)
 	{
+		RestoreMenuState(Char);
+		FPikeUITheme::SetForcedViewportHeight(0.f);
 		WriteReportFile();
 		Step = EStep::Done;
 		return;
@@ -681,7 +1124,7 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			|| Step == EStep::FightHudFull || Step == EStep::FightWarning
 			|| Step == EStep::UiScale720 || Step == EStep::UiScale1440) ? -16.f
 		: -10.f;
-	if (Step != EStep::MenuPages)
+	if (!IsMenuStep(Step))
 	{
 		FaceLake(Char, Pitch);
 	}
@@ -696,9 +1139,14 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 	switch (Phase)
 	{
 	case EPhase::Cleanup:
-		ClearSceneResidue(Fish, Char);
+		ClearSceneResidue(Fish, Char); // also closes the menu and clears HUD overlays
+		if (Step != EStep::UiScale720 && Step != EStep::UiScale1440
+			&& Step != EStep::MenuScale720 && Step != EStep::MenuScale1440)
+		{
+			FPikeUITheme::SetForcedViewportHeight(0.f);
+		}
 		if (Step == EStep::Idle || Step == EStep::HudIdleClose || Step == EStep::Escaped
-			|| Step == EStep::MenuPages || Step == EStep::TensionLow || Step == EStep::TensionHigh
+			|| IsMenuStep(Step) || Step == EStep::TensionLow || Step == EStep::TensionHigh
 			|| Step == EStep::HudPromptIdle || Step == EStep::CastPower || Step == EStep::HudCoinGain
 			|| Step == EStep::LevelUp || Step == EStep::RewardToast || Step == EStep::QuestToast)
 		{
@@ -1226,34 +1674,29 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 		case EStep::MenuPages:
 		{
 			PendingShotName = FString::Printf(TEXT("s09_menu_p%d"), MenuPageIndex + 1);
-			Fish->NetTest_CancelToIdle();
-			if (UInventoryComponent* Inv = Char->FindComponentByClass<UInventoryComponent>())
-			{
-				if (!Inv->IsMenuOpen())
-				{
-					Inv->ToggleMenu();
-				}
-				for (int32 Guard = 0; Guard < 16 && static_cast<int32>(Inv->GetMenuPage()) != MenuPageIndex; ++Guard)
-				{
-					Inv->CycleMenuPage(+1);
-				}
-			}
-			const bool bRodHidden = Char->GetFirstPersonRodBend() && Char->GetFirstPersonRodBend()->IsRodHidden();
-			UInventoryComponent* InvCheck = Char->FindComponentByClass<UInventoryComponent>();
-			const bool bMenu = InvCheck && InvCheck->IsMenuOpen();
-			UE_LOG(LogPikeShots, Log, TEXT("ShotTool: menuOpen=%d rodHidden=%d handsHidden=%d page=%d"),
-				bMenu ? 1 : 0, bRodHidden ? 1 : 0,
-				Char->GetFirstPersonMesh() && Char->GetFirstPersonMesh()->bHiddenInGame ? 1 : 0,
-				MenuPageIndex);
-			bReadyOk = bMenu && bRodHidden;
-			ReadyNote = FString::Printf(TEXT("menu=%d rodHidden=%d page=%d"),
-				bMenu ? 1 : 0, bRodHidden ? 1 : 0, MenuPageIndex);
+			StageMenuPage(Fish, Char, ReadyNote, bReadyOk);
 			LogReady(*PendingShotName, bReadyOk, ReadyNote);
 			PendingReadyNote = ReadyNote;
 			bPendingReadyOk = bReadyOk;
 			bSetupDone = true;
 			BeginPhase(EPhase::Settle);
 			return;
+		}
+		case EStep::ShopLockedCard:
+		case EStep::ShopNotEnough:
+		case EStep::InventoryEquipped:
+		case EStep::MenuScale720:
+		case EStep::MenuScale1440:
+		{
+			ShotName =
+				(Step == EStep::ShopLockedCard) ? TEXT("s25_shop_locked_card")
+				: (Step == EStep::ShopNotEnough) ? TEXT("s26_shop_not_enough_coins")
+				: (Step == EStep::InventoryEquipped) ? TEXT("s27_inventory_equipped")
+				: (Step == EStep::MenuScale720) ? TEXT("s28_menu_1280x720")
+				: TEXT("s29_menu_2560x1440");
+			StageMenuExtra(Fish, Char, ReadyNote, bReadyOk);
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
 		}
 		default:
 			ReadyNote = TEXT("unknown step");

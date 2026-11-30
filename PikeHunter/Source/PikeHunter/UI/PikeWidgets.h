@@ -284,3 +284,144 @@ private:
 	bool bHovered = false;
 	bool bDetailError = false;
 };
+
+/** Nav rail row or category pill (icon + label, selected accent). */
+class SPikeTabPill : public SCompoundWidget
+{
+public:
+	DECLARE_DELEGATE(FOnClicked);
+
+	SLATE_BEGIN_ARGS(SPikeTabPill)
+		: _Icon(NAME_None)
+		, _Label()
+		, _bSelected(false)
+		, _bRailStyle(false)
+	{}
+		SLATE_ARGUMENT(FName, Icon)
+		SLATE_ARGUMENT(FText, Label)
+		SLATE_ARGUMENT(bool, bSelected)
+		SLATE_ARGUMENT(bool, bRailStyle)
+		SLATE_EVENT(FOnClicked, OnClicked)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	void SetSelected(bool bInSelected);
+	void SetLabel(const FText& InLabel);
+	void SetIcon(FName InIcon);
+
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+
+private:
+	void RefreshChrome();
+
+	TSharedPtr<SBorder> Root;
+	TSharedPtr<SBorder> AccentBar;
+	TSharedPtr<STextBlock> IconText;
+	TSharedPtr<STextBlock> LabelText;
+	FOnClicked OnClicked;
+	bool bSelected = false;
+	bool bRailStyle = false;
+	bool bHovered = false;
+};
+
+/** Equipment / journal / trophy style card for menu grids. */
+class SPikeMenuCard : public SCompoundWidget
+{
+public:
+	DECLARE_DELEGATE(FOnClicked);
+	DECLARE_DELEGATE(FOnDoubleClicked);
+
+	enum class EBadge : uint8
+	{
+		None = 0,
+		Equipped,
+		Owned,
+		Locked,
+		Price,
+		Here,
+		Done
+	};
+
+	SLATE_BEGIN_ARGS(SPikeMenuCard)
+		: _Title()
+		, _Icon(NAME_None)
+		, _Badge(EBadge::None)
+		, _BadgeLabel()
+		, _bSelected(false)
+		, _bDimmed(false)
+		, _CardWidth1080(220.f)
+		, _CardHeight1080(132.f)
+	{}
+		SLATE_ARGUMENT(FText, Title)
+		SLATE_ARGUMENT(FName, Icon)
+		SLATE_ARGUMENT(EBadge, Badge)
+		SLATE_ARGUMENT(FText, BadgeLabel)
+		SLATE_ARGUMENT(bool, bSelected)
+		SLATE_ARGUMENT(bool, bDimmed)
+		SLATE_ARGUMENT(float, CardWidth1080)
+		SLATE_ARGUMENT(float, CardHeight1080)
+		SLATE_EVENT(FOnClicked, OnClicked)
+		SLATE_EVENT(FOnDoubleClicked, OnDoubleClicked)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	void SetTitle(const FText& InTitle);
+	void SetIcon(FName InIcon);
+	void SetBadge(EBadge InBadge, const FText& InLabel);
+	void SetSelected(bool bInSelected);
+	void SetDimmed(bool bInDimmed);
+	EBadge GetBadge() const { return Badge; }
+
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+
+private:
+	void RefreshChrome();
+
+	TSharedPtr<SBorder> Root;
+	TSharedPtr<SBorder> LockOverlay;
+	TSharedPtr<STextBlock> IconText;
+	TSharedPtr<STextBlock> TitleText;
+	TSharedPtr<STextBlock> BadgeText;
+	TSharedPtr<STextBlock> BadgeIconText;
+	TSharedPtr<SBorder> BadgeBorder;
+	FOnClicked OnClicked;
+	FOnDoubleClicked OnDoubleClicked;
+	EBadge Badge = EBadge::None;
+	bool bSelected = false;
+	bool bDimmed = false;
+	bool bHovered = false;
+	float SelectScale = 1.f;
+};
+
+/** Detail panel stat line: label + bar + value + optional delta. */
+class SPikeStatCompareRow : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SPikeStatCompareRow)
+		: _Label()
+		, _ValueText()
+		, _Bar(0.f)
+		, _DeltaPercent(0.f)
+		, _bShowDelta(false)
+	{}
+		SLATE_ARGUMENT(FText, Label)
+		SLATE_ARGUMENT(FText, ValueText)
+		SLATE_ARGUMENT(float, Bar)
+		SLATE_ARGUMENT(float, DeltaPercent)
+		SLATE_ARGUMENT(bool, bShowDelta)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	void SetRow(const FText& Label, const FText& ValueText, float Bar01, float DeltaPercent, bool bShowDelta);
+
+private:
+	TSharedPtr<STextBlock> LabelText;
+	TSharedPtr<STextBlock> ValueTextBlock;
+	TSharedPtr<STextBlock> DeltaText;
+	TSharedPtr<SPikeBar> Bar;
+};

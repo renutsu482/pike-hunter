@@ -686,6 +686,21 @@ void UInventoryComponent::ToggleMenu()
 	{
 		Char->SetFishingVisualsHiddenForMenu(true);
 	}
+
+	// Show the mouse cursor so the menu can be clicked (keyboard/gamepad still work).
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (APlayerController* PC = OwnerPawn ? Cast<APlayerController>(OwnerPawn->GetController()) : nullptr)
+	{
+		if (PC->IsLocalController())
+		{
+			bPrevShowMouseCursor = PC->bShowMouseCursor;
+			PC->bShowMouseCursor = true;
+			FInputModeGameAndUI InputMode;
+			InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+			InputMode.SetHideCursorDuringCapture(false);
+			PC->SetInputMode(InputMode);
+		}
+	}
 }
 
 void UInventoryComponent::CycleMenuPage(int32 Delta)
@@ -742,6 +757,7 @@ void UInventoryComponent::MenuBack()
 
 void UInventoryComponent::MenuClose()
 {
+	const bool bWasOpen = bMenuOpen;
 	bMenuOpen = false;
 	MenuStatusMessage.Reset();
 	LastMenuMessage = FText::GetEmpty();
@@ -749,6 +765,20 @@ void UInventoryComponent::MenuClose()
 	if (APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner()))
 	{
 		Char->SetFishingVisualsHiddenForMenu(false);
+	}
+
+	// Restore the cursor flag and game-only input (only if we changed it on open).
+	if (bWasOpen)
+	{
+		const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+		if (APlayerController* PC = OwnerPawn ? Cast<APlayerController>(OwnerPawn->GetController()) : nullptr)
+		{
+			if (PC->IsLocalController())
+			{
+				PC->bShowMouseCursor = bPrevShowMouseCursor;
+				PC->SetInputMode(FInputModeGameOnly());
+			}
+		}
 	}
 }
 

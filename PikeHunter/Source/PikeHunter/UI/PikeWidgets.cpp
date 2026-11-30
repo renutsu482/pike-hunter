@@ -779,3 +779,430 @@ void SPikeCatchDecisionRow::OnMouseLeave(const FPointerEvent& MouseEvent)
 	bHovered = false;
 	RefreshChrome();
 }
+// ---- SPikeTabPill ----
+
+void SPikeTabPill::Construct(const FArguments& InArgs)
+{
+	FPikeUITheme::EnsureInitialized();
+	bSelected = InArgs._bSelected;
+	bRailStyle = InArgs._bRailStyle;
+	OnClicked = InArgs._OnClicked;
+
+	ChildSlot
+	[
+		SAssignNew(Root, SBorder)
+		.BorderImage(&FPikeUITheme::ChipFillBrush())
+		.Padding(FMargin(FPikeUITheme::Scaled(bRailStyle ? 10.f : 12.f), FPikeUITheme::Scaled(bRailStyle ? 10.f : 6.f)))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Fill).Padding(0.f, 0.f, FPikeUITheme::Scaled(8.f), 0.f)
+			[
+				SAssignNew(AccentBar, SBorder)
+				.BorderImage(&FPikeUITheme::WhiteBrush())
+				.BorderBackgroundColor(FSlateColor(FPikeUITheme::Accent()))
+				.Visibility(bRailStyle ? EVisibility::Visible : EVisibility::Collapsed)
+				[
+					SNew(SBox).WidthOverride(FPikeUITheme::Scaled(4.f))
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(8.f), 0.f)
+			[
+				SAssignNew(IconText, STextBlock)
+				.Text(FPikeUITheme::IconGlyph(InArgs._Icon))
+				.Font(FPikeUITheme::FontIcon(FPikeUITheme::EmphasisPx))
+				.Visibility(InArgs._Icon.IsNone() ? EVisibility::Collapsed : EVisibility::HitTestInvisible)
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				SAssignNew(LabelText, STextBlock)
+				.Text(InArgs._Label)
+				.Font(FPikeUITheme::FontBody(FPikeUITheme::EmphasisPx))
+			]
+		]
+	];
+	RefreshChrome();
+}
+
+void SPikeTabPill::SetSelected(bool bInSelected)
+{
+	bSelected = bInSelected;
+	RefreshChrome();
+}
+
+void SPikeTabPill::SetLabel(const FText& InLabel)
+{
+	if (LabelText.IsValid())
+	{
+		LabelText->SetText(InLabel);
+	}
+}
+
+void SPikeTabPill::SetIcon(FName InIcon)
+{
+	if (IconText.IsValid())
+	{
+		IconText->SetText(FPikeUITheme::IconGlyph(InIcon));
+		IconText->SetVisibility(InIcon.IsNone() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+	}
+}
+
+void SPikeTabPill::RefreshChrome()
+{
+	const FLinearColor Mute(159.f / 255.f, 179.f / 255.f, 189.f / 255.f, 1.f);
+	FLinearColor Bg(1.f, 1.f, 1.f, bRailStyle ? 0.0f : 0.06f);
+	FLinearColor Fg = Mute;
+	if (bSelected)
+	{
+		Bg = bRailStyle ? FLinearColor(1.f, 1.f, 1.f, 0.10f) : FPikeUITheme::Accent();
+		Fg = bRailStyle ? FPikeUITheme::TextPrimary() : FLinearColor(0.05f, 0.08f, 0.10f, 1.f);
+	}
+	else if (bHovered)
+	{
+		Bg = FLinearColor(1.f, 1.f, 1.f, 0.12f);
+		Fg = FPikeUITheme::TextPrimary();
+	}
+	if (Root.IsValid())
+	{
+		Root->SetBorderBackgroundColor(FSlateColor(Bg));
+	}
+	if (AccentBar.IsValid())
+	{
+		AccentBar->SetVisibility((bRailStyle && bSelected) ? EVisibility::Visible : EVisibility::Collapsed);
+	}
+	if (IconText.IsValid())
+	{
+		IconText->SetColorAndOpacity(FSlateColor(Fg));
+	}
+	if (LabelText.IsValid())
+	{
+		LabelText->SetColorAndOpacity(FSlateColor(Fg));
+	}
+}
+
+FReply SPikeTabPill::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		OnClicked.ExecuteIfBound();
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+void SPikeTabPill::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	SCompoundWidget::OnMouseEnter(MyGeometry, MouseEvent);
+	bHovered = true;
+	RefreshChrome();
+}
+
+void SPikeTabPill::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	SCompoundWidget::OnMouseLeave(MouseEvent);
+	bHovered = false;
+	RefreshChrome();
+}
+
+// ---- SPikeMenuCard ----
+
+void SPikeMenuCard::Construct(const FArguments& InArgs)
+{
+	FPikeUITheme::EnsureInitialized();
+	Badge = InArgs._Badge;
+	bSelected = InArgs._bSelected;
+	bDimmed = InArgs._bDimmed;
+	OnClicked = InArgs._OnClicked;
+	OnDoubleClicked = InArgs._OnDoubleClicked;
+
+	const float W = FPikeUITheme::Scaled(InArgs._CardWidth1080);
+	const float H = FPikeUITheme::Scaled(InArgs._CardHeight1080);
+
+	ChildSlot
+	[
+		SNew(SBox)
+		.WidthOverride(W)
+		.HeightOverride(H)
+		[
+			SAssignNew(Root, SBorder)
+			.BorderImage(&FPikeUITheme::PanelFillBrush())
+			.Padding(FMargin(FPikeUITheme::Scaled(12.f)))
+			[
+				SNew(SOverlay)
+				+ SOverlay::Slot()
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().FillHeight(1.f)
+					[
+						SNew(SOverlay)
+						+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
+						[
+							SAssignNew(IconText, STextBlock)
+							.Text(FPikeUITheme::IconGlyph(InArgs._Icon))
+							.Font(FPikeUITheme::FontIcon(42.f))
+							.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.18f)))
+						]
+						+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom)
+						[
+							SAssignNew(TitleText, STextBlock)
+							.Text(InArgs._Title)
+							.Font(FPikeUITheme::FontBody(FPikeUITheme::EmphasisPx))
+							.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+							.AutoWrapText(true)
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(8.f), 0.f, 0.f)
+					[
+						SAssignNew(BadgeBorder, SBorder)
+						.BorderImage(&FPikeUITheme::ChipFillBrush())
+						.Padding(FMargin(FPikeUITheme::Scaled(8.f), FPikeUITheme::Scaled(3.f)))
+						.HAlign(HAlign_Left)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(4.f), 0.f)
+							[
+								SAssignNew(BadgeIconText, STextBlock)
+								.Font(FPikeUITheme::FontIcon(FPikeUITheme::SecondaryPx))
+							]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+							[
+								SAssignNew(BadgeText, STextBlock)
+								.Font(FPikeUITheme::FontNumber(FPikeUITheme::SecondaryPx))
+							]
+						]
+					]
+				]
+				+ SOverlay::Slot()
+				[
+					SAssignNew(LockOverlay, SBorder)
+					.BorderImage(&FPikeUITheme::WhiteBrush())
+					.BorderBackgroundColor(FSlateColor(FLinearColor(0.f, 0.f, 0.f, 0.55f)))
+					.Visibility(EVisibility::Collapsed)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(FPikeUITheme::IconGlyph(FName(TEXT("lock"))))
+						.Font(FPikeUITheme::FontIcon(28.f))
+						.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+					]
+				]
+			]
+		]
+	];
+
+	SetBadge(InArgs._Badge, InArgs._BadgeLabel);
+	RefreshChrome();
+}
+
+void SPikeMenuCard::SetTitle(const FText& InTitle)
+{
+	if (TitleText.IsValid())
+	{
+		TitleText->SetText(InTitle);
+	}
+}
+
+void SPikeMenuCard::SetIcon(FName InIcon)
+{
+	if (IconText.IsValid())
+	{
+		IconText->SetText(FPikeUITheme::IconGlyph(InIcon));
+	}
+}
+
+void SPikeMenuCard::SetBadge(EBadge InBadge, const FText& InLabel)
+{
+	Badge = InBadge;
+	FName Icon = NAME_None;
+	FLinearColor Col = FPikeUITheme::TextSecondary();
+	switch (Badge)
+	{
+	case EBadge::Equipped:
+		Col = FPikeUITheme::Accent();
+		break;
+	case EBadge::Owned:
+		Col = FPikeUITheme::Success();
+		break;
+	case EBadge::Locked:
+		Icon = FName(TEXT("lock"));
+		Col = FPikeUITheme::Warning();
+		break;
+	case EBadge::Price:
+		Icon = FName(TEXT("savings"));
+		Col = FPikeUITheme::Accent();
+		break;
+	case EBadge::Here:
+		Col = FPikeUITheme::Success();
+		break;
+	case EBadge::Done:
+		Col = FPikeUITheme::Success();
+		break;
+	default:
+		break;
+	}
+	if (BadgeBorder.IsValid())
+	{
+		BadgeBorder->SetVisibility(Badge == EBadge::None ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+		BadgeBorder->SetBorderBackgroundColor(FSlateColor(FLinearColor(Col.R, Col.G, Col.B, 0.18f)));
+	}
+	if (BadgeText.IsValid())
+	{
+		BadgeText->SetText(InLabel);
+		BadgeText->SetColorAndOpacity(FSlateColor(Col));
+	}
+	if (BadgeIconText.IsValid())
+	{
+		BadgeIconText->SetText(FPikeUITheme::IconGlyph(Icon));
+		BadgeIconText->SetColorAndOpacity(FSlateColor(Col));
+		BadgeIconText->SetVisibility(Icon.IsNone() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+	}
+	if (LockOverlay.IsValid())
+	{
+		LockOverlay->SetVisibility(bDimmed || Badge == EBadge::Locked ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	}
+}
+
+void SPikeMenuCard::SetSelected(bool bInSelected)
+{
+	bSelected = bInSelected;
+	RefreshChrome();
+}
+
+void SPikeMenuCard::SetDimmed(bool bInDimmed)
+{
+	bDimmed = bInDimmed;
+	if (LockOverlay.IsValid())
+	{
+		LockOverlay->SetVisibility(bDimmed || Badge == EBadge::Locked ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	}
+	RefreshChrome();
+}
+
+void SPikeMenuCard::RefreshChrome()
+{
+	if (!Root.IsValid())
+	{
+		return;
+	}
+	FLinearColor Bg(1.f, 1.f, 1.f, 0.06f);
+	if (bHovered)
+	{
+		Bg = FLinearColor(1.f, 1.f, 1.f, 0.12f);
+	}
+	if (bSelected)
+	{
+		Bg = FLinearColor(FPikeUITheme::Accent().R, FPikeUITheme::Accent().G, FPikeUITheme::Accent().B, 0.22f);
+	}
+	Root->SetBorderBackgroundColor(FSlateColor(Bg));
+	SelectScale = bSelected ? 1.03f : (bHovered ? 1.01f : 1.f);
+	SetRenderTransform(FSlateRenderTransform(SelectScale));
+	SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+}
+
+FReply SPikeMenuCard::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		OnClicked.ExecuteIfBound();
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+FReply SPikeMenuCard::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		OnDoubleClicked.ExecuteIfBound();
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+void SPikeMenuCard::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	SCompoundWidget::OnMouseEnter(MyGeometry, MouseEvent);
+	bHovered = true;
+	RefreshChrome();
+}
+
+void SPikeMenuCard::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	SCompoundWidget::OnMouseLeave(MouseEvent);
+	bHovered = false;
+	RefreshChrome();
+}
+
+// ---- SPikeStatCompareRow ----
+
+void SPikeStatCompareRow::Construct(const FArguments& InArgs)
+{
+	FPikeUITheme::EnsureInitialized();
+	ChildSlot
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				SAssignNew(LabelText, STextBlock)
+				.Text(InArgs._Label)
+				.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+				.ColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()))
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FPikeUITheme::Scaled(8.f), 0.f)
+			[
+				SAssignNew(ValueTextBlock, STextBlock)
+				.Text(InArgs._ValueText)
+				.Font(FPikeUITheme::FontNumber(FPikeUITheme::SecondaryPx))
+				.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SAssignNew(DeltaText, STextBlock)
+				.Font(FPikeUITheme::FontNumber(FPikeUITheme::SecondaryPx))
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(4.f), 0.f, FPikeUITheme::Scaled(8.f))
+		[
+			SAssignNew(Bar, SPikeBar)
+			.Value(InArgs._Bar)
+			.FillColor(FPikeUITheme::Accent())
+			.Thickness(8.f)
+		]
+	];
+	SetRow(InArgs._Label, InArgs._ValueText, InArgs._Bar, InArgs._DeltaPercent, InArgs._bShowDelta);
+}
+
+void SPikeStatCompareRow::SetRow(const FText& Label, const FText& ValueText, float Bar01, float DeltaPercent, bool bShowDelta)
+{
+	if (LabelText.IsValid())
+	{
+		LabelText->SetText(Label);
+	}
+	if (ValueTextBlock.IsValid())
+	{
+		ValueTextBlock->SetText(ValueText);
+	}
+	if (Bar.IsValid())
+	{
+		Bar->SetValue(Bar01);
+	}
+	if (DeltaText.IsValid())
+	{
+		if (!bShowDelta || FMath::IsNearlyZero(DeltaPercent, 0.5f))
+		{
+			DeltaText->SetVisibility(EVisibility::Collapsed);
+		}
+		else
+		{
+			const bool bBetter = DeltaPercent > 0.f;
+			DeltaText->SetVisibility(EVisibility::HitTestInvisible);
+			DeltaText->SetText(FText::FromString(FString::Printf(
+				TEXT("%s%.0f%%"), bBetter ? TEXT("+") : TEXT(""), DeltaPercent)));
+			DeltaText->SetColorAndOpacity(FSlateColor(bBetter ? FPikeUITheme::Success() : FPikeUITheme::Danger()));
+		}
+	}
+}
+

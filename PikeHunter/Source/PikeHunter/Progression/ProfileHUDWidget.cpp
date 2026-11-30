@@ -4,6 +4,7 @@
 #include "Progression/PlayerProfileComponent.h"
 #include "Boats/BoatRiderComponent.h"
 #include "Competition/TournamentManager.h"
+#include "Equipment/InventoryComponent.h"
 #include "Fishing/CatchScreenWidget.h"
 #include "Fishing/FishActivity.h"
 #include "Fishing/FishingComponent.h"
@@ -691,6 +692,14 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	if (!Profile || !PanelBox.IsValid())
 	{
 		return;
+	}
+
+	// Hide the corner chips while the Tab menu is open (the menu has its own header).
+	{
+		const AActor* ProfileOwner = Profile->GetOwner();
+		const UInventoryComponent* MenuInv = ProfileOwner ? ProfileOwner->FindComponentByClass<UInventoryComponent>() : nullptr;
+		const bool bMenuOpen = MenuInv && MenuInv->IsMenuOpen();
+		PanelBox->SetVisibility(bMenuOpen ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
 	}
 
 	if (LastSeenMoney < 0)

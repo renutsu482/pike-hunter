@@ -51,6 +51,7 @@
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Equipment/EquipmentTypes.h"
 #include "Equipment/InventoryComponent.h"
+#include "Equipment/InventoryWidget.h"
 #include "Lake/LakeCatalog.h"
 #include "Progression/PikeSaveGame.h"
 #include "Progression/PlayerProfileComponent.h"
@@ -8108,6 +8109,328 @@ void UFishingComponent::AutoTest_RunCatchCard()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunMenuUI()
+{
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: MENU UI FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	UInventoryComponent* Inventory = ResolveInventory();
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	if (!Inventory || !Profile)
+	{
+		Fail(TEXT("missing inventory/profile"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	UInventoryWidget* Menu = Inventory->GetLocalInventoryHUD();
+	NetTest_CancelToIdle();
+
+	// --- Open / close ---
+	if (Inventory->IsMenuOpen())
+	{
+		Inventory->MenuClose();
+	}
+	Inventory->ToggleMenu();
+	if (!Inventory->IsMenuOpen() || Inventory->GetMenuPage() != EMenuPage::Inventory)
+	{
+		Fail(TEXT("menu open Inventory"));
+	}
+	if (Menu)
+	{
+		for (int32 i = 0; i < 8; ++i)
+		{
+			Menu->TickForTest(0.05f);
+		}
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("AutoTest: MENU UI — no InventoryHUD (nullrhi?), skipping widget ticks"));
+	}
+
+	Inventory->MenuClose();
+	if (Inventory->IsMenuOpen())
+	{
+		Fail(TEXT("menu close"));
+	}
+	Inventory->ToggleMenu();
+
+	// --- 9-page cycle forward then back ---
+	static const EMenuPage Forward[] = {
+		EMenuPage::Inventory, EMenuPage::Shop, EMenuPage::Map, EMenuPage::Quests,
+		EMenuPage::Journal, EMenuPage::Trophies, EMenuPage::Online, EMenuPage::Boards,
+		EMenuPage::Events
+	};
+	for (int32 i = 0; i < 9; ++i)
+	{
+		if (Inventory->GetMenuPage() != Forward[i])
+		{
+			Fail(*FString::Printf(TEXT("forward page %d expected %d got %d"),
+				i, static_cast<int32>(Forward[i]), static_cast<int32>(Inventory->GetMenuPage())));
+		}
+		Inventory->CycleMenuPage(+1);
+	}
+	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
+	{
+		Fail(TEXT("wrap to Inventory after +9"));
+	}
+	Inventory->CycleMenuPage(-1);
+	if (Inventory->GetMenuPage() != EMenuPage::Events)
+	{
+		Fail(TEXT("back to Events"));
+	}
+	for (int32 i = 0; i < 8; ++i)
+	{
+		Inventory->CycleMenuPage(-1);
+	}
+	if (Inventory->GetMenuPage() != EMenuPage::Inventory)
+	{
+		Fail(TEXT("back to Inventory"));
+	}
+
+	// --- Category cycle (6) ---
+	for (int32 Cat = 0; Cat < EquipmentCategoryCount; ++Cat)
+	{
+		if (Inventory->GetSelectedCategoryIndex() != Cat)
+		{
+			Fail(*FString::Printf(TEXT("category %d"), Cat));
+		}
+		Inventory->MenuMove(+1, 0);
+	}
+	if (Inventory->GetSelectedCategoryIndex() != 0)
+	{
+		Fail(TEXT("category wrap to Rod"));
+	}
+
+	// --- Selection bounds (Inventory rods) ---
+	{
+		const TArray<const FEquipmentDef*> Items = Inventory->GetMenuItems();
+		if (Items.Num() <= 0)
+		{
+			Fail(TEXT("inventory rod list empty"));
+		}
+		else
+		{
+			Inventory->MenuMove(0, Items.Num() + 5);
+			if (Inventory->GetSelectedItemIndex() < 0
+				|| Inventory->GetSelectedItemIndex() >= Items.Num())
+			{
+				Fail(TEXT("selection out of bounds"));
+			}
+		}
+	}
+
+	// --- Empty grid (Boat category with only starters is still non-empty; force empty by page Journal lock N/A).
+	// Use Inventory Lure owned-only: grant nothing extra → at least starter exists.
+	// Empty state: temporarily clear OwnedItems for a category via shop page of empty owned — skip if not possible.
+	// Shop always has items; Inventory Boat has boat_none. Check Trophies empty state instead.
+	{
+		while (Inventory->GetMenuPage() != EMenuPage::Trophies)
+		{
+			Inventory->CycleMenuPage(+1);
+		}
+		Profile->Trophies.Reset();
+		if (Inventory->GetMenuTrophiesSorted().Num() != 0)
+		{
+			Fail(TEXT("trophies should be empty"));
+		}
+		if (Menu)
+		{
+			Menu->TickForTest(0.05f);
+		}
+		while (Inventory->GetMenuPage() != EMenuPage::Inventory)
+		{
+			Inventory->CycleMenuPage(+1);
+		}
+	}
+
+	// --- Badge + cast-speed compare (rod_basic equipped vs rod_trail) ---
+	{
+		const UEquipmentCatalog* Cat = Inventory->ResolveCatalog();
+		const FName RodBasic = Cat ? Cat->GetStarterId(EEquipmentCategory::Rod) : FName(TEXT("rod_basic"));
+		const FName RodTrail(TEXT("rod_trail"));
+		Inventory->EnsureStarters();
+		if (!Inventory->OwnsItem(RodTrail))
+		{
+			Inventory->GrantItem(RodTrail, false);
+		}
+		Inventory->EquipItem(RodBasic);
+
+		// Inventory page: equipped rod_basic → EQUIPPED badge
+		while (Inventory->GetSelectedCategoryIndex() != 0)
+		{
+			Inventory->MenuMove(+1, 0);
+		}
+		const TArray<const FEquipmentDef*> InvItems = Inventory->GetMenuItems();
+		int32 BasicIdx = INDEX_NONE;
+		int32 TrailIdx = INDEX_NONE;
+		for (int32 i = 0; i < InvItems.Num(); ++i)
+		{
+			if (InvItems[i] && InvItems[i]->Id == RodBasic) BasicIdx = i;
+			if (InvItems[i] && InvItems[i]->Id == RodTrail) TrailIdx = i;
+		}
+		if (BasicIdx == INDEX_NONE || TrailIdx == INDEX_NONE)
+		{
+			Fail(TEXT("missing rod_basic/rod_trail in inventory list"));
+		}
+		else
+		{
+			Inventory->MenuMove(0, BasicIdx - Inventory->GetSelectedItemIndex());
+			if (Menu) { Menu->TickForTest(0.05f); }
+			{
+				const UInventoryWidget::EMenuItemBadge B = UInventoryWidget::ComputeItemBadgeFor(
+					EMenuPage::Inventory, *Inventory, *InvItems[BasicIdx], Profile->GetLevel());
+				if (B != UInventoryWidget::EMenuItemBadge::Equipped)
+				{
+					Fail(TEXT("badge EQUIPPED expected for rod_basic"));
+				}
+			}
+			Inventory->MenuMove(0, TrailIdx - Inventory->GetSelectedItemIndex());
+			if (Menu) { Menu->TickForTest(0.05f); }
+			{
+				const UInventoryWidget::EMenuItemBadge B = UInventoryWidget::ComputeItemBadgeFor(
+					EMenuPage::Inventory, *Inventory, *InvItems[TrailIdx], Profile->GetLevel());
+				if (B != UInventoryWidget::EMenuItemBadge::Owned)
+				{
+					Fail(TEXT("badge OWNED expected for owned rod_trail"));
+				}
+			}
+			const FEquipmentDef* BasicDef = Cat ? Cat->Find(RodBasic) : nullptr;
+			const FEquipmentDef* TrailDef = Cat ? Cat->Find(RodTrail) : nullptr;
+			const float Cmp = (BasicDef && TrailDef)
+				? UInventoryWidget::StatComparePercent(
+					BasicDef->Stats.CastSpeedMultiplier, TrailDef->Stats.CastSpeedMultiplier)
+				: 0.f;
+			if (Cmp <= 0.f)
+			{
+				Fail(*FString::Printf(TEXT("cast compare trail vs basic %.1f%% (want >0)"), Cmp));
+			}
+			else
+			{
+				UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: MENU UI cast compare rod_trail vs equipped = %.1f%%"), Cmp);
+			}
+		}
+
+		// Shop badges: owned / locked / price
+		while (Inventory->GetMenuPage() != EMenuPage::Shop)
+		{
+			Inventory->CycleMenuPage(+1);
+		}
+		while (Inventory->GetSelectedCategoryIndex() != 0)
+		{
+			Inventory->MenuMove(+1, 0);
+		}
+		const TArray<const FEquipmentDef*> ShopItems = Inventory->GetMenuItems();
+		int32 ShopBasic = INDEX_NONE;
+		int32 ShopPro = INDEX_NONE;
+		int32 ShopAfford = INDEX_NONE;
+		for (int32 i = 0; i < ShopItems.Num(); ++i)
+		{
+			if (!ShopItems[i]) continue;
+			if (ShopItems[i]->Id == RodBasic) ShopBasic = i;
+			if (ShopItems[i]->Id == FName(TEXT("rod_pro"))) ShopPro = i;
+			if (ShopItems[i]->Id == FName(TEXT("rod_trail"))) ShopAfford = i;
+		}
+		if (ShopBasic != INDEX_NONE)
+		{
+			Inventory->MenuMove(0, ShopBasic - Inventory->GetSelectedItemIndex());
+			if (Menu) { Menu->TickForTest(0.05f); }
+			const UInventoryWidget::EMenuItemBadge B = UInventoryWidget::ComputeItemBadgeFor(
+				EMenuPage::Shop, *Inventory, *ShopItems[ShopBasic], Profile->GetLevel());
+			if (B != UInventoryWidget::EMenuItemBadge::Owned
+				&& B != UInventoryWidget::EMenuItemBadge::Equipped)
+			{
+				Fail(TEXT("shop badge OWNED/EQUIPPED for starter"));
+			}
+		}
+		Profile->Money = 0;
+		if (ShopPro != INDEX_NONE)
+		{
+			Inventory->MenuMove(0, ShopPro - Inventory->GetSelectedItemIndex());
+			if (Menu) { Menu->TickForTest(0.05f); }
+			const UInventoryWidget::EMenuItemBadge B = UInventoryWidget::ComputeItemBadgeFor(
+				EMenuPage::Shop, *Inventory, *ShopItems[ShopPro], 1);
+			if (B != UInventoryWidget::EMenuItemBadge::Locked && B != UInventoryWidget::EMenuItemBadge::Price)
+			{
+				Fail(TEXT("shop badge LOCKED or PRICE for rod_pro at Lv1/0 coins"));
+			}
+		}
+		if (ShopAfford != INDEX_NONE && Inventory->OwnsItem(RodTrail))
+		{
+			Inventory->MenuMove(0, ShopAfford - Inventory->GetSelectedItemIndex());
+			if (Menu) { Menu->TickForTest(0.05f); }
+			const UInventoryWidget::EMenuItemBadge B = UInventoryWidget::ComputeItemBadgeFor(
+				EMenuPage::Shop, *Inventory, *ShopItems[ShopAfford], Profile->GetLevel());
+			if (B != UInventoryWidget::EMenuItemBadge::Owned)
+			{
+				Fail(TEXT("shop OWNED for granted rod_trail"));
+			}
+		}
+
+		// Locked buy reject + not enough coins
+		Profile->Money = 5;
+		Inventory->Server_BuyItem(FName(TEXT("rod_pro")));
+		if (Inventory->OwnsItem(FName(TEXT("rod_pro"))))
+		{
+			Fail(TEXT("locked rod_pro should not buy"));
+		}
+		Inventory->Server_BuyItem(FName(TEXT("reel_smooth")));
+		if (Inventory->OwnsItem(FName(TEXT("reel_smooth"))))
+		{
+			Fail(TEXT("not enough coins reel_smooth should reject"));
+		}
+
+		// Equip via menu confirm (same result as EquipItem)
+		while (Inventory->GetMenuPage() != EMenuPage::Inventory)
+		{
+			Inventory->CycleMenuPage(+1);
+		}
+		while (Inventory->GetSelectedCategoryIndex() != 0)
+		{
+			Inventory->MenuMove(+1, 0);
+		}
+		{
+			const TArray<const FEquipmentDef*> Again = Inventory->GetMenuItems();
+			int32 Ti = INDEX_NONE;
+			for (int32 i = 0; i < Again.Num(); ++i)
+			{
+				if (Again[i] && Again[i]->Id == RodTrail) Ti = i;
+			}
+			if (Ti != INDEX_NONE)
+			{
+				Inventory->MenuMove(0, Ti - Inventory->GetSelectedItemIndex());
+				Inventory->MenuConfirm();
+				if (Inventory->GetEquipped(EEquipmentCategory::Rod) != RodTrail)
+				{
+					Fail(TEXT("MenuConfirm equip rod_trail"));
+				}
+			}
+		}
+	}
+
+	Inventory->MenuClose();
+	if (Inventory->IsMenuOpen())
+	{
+		Fail(TEXT("final menu close"));
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: MENU UI OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: MENU UI FAIL"));
+	}
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_RunUIKit()
 {
 	bool bOk = true;
@@ -12860,6 +13183,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestCatchCardQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running catch card checks"));
 					AutoTest_RunCatchCard();
+				}
+			}
+			else if (AutoTestMode == 57)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestMenuUIQueued)
+				{
+					bAutoTestMenuUIQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running menu UI checks"));
+					AutoTest_RunMenuUI();
 				}
 			}
 			else
