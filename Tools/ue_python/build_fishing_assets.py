@@ -441,9 +441,10 @@ def main():
     to_static_mesh(b, ANGLER_OUT, "SM_Angler_Cap", mat, s)
 
 
-try:
-    main()
-except Exception as e:
-    import traceback
-    log("FAILED: %s" % e)
-    log(traceback.format_exc())
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:
+        import traceback
+        log("FAILED: %s" % e)
+        log(traceback.format_exc())
