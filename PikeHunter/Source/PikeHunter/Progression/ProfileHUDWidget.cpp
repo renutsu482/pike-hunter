@@ -1,4 +1,4 @@
-// Pike Hunter - C++-only always-on profile bar.
+// Pike Hunter - Nordic-dusk profile / world HUD.
 
 #include "Progression/ProfileHUDWidget.h"
 #include "Progression/PlayerProfileComponent.h"
@@ -6,14 +6,13 @@
 #include "Competition/TournamentManager.h"
 #include "Fishing/FishActivity.h"
 #include "Fishing/FishingComponent.h"
+#include "UI/PikeUITheme.h"
+#include "UI/PikeWidgets.h"
 #include "Weather/TimeWeatherSubsystem.h"
 #include "Weather/WeatherCatalog.h"
-#include "Styling/CoreStyle.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
-#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/Text/STextBlock.h"
 
 void UProfileHUDWidget::BindDelegates()
@@ -22,7 +21,6 @@ void UProfileHUDWidget::BindDelegates()
 	{
 		return;
 	}
-
 	ProfileComponent->OnLevelUp.AddDynamic(this, &UProfileHUDWidget::HandleLevelUp);
 	ProfileComponent->OnProfileSaved.AddDynamic(this, &UProfileHUDWidget::HandleProfileSaved);
 	bBoundDelegates = true;
@@ -35,7 +33,6 @@ void UProfileHUDWidget::UnbindDelegates()
 		bBoundDelegates = false;
 		return;
 	}
-
 	ProfileComponent->OnLevelUp.RemoveDynamic(this, &UProfileHUDWidget::HandleLevelUp);
 	ProfileComponent->OnProfileSaved.RemoveDynamic(this, &UProfileHUDWidget::HandleProfileSaved);
 	bBoundDelegates = false;
@@ -46,12 +43,15 @@ void UProfileHUDWidget::SetProfileComponent(UPlayerProfileComponent* InComponent
 	UnbindDelegates();
 	ProfileComponent = InComponent;
 	BindDelegates();
+	LastSeenMoney = -1;
+	LastSeenXp = -1;
 }
 
 void UProfileHUDWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	SetVisibility(ESlateVisibility::HitTestInvisible);
+	FPikeUITheme::EnsureInitialized();
 	BindDelegates();
 }
 
@@ -66,7 +66,9 @@ void UProfileHUDWidget::HandleLevelUp(int32 NewLevel)
 	LevelUpSecondsRemaining = 3.f;
 	if (LevelUpText.IsValid())
 	{
-		LevelUpText->SetText(FText::FromString(FString::Printf(TEXT("LEVEL UP! %d"), NewLevel)));
+		LevelUpText->SetText(FText::Format(
+			NSLOCTEXT("PikeUI", "LevelUpFmt", "LEVEL UP! {0}"),
+			FText::AsNumber(NewLevel)));
 		LevelUpText->SetVisibility(EVisibility::Visible);
 	}
 }
@@ -90,135 +92,200 @@ void UProfileHUDWidget::ShowTransientMessage(const FText& Message)
 	}
 }
 
+void UProfileHUDWidget::DebugTriggerCoinGain(int32 Delta)
+{
+	// Visual-only: animate the counter and +N flyout without desyncing from Profile->Money.
+	const int32 From = (LastSeenMoney >= 0) ? LastSeenMoney : 0;
+	CoinCount.Kick(From, From + FMath::Max(0, Delta), 0.6f);
+	CoinDeltaSeconds = 0.9f;
+	CoinDeltaOffsetY = 0.f;
+	if (CoinDeltaText.IsValid())
+	{
+		CoinDeltaText->SetText(FText::FromString(FString::Printf(TEXT("+%d"), Delta)));
+		CoinDeltaText->SetVisibility(EVisibility::HitTestInvisible);
+	}
+}
+
+void UProfileHUDWidget::ReportHudBounds() const
+{
+	if (PanelBox.IsValid())
+	{
+		FPikeUITheme::ReportPaintedBounds(PanelBox->GetCachedGeometry());
+	}
+}
+
 TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 {
-	LevelText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Level 1")))
-		.ColorAndOpacity(FSlateColor(FLinearColor::White));
-	LevelText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 16));
+	FPikeUITheme::EnsureInitialized();
 
-	XpBar = SNew(SProgressBar)
-		.Percent(0.f)
-		.FillColorAndOpacity(FSlateColor(FLinearColor(0.35f, 0.75f, 1.f)));
+	LevelChip = SNew(SPikeChip)
+		.Icon(NAME_None)
+		.Label(NSLOCTEXT("PikeUI", "LvDefault", "Lv 1"))
+		.Color(FPikeUITheme::TextPrimary());
 
-	XpText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("XP 0/100")))
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.85f, 0.85f)));
+	XpBar = SNew(SPikeBar)
+		.Value(0.f)
+		.FillColor(FPikeUITheme::Success())
+		.Thickness(6.f)
+		.bVertical(false);
+
+	CoinsIcon = SNew(SPikeIcon)
+		.Icon(FName(TEXT("savings")))
+		.Size1080(FPikeUITheme::EmphasisPx)
+		.Color(FPikeUITheme::Accent());
 
 	CoinsText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Coins: 0")))
-		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.9f, 0.35f)));
+		.Text(FText::FromString(TEXT("0")))
+		.Font(FPikeUITheme::FontHeading(FPikeUITheme::EmphasisPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::Accent()));
+
+	CoinDeltaText = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::Success()))
+		.Visibility(EVisibility::Collapsed);
 
 	LevelUpText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("LEVEL UP!")))
-		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.85f, 0.2f)))
+		.Text(NSLOCTEXT("PikeUI", "LevelUp", "LEVEL UP!"))
+		.Font(FPikeUITheme::FontHeading(FPikeUITheme::EmphasisPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::Warning()))
 		.Visibility(EVisibility::Collapsed);
-	LevelUpText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 18));
 
 	SavedText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Saved")))
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.6f, 1.f, 0.6f)))
+		.Text(NSLOCTEXT("PikeUI", "Saved", "Saved"))
+		.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::Success()))
 		.Visibility(EVisibility::Collapsed);
-	SavedText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
 
 	SyncingText = SNew(STextBlock)
-		.Text(NSLOCTEXT("ProfileHUD", "ProfileSyncing", "Profile syncing"))
-		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.85f, 0.4f)))
+		.Text(NSLOCTEXT("PikeUI", "ProfileSyncing", "Profile syncing"))
+		.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::Warning()))
 		.Visibility(EVisibility::Collapsed);
-	SyncingText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
-
-	TimeWeatherText = SNew(STextBlock)
-		.Text(NSLOCTEXT("ProfileHUD", "TimeWeatherDefault", "Day 1  08:00  Clear"))
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.95f, 1.f)));
-	TimeWeatherText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 13));
-
-	BoatSpeedText = SNew(STextBlock)
-		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.7f, 0.9f, 1.f)))
-		.Visibility(EVisibility::Collapsed);
-	BoatSpeedText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
-
-	ZoneText = SNew(STextBlock)
-		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.35f, 0.95f, 0.9f)))
-		.Visibility(EVisibility::Collapsed);
-	ZoneText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
-
-	ActivityText = SNew(STextBlock)
-		.Text(NSLOCTEXT("ProfileHUD", "ActivityDefault", "Bite activity: Normal"))
-		.ColorAndOpacity(FSlateColor(FLinearColor::White));
-	ActivityText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 12));
 
 	TransientMessageText = SNew(STextBlock)
 		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.92f, 0.45f)))
+		.Font(FPikeUITheme::FontBody(FPikeUITheme::BodyPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::Warning()))
 		.Visibility(EVisibility::Collapsed)
 		.AutoWrapText(true);
-	TransientMessageText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 14));
+
+	TimeChip = SNew(SPikeChip)
+		.Icon(FName(TEXT("schedule")))
+		.Label(FText::FromString(TEXT("08:00")))
+		.Color(FPikeUITheme::TextPrimary());
+
+	WeatherIcon = SNew(SPikeIcon)
+		.Icon(FName(TEXT("wb_sunny")))
+		.Size1080(FPikeUITheme::BodyPx)
+		.Color(FPikeUITheme::TextPrimary());
+
+	WeatherWord = SNew(STextBlock)
+		.Text(NSLOCTEXT("PikeUI", "WeatherClear", "Clear"))
+		.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()));
+
+	// Signal bars as unicode block chars (1/2/3).
+	BiteSignalText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("▮▮▯")))
+		.Font(FPikeUITheme::FontHeading(FPikeUITheme::SecondaryPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::Accent()));
+
+	BoatSpeedText = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()))
+		.Visibility(EVisibility::Collapsed);
+
+	ZoneText = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::Accent()))
+		.Visibility(EVisibility::Collapsed);
 
 	TournamentCenterText = SNew(STextBlock)
 		.Text(FText::GetEmpty())
 		.Justification(ETextJustify::Center)
-		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.95f, 0.55f)))
+		.Font(FPikeUITheme::FontHeading(FPikeUITheme::TitlePx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::Warning()))
 		.Visibility(EVisibility::Collapsed)
 		.AutoWrapText(true);
-	TournamentCenterText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 28));
 
 	TournamentPanelText = SNew(STextBlock)
 		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.95f, 0.85f)))
+		.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
 		.Visibility(EVisibility::Collapsed)
 		.AutoWrapText(true);
-	TournamentPanelText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 13));
+
+	const float Margin = FPikeUITheme::Scaled(24.f);
 
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
 		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Left)
-		.Padding(FMargin(24.f, 24.f, 0.f, 0.f))
+		.Padding(FMargin(Margin))
 		[
 			SAssignNew(PanelBox, SBox)
-			.WidthOverride(220.f)
 			.Visibility(EVisibility::HitTestInvisible)
 			[
-				SNew(SBorder)
+				SNew(SPikePanel)
 				.Padding(FMargin(12.f))
-				.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.55f))
 				[
 					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
+					+ SVerticalBox::Slot().AutoHeight()
 					[
-						LevelText.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
-					[
-						SNew(SBox)
-						.HeightOverride(10.f)
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 						[
-							XpBar.ToSharedRef()
+							LevelChip.ToSharedRef()
+						]
+						+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(FPikeUITheme::Scaled(10.f), 0.f, 0.f, 0.f)
+						[
+							SNew(SBox)
+							.HeightOverride(FPikeUITheme::Scaled(6.f))
+							.MinDesiredWidth(FPikeUITheme::Scaled(120.f))
+							[
+								XpBar.ToSharedRef()
+							]
 						]
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(8.f), 0.f, 0.f)
 					[
-						XpText.ToSharedRef()
+						SNew(SOverlay)
+						+ SOverlay::Slot()
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(6.f), 0.f)
+							[
+								CoinsIcon.ToSharedRef()
+							]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+							[
+								CoinsText.ToSharedRef()
+							]
+						]
+						+ SOverlay::Slot()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Top)
+						.Padding(FMargin(FPikeUITheme::Scaled(28.f), 0.f, 0.f, 0.f))
+						[
+							CoinDeltaText.ToSharedRef()
+						]
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
-					[
-						CoinsText.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(6.f), 0.f, 0.f)
 					[
 						LevelUpText.ToSharedRef()
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
+					+ SVerticalBox::Slot().AutoHeight()
 					[
 						SavedText.ToSharedRef()
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
+					+ SVerticalBox::Slot().AutoHeight()
 					[
 						SyncingText.ToSharedRef()
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(4.f), 0.f, 0.f)
 					[
 						TransientMessageText.ToSharedRef()
 					]
@@ -228,33 +295,43 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 		+ SOverlay::Slot()
 		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Right)
-		.Padding(FMargin(0.f, 24.f, 24.f, 0.f))
+		.Padding(FMargin(Margin))
 		[
-			SNew(SBorder)
-			.Padding(FMargin(10.f, 6.f))
-			.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.45f))
-			.Visibility(EVisibility::HitTestInvisible)
+			SNew(SPikePanel)
+			.Padding(FMargin(10.f))
 			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
-					TimeWeatherText.ToSharedRef()
+					TimeChip.ToSharedRef()
 				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FPikeUITheme::Scaled(10.f), 0.f, 0.f, 0.f)
 				[
-					BoatSpeedText.ToSharedRef()
+					WeatherIcon.ToSharedRef()
 				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FPikeUITheme::Scaled(4.f), 0.f, 0.f, 0.f)
 				[
-					ZoneText.ToSharedRef()
+					WeatherWord.ToSharedRef()
 				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FPikeUITheme::Scaled(10.f), 0.f, 0.f, 0.f)
 				[
-					ActivityText.ToSharedRef()
+					BiteSignalText.ToSharedRef()
 				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f, 0.f, 0.f)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FPikeUITheme::Scaled(10.f), 0.f, 0.f, 0.f)
 				[
-					TournamentPanelText.ToSharedRef()
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						BoatSpeedText.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						ZoneText.ToSharedRef()
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						TournamentPanelText.ToSharedRef()
+					]
 				]
 			]
 		]
@@ -266,34 +343,88 @@ TSharedRef<SWidget> UProfileHUDWidget::RebuildWidget()
 		];
 }
 
+void UProfileHUDWidget::RefreshActivitySignal(float DeltaTime)
+{
+	ActivityRefreshAccumulator += DeltaTime;
+	if (ActivityRefreshAccumulator < 0.25f || !BiteSignalText.IsValid())
+	{
+		return;
+	}
+	ActivityRefreshAccumulator = 0.f;
+
+	EActivityRating Rating = EActivityRating::Normal;
+	if (UPlayerProfileComponent* Profile = ProfileComponent.Get())
+	{
+		if (AActor* OwnerActor = Profile->GetOwner())
+		{
+			if (const UFishingComponent* Fishing = OwnerActor->FindComponentByClass<UFishingComponent>())
+			{
+				Rating = Fishing->GetCurrentActivityRating();
+			}
+		}
+	}
+
+	FString Bars = TEXT("▮▯▯");
+	FLinearColor Col = FPikeUITheme::Accent();
+	switch (Rating)
+	{
+	case EActivityRating::Poor:
+		Bars = TEXT("▮▯▯");
+		Col = FPikeUITheme::TextSecondary();
+		break;
+	case EActivityRating::Normal:
+		Bars = TEXT("▮▮▯");
+		Col = FPikeUITheme::Accent();
+		break;
+	case EActivityRating::Good:
+	case EActivityRating::Excellent:
+		Bars = TEXT("▮▮▮");
+		Col = FPikeUITheme::Warning();
+		break;
+	}
+	BiteSignalText->SetText(FText::FromString(Bars));
+	BiteSignalText->SetColorAndOpacity(FSlateColor(Col));
+}
+
 void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	FPikeUITheme::EnsureInitialized();
 
-	if (LevelUpSecondsRemaining > 0.f)
+	if (APlayerController* PC = GetOwningPlayer())
 	{
-		LevelUpSecondsRemaining -= InDeltaTime;
-		if (LevelUpSecondsRemaining <= 0.f && LevelUpText.IsValid())
-		{
-			LevelUpText->SetVisibility(EVisibility::Collapsed);
-		}
+		FPikeUITheme::UpdateInputDeviceFromController(PC);
 	}
 
-	if (SavedSecondsRemaining > 0.f)
+	auto TickFade = [&](float& Remain, const TSharedPtr<STextBlock>& Text)
 	{
-		SavedSecondsRemaining -= InDeltaTime;
-		if (SavedSecondsRemaining <= 0.f && SavedText.IsValid())
+		if (Remain > 0.f)
 		{
-			SavedText->SetVisibility(EVisibility::Collapsed);
+			Remain -= InDeltaTime;
+			if (Remain <= 0.f && Text.IsValid())
+			{
+				Text->SetVisibility(EVisibility::Collapsed);
+			}
 		}
-	}
+	};
+	TickFade(LevelUpSecondsRemaining, LevelUpText);
+	TickFade(SavedSecondsRemaining, SavedText);
+	TickFade(TransientMessageSecondsRemaining, TransientMessageText);
 
-	if (TransientMessageSecondsRemaining > 0.f)
+	if (CoinDeltaSeconds > 0.f)
 	{
-		TransientMessageSecondsRemaining -= InDeltaTime;
-		if (TransientMessageSecondsRemaining <= 0.f && TransientMessageText.IsValid())
+		CoinDeltaSeconds -= InDeltaTime;
+		CoinDeltaOffsetY += InDeltaTime * FPikeUITheme::Scaled(40.f);
+		if (CoinDeltaText.IsValid())
 		{
-			TransientMessageText->SetVisibility(EVisibility::Collapsed);
+			const float Alpha = FMath::Clamp(CoinDeltaSeconds / 0.9f, 0.f, 1.f);
+			FLinearColor C = FPikeUITheme::Success();
+			C.A = Alpha;
+			CoinDeltaText->SetColorAndOpacity(FSlateColor(C));
+			if (CoinDeltaSeconds <= 0.f)
+			{
+				CoinDeltaText->SetVisibility(EVisibility::Collapsed);
+			}
 		}
 	}
 
@@ -303,35 +434,72 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		return;
 	}
 
-	if (LevelText.IsValid())
+	if (LastSeenMoney < 0)
 	{
-		LevelText->SetText(FText::FromString(FString::Printf(TEXT("Level %d"), Profile->Level)));
+		LastSeenMoney = Profile->Money;
+		CoinCount.Kick(Profile->Money, Profile->Money, 0.01f);
+	}
+	else if (Profile->Money != LastSeenMoney)
+	{
+		const int32 Delta = Profile->Money - LastSeenMoney;
+		CoinCount.Kick(LastSeenMoney, Profile->Money, 0.6f);
+		if (Delta > 0)
+		{
+			CoinDeltaSeconds = 0.9f;
+			CoinDeltaOffsetY = 0.f;
+			if (CoinDeltaText.IsValid())
+			{
+				CoinDeltaText->SetText(FText::FromString(FString::Printf(TEXT("+%d"), Delta)));
+				CoinDeltaText->SetVisibility(EVisibility::HitTestInvisible);
+			}
+		}
+		LastSeenMoney = Profile->Money;
+	}
+
+	const int32 ShownCoins = CoinCount.Tick(InDeltaTime);
+	if (CoinsText.IsValid())
+	{
+		CoinsText->SetText(FText::AsNumber(ShownCoins));
 	}
 
 	const int32 Into = Profile->GetXpIntoCurrentLevel();
 	const int32 Need = Profile->GetXpToNextLevel();
 	const float Percent = (Need > 0) ? FMath::Clamp(static_cast<float>(Into) / static_cast<float>(Need), 0.f, 1.f) : 1.f;
+	if (LastSeenXp < 0)
+	{
+		LastSeenXp = Profile->Xp;
+	}
+	else if (Profile->Xp > LastSeenXp)
+	{
+		XpFlashSeconds = 0.7f;
+		LastSeenXp = Profile->Xp;
+	}
+	else
+	{
+		LastSeenXp = Profile->Xp;
+	}
 
 	if (XpBar.IsValid())
 	{
-		XpBar->SetPercent(Percent);
-	}
-
-	if (XpText.IsValid())
-	{
-		if (Need > 0)
+		XpBar->SetValue(Percent);
+		if (XpFlashSeconds > 0.f)
 		{
-			XpText->SetText(FText::FromString(FString::Printf(TEXT("XP %d/%d"), Into, Need)));
+			XpFlashSeconds -= InDeltaTime;
+			const float Pulse = XpFlash.Tick(InDeltaTime);
+			FLinearColor C = FMath::Lerp(FPikeUITheme::Success(), FLinearColor::White, Pulse * 0.5f);
+			XpBar->SetFillColor(C);
 		}
 		else
 		{
-			XpText->SetText(FText::FromString(FString::Printf(TEXT("XP %d (MAX)"), Into)));
+			XpBar->SetFillColor(FPikeUITheme::Success());
 		}
 	}
 
-	if (CoinsText.IsValid())
+	if (LevelChip.IsValid())
 	{
-		CoinsText->SetText(FText::FromString(FString::Printf(TEXT("Coins: %d"), Profile->Money)));
+		LevelChip->SetLabel(FText::Format(
+			NSLOCTEXT("PikeUI", "LvFmt", "Lv {0}"),
+			FText::AsNumber(Profile->Level)));
 	}
 
 	if (SyncingText.IsValid())
@@ -339,26 +507,45 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		SyncingText->SetVisibility(Profile->bProfileReady ? EVisibility::Collapsed : EVisibility::Visible);
 	}
 
-	if (TimeWeatherText.IsValid())
+	if (TimeChip.IsValid() && WeatherIcon.IsValid() && WeatherWord.IsValid())
 	{
 		const UTimeWeatherSubsystem* TimeWeather = UTimeWeatherSubsystem::Get(GetWorld());
-		const int32 Day = TimeWeather ? TimeWeather->GetDayNumber() : 1;
 		const float Hours = TimeWeather ? TimeWeather->GetGameHours() : 12.f;
 		const int32 Hour = FMath::Clamp(FMath::FloorToInt(Hours), 0, 23);
 		const int32 Minute = FMath::Clamp(FMath::FloorToInt(FMath::Frac(Hours) * 60.f), 0, 59);
+		TimeChip->SetLabel(FText::FromString(FString::Printf(TEXT("%02d:%02d"), Hour, Minute)));
 
+		FName WeatherIconName = FName(TEXT("wb_sunny"));
 		FString WeatherName = TEXT("Clear");
 		if (TimeWeather)
 		{
 			if (const FWeatherDef* Def = TimeWeather->GetWeatherDef())
 			{
 				WeatherName = Def->DisplayName.ToString();
+				const FString Id = Def->WeatherId.ToString().ToLower();
+				if (Id.Contains(TEXT("rain")))
+				{
+					WeatherIconName = FName(TEXT("water_drop"));
+				}
+				else if (Id.Contains(TEXT("cloud")))
+				{
+					WeatherIconName = FName(TEXT("cloud"));
+				}
+				else if (Id.Contains(TEXT("fog")))
+				{
+					WeatherIconName = FName(TEXT("cloud"));
+				}
+				else if (Id.Contains(TEXT("wind")) || Id.Contains(TEXT("air")))
+				{
+					WeatherIconName = FName(TEXT("air"));
+				}
 			}
 		}
-
-		TimeWeatherText->SetText(FText::FromString(FString::Printf(
-			TEXT("Day %d  %02d:%02d  %s"), Day, Hour, Minute, *WeatherName)));
+		WeatherIcon->SetIcon(WeatherIconName);
+		WeatherWord->SetText(FText::FromString(WeatherName));
 	}
+
+	RefreshActivitySignal(InDeltaTime);
 
 	if (BoatSpeedText.IsValid())
 	{
@@ -375,11 +562,12 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 				}
 			}
 		}
-
 		if (bShowBoat)
 		{
 			const int32 Kmh = FMath::RoundToInt(SpeedCmPerSec * 0.036f);
-			BoatSpeedText->SetText(FText::FromString(FString::Printf(TEXT("Boat: %d km/h"), Kmh)));
+			BoatSpeedText->SetText(FText::Format(
+				NSLOCTEXT("PikeUI", "BoatSpeedFmt", "{0} km/h"),
+				FText::AsNumber(Kmh)));
 			BoatSpeedText->SetVisibility(EVisibility::Visible);
 		}
 		else
@@ -398,11 +586,9 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 				ZoneName = Fishing->GetActiveZoneDisplayName();
 			}
 		}
-
 		if (!ZoneName.IsEmpty())
 		{
-			ZoneText->SetText(FText::Format(
-				NSLOCTEXT("ProfileHUD", "ZoneLine", "Zone: {0}"), ZoneName));
+			ZoneText->SetText(ZoneName);
 			ZoneText->SetVisibility(EVisibility::Visible);
 		}
 		else
@@ -411,47 +597,7 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		}
 	}
 
-	ActivityRefreshAccumulator += InDeltaTime;
-	if (ActivityRefreshAccumulator >= 0.25f && ActivityText.IsValid())
-	{
-		ActivityRefreshAccumulator = 0.f;
-
-		EActivityRating Rating = EActivityRating::Normal;
-		if (AActor* OwnerActor = Profile->GetOwner())
-		{
-			if (const UFishingComponent* Fishing = OwnerActor->FindComponentByClass<UFishingComponent>())
-			{
-				Rating = Fishing->GetCurrentActivityRating();
-			}
-		}
-
-		FText RatingLabel;
-		FLinearColor RatingColor = FLinearColor::White;
-		switch (Rating)
-		{
-		case EActivityRating::Poor:
-			RatingLabel = NSLOCTEXT("ProfileHUD", "ActivityPoor", "Poor");
-			RatingColor = FLinearColor(0.55f, 0.55f, 0.55f);
-			break;
-		case EActivityRating::Normal:
-			RatingLabel = NSLOCTEXT("ProfileHUD", "ActivityNormal", "Normal");
-			RatingColor = FLinearColor::White;
-			break;
-		case EActivityRating::Good:
-			RatingLabel = NSLOCTEXT("ProfileHUD", "ActivityGood", "Good");
-			RatingColor = FLinearColor(0.45f, 0.95f, 0.45f);
-			break;
-		case EActivityRating::Excellent:
-			RatingLabel = NSLOCTEXT("ProfileHUD", "ActivityExcellent", "Excellent");
-			RatingColor = FLinearColor(1.f, 0.84f, 0.2f);
-			break;
-		}
-
-		ActivityText->SetText(FText::Format(
-			NSLOCTEXT("ProfileHUD", "ActivityLine", "Bite activity: {0}"), RatingLabel));
-		ActivityText->SetColorAndOpacity(FSlateColor(RatingColor));
-	}
-
+	// Tournament block (same rules as before).
 	if (TournamentCenterText.IsValid() && TournamentPanelText.IsValid())
 	{
 		const ATournamentManager* Tourney = ATournamentManager::Get(GetWorld());
@@ -464,7 +610,7 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		{
 			const int32 Sec = FMath::CeilToInt(Tourney->GetRemainingSeconds());
 			TournamentCenterText->SetText(FText::Format(
-				NSLOCTEXT("ProfileHUD", "TourneyCountdown", "Tournament starts in {0}"),
+				NSLOCTEXT("PikeUI", "TourneyCountdown", "Tournament starts in {0}"),
 				FText::AsNumber(Sec)));
 			TournamentCenterText->SetVisibility(EVisibility::Visible);
 			TournamentPanelText->SetVisibility(EVisibility::Collapsed);
@@ -476,7 +622,7 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 			const int32 Mins = Remain / 60;
 			const int32 Secs = Remain % 60;
 			FString Panel = FText::Format(
-				NSLOCTEXT("ProfileHUD", "TourneyRunning", "Tournament  {0}:{1}"),
+				NSLOCTEXT("PikeUI", "TourneyRunning", "Tournament  {0}:{1}"),
 				FText::AsNumber(Mins),
 				FText::FromString(FString::Printf(TEXT("%02d"), Secs))).ToString();
 
@@ -490,31 +636,18 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 					break;
 				}
 			}
-
 			const int32 ShowCount = FMath::Min(3, Rows.Num());
 			for (int32 i = 0; i < ShowCount; ++i)
 			{
-				const FTournamentScoreRow& R = Rows[i];
-				const FString Line = FString::Printf(TEXT("\n#%d  %s  %.1f cm"),
-					i + 1, *R.PlayerName, R.Score);
-				Panel += Line;
+				Panel += FString::Printf(TEXT("\n#%d  %s  %.1f cm"),
+					i + 1, *Rows[i].PlayerName, Rows[i].Score);
 			}
 			if (LocalRank >= 3)
 			{
-				const FTournamentScoreRow& R = Rows[LocalRank];
 				Panel += FString::Printf(TEXT("\n#%d  %s  %.1f cm"),
-					LocalRank + 1, *R.PlayerName, R.Score);
+					LocalRank + 1, *Rows[LocalRank].PlayerName, Rows[LocalRank].Score);
 			}
-
 			TournamentPanelText->SetText(FText::FromString(Panel));
-			if (LocalRank != INDEX_NONE && LocalRank < 3)
-			{
-				TournamentPanelText->SetColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.92f, 0.45f)));
-			}
-			else
-			{
-				TournamentPanelText->SetColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.95f, 0.85f)));
-			}
 			TournamentPanelText->SetVisibility(EVisibility::Visible);
 		}
 		else if (Tourney->State == ETournamentState::Finished)
@@ -524,10 +657,9 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 			if (FinishedElapsed <= 10.f + KINDA_SMALL_NUMBER)
 			{
 				FString Center = FText::Format(
-					NSLOCTEXT("ProfileHUD", "TourneyWinner", "Winner: {0}  {1} cm"),
+					NSLOCTEXT("PikeUI", "TourneyWinner", "Winner: {0}  {1} cm"),
 					FText::FromString(Tourney->WinnerName.IsEmpty() ? TEXT("-") : Tourney->WinnerName),
 					FText::AsNumber(Tourney->WinnerScore)).ToString();
-
 				const ETournamentRewardKind Kind = Tourney->GetLocalRewardKind();
 				if (Kind == ETournamentRewardKind::Winner)
 				{
@@ -539,7 +671,6 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 					Center += TEXT("\n");
 					Center += NSLOCTEXT("Tournament", "RewardPart", "+50 coins participation").ToString();
 				}
-
 				TournamentCenterText->SetText(FText::FromString(Center));
 				TournamentCenterText->SetVisibility(EVisibility::Visible);
 			}

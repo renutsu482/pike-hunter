@@ -20,6 +20,8 @@
 #include "Boats/Boat.h"
 #include "Equipment/InventoryComponent.h"
 #include "Progression/PlayerProfileComponent.h"
+#include "Progression/ProfileHUDWidget.h"
+#include "UI/PikeUITheme.h"
 #include "PikeHunterCharacter.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -69,6 +71,7 @@ void FStageShotTool::Reset()
 	PendingShotName.Reset();
 	PendingReadyNote.Reset();
 	bPendingReadyOk = false;
+	FPikeUITheme::SetForcedViewportHeight(0.f);
 }
 
 void FStageShotTool::FaceLake(APawn* Pawn, float PitchDeg)
@@ -327,6 +330,8 @@ void FStageShotTool::LogReady(const TCHAR* Scene, bool bOk, const FString& Detai
 
 void FStageShotTool::AppendRecord(const TCHAR* Name, bool bOk, const FString& Note)
 {
+	// Note: CollectUiNotes is filled by AdvanceAfterShot via pending Fish/Char if available.
+	// Fallback path keeps prior behaviour when called without UI context.
 	FShotRecord Rec;
 	Rec.Name = Name;
 	Rec.bReadyOk = bOk;
@@ -400,6 +405,90 @@ float FStageShotTool::ComputePngDiffPct(const FString& PrevPath, const FString& 
 	return 100.f * static_cast<float>(DiffPixels) / static_cast<float>(Pixels);
 }
 
+void FStageShotTool::CollectUiNotes(UFishingComponent* Fish, APikeHunterCharacter* Char, FString& OutNote, bool& bWarn) const
+{
+	OutNote.Reset();
+	bWarn = false;
+	FPikeUITheme::BeginPaintStatsFrame();
+
+	float VW = 1280.f;
+	float VH = 720.f;
+	if (GEngine && GEngine->GameViewport)
+	{
+		FVector2D Size = FVector2D::ZeroVector;
+		GEngine->GameViewport->GetViewportSize(Size);
+		if (Size.X > 1.f)
+		{
+			VW = Size.X;
+			VH = Size.Y;
+		}
+	}
+
+	if (Char)
+	{
+		if (UPlayerProfileComponent* Profile = Char->FindComponentByClass<UPlayerProfileComponent>())
+		{
+			if (UProfileHUDWidget* ProfileHud = Profile->GetLocalProfileHUD())
+			{
+				ProfileHud->ReportHudBounds();
+			}
+		}
+	}
+	if (Fish)
+	{
+		if (UFishingHUDWidget* Hud = Fish->GetFightHUDWidget())
+		{
+			Hud->ReportHudBounds();
+		}
+	}
+
+	// Fonts are created with Scaled(SecondaryPx) minimum; seed the frame so the check is meaningful.
+	FPikeUITheme::ReportFontSizePx(FPikeUITheme::Scaled(FPikeUITheme::SecondaryPx));
+
+	FString Warn;
+	if (!FPikeUITheme::CheckPaintStatsAgainstViewport(VW, VH, Warn))
+	{
+		bWarn = true;
+		OutNote = Warn;
+	}
+	else
+	{
+		float MinFont = 0.f;
+		TArray<FBox2D> Bounds;
+		FPikeUITheme::GetPaintStats(Bounds, MinFont);
+		OutNote = FString::Printf(TEXT("uiOK bounds=%d minFont=%.1f"), Bounds.Num(), MinFont);
+	}
+}
+
+void FStageShotTool::StageFightScene(UFishingComponent* Fish, APikeHunterCharacter* Char, float Tension, float ForcedHeight)
+{
+	if (!Fish || !Char)
+	{
+		return;
+	}
+	FPikeUITheme::SetForcedViewportHeight(ForcedHeight);
+	Fish->NetTest_StageLureInFront(StageShotPrivate::LureDistCm, 0.f, /*bAir=*/false);
+	Fish->NetTest_ForceBiteNow();
+	Fish->NetTest_ForcePikeSpecies();
+	Fish->NetTest_ForceStartFight();
+	if (Fish->GetState() != EFishingState::Fighting)
+	{
+		Fish->NetTest_StageLureInFront(StageShotPrivate::LureDistCm, 0.f, /*bAir=*/false);
+		Fish->NetTest_ForceBiteNow();
+		Fish->NetTest_ForcePikeSpecies();
+		Fish->NetTest_ForceStartFight();
+	}
+	Fish->NetTest_SetStageFightHold(true, Tension);
+	if (URodBendComponent* Rod = Char->GetFirstPersonRodBend())
+	{
+		Rod->SetBendInputs(Tension, 0.35f, 0.f);
+	}
+	if (UFishingLineComponent* Line = Char->GetFishingLineComponent())
+	{
+		Line->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	}
+}
+
 void FStageShotTool::WriteReportFile() const
 {
 	const FString Path = StageShotsDir() / TEXT("report.txt");
@@ -409,13 +498,15 @@ void FStageShotTool::WriteReportFile() const
 	for (const FShotRecord& Rec : Records)
 	{
 		Out += FString::Printf(
-			TEXT("%s ready=%s bytes=%lld diffPct=%.3f%s note=%s\n"),
+			TEXT("%s ready=%s bytes=%lld diffPct=%.3f%s%s note=%s ui=%s\n"),
 			*Rec.Name,
 			Rec.bReadyOk ? TEXT("ok") : TEXT("WARN"),
 			static_cast<long long>(Rec.FileBytes),
 			Rec.DiffPct,
 			Rec.bIdenticalWarn ? TEXT(" IDENTICAL") : TEXT(""),
-			*Rec.ReadyNote);
+			Rec.bUiWarn ? TEXT(" WARNING") : TEXT(""),
+			*Rec.ReadyNote,
+			*Rec.UiNote);
 	}
 	FFileHelper::SaveStringToFile(Out, *Path);
 	UE_LOG(LogPikeShots, Log, TEXT("ShotTool: wrote %s"), *Path);
@@ -446,6 +537,18 @@ bool FStageShotTool::TakeShot(UWorld* World, const TCHAR* Name)
 bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharacter* Char, double Now)
 {
 	AppendRecord(*PendingShotName, bPendingReadyOk, PendingReadyNote);
+	if (Records.Num() > 0)
+	{
+		FString UiNote;
+		bool bUiWarn = false;
+		CollectUiNotes(Fish, Char, UiNote, bUiWarn);
+		Records.Last().UiNote = UiNote;
+		Records.Last().bUiWarn = bUiWarn;
+		if (bUiWarn)
+		{
+			UE_LOG(LogPikeShots, Warning, TEXT("ShotTool: WARNING ui %s %s"), *PendingShotName, *UiNote);
+		}
+	}
 
 	auto Go = [&](EStep Next)
 	{
@@ -456,6 +559,10 @@ bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharac
 		bSetupDone = false;
 		bReadyLogged = false;
 		PendingShotName.Reset();
+		if (Next != EStep::UiScale720 && Next != EStep::UiScale1440)
+		{
+			FPikeUITheme::SetForcedViewportHeight(0.f);
+		}
 	};
 
 	switch (Step)
@@ -490,7 +597,14 @@ bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharac
 		break;
 	case EStep::HudIdleClose: Go(EStep::TensionLow); break;
 	case EStep::TensionLow: Go(EStep::TensionHigh); break;
-	case EStep::TensionHigh: Go(EStep::WriteReport); break;
+	case EStep::TensionHigh: Go(EStep::HudPromptIdle); break;
+	case EStep::HudPromptIdle: Go(EStep::CastPower); break;
+	case EStep::CastPower: Go(EStep::HudCoinGain); break;
+	case EStep::HudCoinGain: Go(EStep::FightHudFull); break;
+	case EStep::FightHudFull: Go(EStep::FightWarning); break;
+	case EStep::FightWarning: Go(EStep::UiScale720); break;
+	case EStep::UiScale720: Go(EStep::UiScale1440); break;
+	case EStep::UiScale1440: Go(EStep::WriteReport); break;
 	default:
 		Go(EStep::WriteReport);
 		break;
@@ -546,11 +660,13 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 	}
 
 	// Keep camera locked toward the lake for most scenes.
-	const float Pitch =
+		const float Pitch =
 		(Step == EStep::Landed) ? -25.f
 		: (Step == EStep::HudIdleClose) ? -5.f
 		: (Step == EStep::LureWater || Step == EStep::Bite || Step == EStep::FightTaut
-			|| Step == EStep::TensionLow || Step == EStep::TensionHigh) ? -16.f
+			|| Step == EStep::TensionLow || Step == EStep::TensionHigh
+			|| Step == EStep::FightHudFull || Step == EStep::FightWarning
+			|| Step == EStep::UiScale720 || Step == EStep::UiScale1440) ? -16.f
 		: -10.f;
 	if (Step != EStep::MenuPages)
 	{
@@ -569,7 +685,8 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 	case EPhase::Cleanup:
 		ClearSceneResidue(Fish, Char);
 		if (Step == EStep::Idle || Step == EStep::HudIdleClose || Step == EStep::Escaped
-			|| Step == EStep::MenuPages || Step == EStep::TensionLow || Step == EStep::TensionHigh)
+			|| Step == EStep::MenuPages || Step == EStep::TensionLow || Step == EStep::TensionHigh
+			|| Step == EStep::HudPromptIdle || Step == EStep::CastPower || Step == EStep::HudCoinGain)
 		{
 			Fish->NetTest_CancelToIdle();
 		}
@@ -854,6 +971,95 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			// Extra hold so banner is ~1s old at Fire time (settle already 0.6s + fire).
 			break;
 		}
+		case EStep::HudPromptIdle:
+		{
+			ShotName = TEXT("s13_hud_prompt_idle");
+			Fish->NetTest_CancelToIdle();
+			FaceLake(Char, -10.f);
+			UFishingHUDWidget* Hud = Fish->GetFightHUDWidget();
+			bReadyOk = Hud && Hud->IsInViewport();
+			ReadyNote = bReadyOk ? TEXT("idle command bar") : TEXT("fightHUD missing");
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::CastPower:
+		{
+			ShotName = TEXT("s14_cast_power");
+			Fish->NetTest_CancelToIdle();
+			// Enter charging: press cast without release via charge start time.
+			Fish->StartCharge();
+			if (Fish->GetState() != EFishingState::Charging)
+			{
+				UE_LOG(LogPikeShots, Warning, TEXT("ShotTool: StartCharge did not enter Charging (state=%s)"),
+					*UEnum::GetValueAsString(Fish->GetState()));
+			}
+			UFishingHUDWidget* Hud = Fish->GetFightHUDWidget();
+			bReadyOk = Hud && Hud->IsInViewport() && Fish->GetState() == EFishingState::Charging;
+			ReadyNote = FString::Printf(TEXT("charging=%d power=%.2f"),
+				Fish->GetState() == EFishingState::Charging ? 1 : 0, Fish->GetCastPower01());
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::HudCoinGain:
+		{
+			ShotName = TEXT("s15_hud_coin_gain");
+			Fish->NetTest_CancelToIdle();
+			UPlayerProfileComponent* Profile = Char->FindComponentByClass<UPlayerProfileComponent>();
+			UProfileHUDWidget* ProfileHud = nullptr;
+			if (Profile)
+			{
+				ProfileHud = Profile->GetLocalProfileHUD();
+			}
+			if (ProfileHud)
+			{
+				ProfileHud->DebugTriggerCoinGain(36);
+			}
+			bReadyOk = ProfileHud != nullptr;
+			ReadyNote = bReadyOk ? TEXT("+36 coin flyout") : TEXT("profileHUD missing");
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::FightHudFull:
+		{
+			ShotName = TEXT("s16_fight_hud_full");
+			StageFightScene(Fish, Char, 0.55f, 0.f);
+			UFishingHUDWidget* Hud = Fish->GetFightHUDWidget();
+			bReadyOk = Fish->GetState() == EFishingState::Fighting && Hud && Hud->IsInViewport();
+			ReadyNote = FString::Printf(TEXT("full fightHUD tension=%.2f dist=%.1fm"),
+				Fish->FightTension, Fish->GetFightDistanceCm() / 100.f);
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::FightWarning:
+		{
+			ShotName = TEXT("s17_fight_warning");
+			StageFightScene(Fish, Char, 0.95f, 0.f);
+			UFishingHUDWidget* Hud = Fish->GetFightHUDWidget();
+			bReadyOk = Fish->GetState() == EFishingState::Fighting && Fish->bFightWarning
+				&& Hud && Hud->IsInViewport();
+			ReadyNote = FString::Printf(TEXT("warning tension=%.2f warn=%d"),
+				Fish->FightTension, Fish->bFightWarning ? 1 : 0);
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::UiScale720:
+		{
+			ShotName = TEXT("s18_ui_scale_720");
+			StageFightScene(Fish, Char, 0.6f, 720.f);
+			bReadyOk = Fish->GetState() == EFishingState::Fighting;
+			ReadyNote = FString::Printf(TEXT("forcedH=720 scale=%.2f"), FPikeUITheme::GetUIScale());
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::UiScale1440:
+		{
+			ShotName = TEXT("s19_ui_scale_1440");
+			StageFightScene(Fish, Char, 0.6f, 1440.f);
+			bReadyOk = Fish->GetState() == EFishingState::Fighting;
+			ReadyNote = FString::Printf(TEXT("forcedH=1440 scale=%.2f"), FPikeUITheme::GetUIScale());
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
 		case EStep::MenuPages:
 		{
 			PendingShotName = FString::Printf(TEXT("s09_menu_p%d"), MenuPageIndex + 1);
@@ -904,17 +1110,27 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 	{
 		// Keep fight hold / bend pinned while settling.
 		if (Step == EStep::FightTaut || Step == EStep::TensionLow || Step == EStep::TensionHigh
-			|| Step == EStep::FishJump)
+			|| Step == EStep::FishJump || Step == EStep::FightHudFull || Step == EStep::FightWarning
+			|| Step == EStep::UiScale720 || Step == EStep::UiScale1440)
 		{
 			const float Tension =
 				(Step == EStep::TensionLow) ? 0.35f
-				: (Step == EStep::TensionHigh) ? 0.95f
+				: (Step == EStep::TensionHigh || Step == EStep::FightWarning) ? 0.95f
 				: (Step == EStep::FishJump) ? 0.7f
+				: (Step == EStep::FightHudFull) ? 0.55f
 				: 0.85f;
 			Fish->NetTest_SetStageFightHold(true, Tension);
 			if (URodBendComponent* Rod = Char->GetFirstPersonRodBend())
 			{
 				Rod->SetBendInputs(Tension, 0.35f, 0.f);
+			}
+		}
+		if (Step == EStep::CastPower)
+		{
+			// Keep charging while settling so power bar stays up.
+			if (Fish->GetState() != EFishingState::Charging)
+			{
+				Fish->StartCharge();
 			}
 		}
 		// Escaped banner shot after ~1s of visibility.

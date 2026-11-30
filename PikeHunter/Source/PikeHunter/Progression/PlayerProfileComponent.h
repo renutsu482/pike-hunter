@@ -260,6 +260,7 @@ public:
 
 	/** True when this component created a local Profile HUD (never on remote pawns). */
 	bool HasLocalProfileHUD() const { return ProfileHUD != nullptr; }
+	UProfileHUDWidget* GetLocalProfileHUD() const { return ProfileHUD; }
 
 	/**
 	 * True when this pawn should read/write a save slot on this machine.

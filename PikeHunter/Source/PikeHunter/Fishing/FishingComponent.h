@@ -169,6 +169,12 @@ public:
 	bool bStageShotFreezeFight = false;
 #endif
 
+	/** Current fight line distance in cm (authority / local sim). */
+	float GetFightDistanceCm() const { return FightSim.DistanceCm; }
+
+	/** Modern fight lateral pressure −1..1 (local/authority). */
+	float GetSidePressureAxis() const { return SidePressureAxis; }
+
 	/** Replicated fight readouts for HUD / clients (no OnRep). */
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
 	float FightTension = 0.f;
@@ -578,6 +584,9 @@ protected:
 	/** Auto-test mode 54: real PlayerController InputKey cast/hook/fight/sell/escape. */
 	void AutoTest_TickRealInput(float DeltaTime);
 
+	/** Auto-test mode 55: UI kit (scale, icons, bars, keycaps, fight HUD visibility). */
+	void AutoTest_RunUIKit();
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -730,6 +739,7 @@ protected:
 	bool bAutoTestWalkCollisionQueued = false;
 	bool bAutoTestCatchActionQueued = false;
 	bool bAutoTestRealInputQueued = false;
+	bool bAutoTestUIKitQueued = false;
 	bool bAutoTestModernFightQueued = false;
 	/** Mode 54 phase machine. */
 	int32 AutoTestRealInputPhase = 0;

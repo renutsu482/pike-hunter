@@ -28,6 +28,13 @@ struct FStageShotTool
 		HudIdleClose,
 		TensionLow,
 		TensionHigh,
+		HudPromptIdle,
+		CastPower,
+		HudCoinGain,
+		FightHudFull,
+		FightWarning,
+		UiScale720,
+		UiScale1440,
 		WriteReport,
 		Done
 	};
@@ -51,6 +58,8 @@ struct FStageShotTool
 		int64 FileBytes = 0;
 		float DiffPct = -1.f;
 		bool bIdenticalWarn = false;
+		bool bUiWarn = false;
+		FString UiNote;
 	};
 
 	EStep Step = EStep::Boot;
@@ -79,6 +88,8 @@ struct FStageShotTool
 	float ComputePngDiffPct(const FString& PrevPath, const FString& CurPath) const;
 	void WriteReportFile() const;
 	bool AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharacter* Char, double Now);
+	void StageFightScene(UFishingComponent* Fish, APikeHunterCharacter* Char, float Tension, float ForcedHeight);
+	void CollectUiNotes(UFishingComponent* Fish, APikeHunterCharacter* Char, FString& OutNote, bool& bWarn) const;
 };
 
 FStageShotTool& PikeGetStageShotTool();

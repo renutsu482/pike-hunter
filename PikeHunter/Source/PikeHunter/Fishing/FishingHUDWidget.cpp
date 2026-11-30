@@ -1,16 +1,20 @@
-// Pike Hunter - C++-only fight HUD.
+// Pike Hunter - Nordic-dusk fight / cast / command HUD.
 
 #include "Fishing/FishingHUDWidget.h"
 #include "Fishing/CatchEffects.h"
 #include "Fishing/FishingComponent.h"
 #include "Fishing/FishingTypes.h"
+#include "Boats/BoatDock.h"
+#include "Boats/BoatRiderComponent.h"
+#include "Equipment/EquipmentTypes.h"
+#include "Equipment/InventoryComponent.h"
 #include "PikeHunterCharacter.h"
-#include "Styling/CoreStyle.h"
+#include "UI/PikeUITheme.h"
+#include "UI/PikeWidgets.h"
+#include "EngineUtils.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
-#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/Text/STextBlock.h"
 
 void UFishingHUDWidget::SetFishingComponent(UFishingComponent* InComponent)
@@ -18,218 +22,685 @@ void UFishingHUDWidget::SetFishingComponent(UFishingComponent* InComponent)
 	FishingComponent = InComponent;
 }
 
+void UFishingHUDWidget::TickForTest(float DeltaTime)
+{
+	NativeTick(FGeometry(), DeltaTime);
+}
+
 void UFishingHUDWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	// Never collapse the UUserWidget itself — Collapsed/Hidden stops NativeTick.
 	SetVisibility(ESlateVisibility::HitTestInvisible);
+	FPikeUITheme::EnsureInitialized();
+}
+
+bool UFishingHUDWidget::IsFightHudVisible() const
+{
+	return FightAppear.IsVisible();
+}
+
+void UFishingHUDWidget::ReportHudBounds() const
+{
+	if (CommandBarBox.IsValid())
+	{
+		FPikeUITheme::ReportPaintedBounds(CommandBarBox->GetCachedGeometry());
+	}
+	if (FightRoot.IsValid() && FightAppear.IsVisible())
+	{
+		FPikeUITheme::ReportPaintedBounds(FightRoot->GetCachedGeometry());
+	}
+	if (CastPowerBox.IsValid() && CastAppear.IsVisible())
+	{
+		FPikeUITheme::ReportPaintedBounds(CastPowerBox->GetCachedGeometry());
+	}
 }
 
 TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 {
-	TensionBar = SNew(SProgressBar)
-		.Percent(0.f)
-		.FillColorAndOpacity(FSlateColor(FLinearColor::Green));
+	FPikeUITheme::EnsureInitialized();
 
-	StaminaBar = SNew(SProgressBar)
-		.Percent(1.f)
-		.FillColorAndOpacity(FSlateColor(FLinearColor(0.2f, 0.6f, 1.f)));
+	Key0 = SNew(SPikeKeyCap).Action(SPikeKeyCap::EAction::CastHold);
+	Key1 = SNew(SPikeKeyCap).Action(SPikeKeyCap::EAction::Reel);
+	Key2 = SNew(SPikeKeyCap).Action(SPikeKeyCap::EAction::PayOut);
 
-	DistanceBar = SNew(SProgressBar)
-		.Percent(0.f)
-		.FillColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.85f, 0.2f)));
+	CommandRow = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, FPikeUITheme::Scaled(16.f), 0.f)
+		[
+			Key0.ToSharedRef()
+		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, FPikeUITheme::Scaled(16.f), 0.f)
+		[
+			Key1.ToSharedRef()
+		]
+		+ SHorizontalBox::Slot().AutoWidth()
+		[
+			Key2.ToSharedRef()
+		];
 
-	CastPowerBar = SNew(SProgressBar)
-		.Percent(0.f)
-		.FillColorAndOpacity(FSlateColor(FLinearColor(0.3f, 0.9f, 0.4f)));
+	CommandBarBox = SNew(SBox)
+		.Visibility(EVisibility::HitTestInvisible)
+		[
+			SNew(SPikePanel)
+			.Padding(FMargin(14.f, 10.f))
+			[
+				CommandRow.ToSharedRef()
+			]
+		];
 
-	DragText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Drag: auto")))
-		.ColorAndOpacity(FSlateColor(FLinearColor::White))
-		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 16))
-		.Justification(ETextJustify::Center);
-
-	DirectionText = SNew(STextBlock)
-		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.95f, 0.4f)))
-		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 22))
-		.Justification(ETextJustify::Center);
-
-	HintText = SNew(STextBlock)
-		.Text(NSLOCTEXT("FishingHUD", "ModernHint", "Hold LMB: reel   RMB: pay out   A/D: counter"))
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.9f, 0.9f)))
-		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 14))
-		.Justification(ETextJustify::Center);
+	CastPowerBar = SNew(SPikeBar)
+		.Value(0.f)
+		.FillColor(FPikeUITheme::Accent())
+		.bGradient(true)
+		.GradientEnd(FPikeUITheme::Warning())
+		.Thickness(14.f);
 
 	CastPowerText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Cast power: 0%")))
-		.ColorAndOpacity(FSlateColor(FLinearColor::White))
-		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 18))
+		.Text(FText::FromString(TEXT("0%")))
+		.Font(FPikeUITheme::FontHeading(FPikeUITheme::TitlePx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()));
+
+	CastPowerBox = SNew(SBox)
+		.WidthOverride(FPikeUITheme::Scaled(360.f))
+		.Visibility(EVisibility::Collapsed)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				SNew(SBox).HeightOverride(FPikeUITheme::Scaled(14.f))
+				[
+					CastPowerBar.ToSharedRef()
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FPikeUITheme::Scaled(12.f), 0.f, 0.f, 0.f)
+			[
+				CastPowerText.ToSharedRef()
+			]
+		];
+
+	TensionLabel = SNew(STextBlock)
+		.Text(NSLOCTEXT("PikeUI", "Tension", "TENSION"))
+		.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()))
 		.Justification(ETextJustify::Center);
 
-	ResultText = SNew(STextBlock)
-		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor::White))
-		.Justification(ETextJustify::Center)
+	TArray<SPikeBar::FZone> TensionZones;
+	TensionZones.Add({0.f, 0.30f, FPikeUITheme::TensionLoose()});
+	TensionZones.Add({0.30f, 0.75f, FPikeUITheme::TensionSafe()});
+	TensionZones.Add({0.75f, 0.90f, FPikeUITheme::TensionHot()});
+	TensionZones.Add({0.90f, 1.0f, FPikeUITheme::TensionCritical()});
+
+	TensionBar = SNew(SPikeBar)
+		.Value(0.5f)
+		.FillColor(FLinearColor(1.f, 1.f, 1.f, 0.35f))
+		.bVertical(true)
+		.Thickness(26.f)
+		.Zones(TensionZones)
+		.bShowMarker(true);
+
+	TensionWarnIcon = SNew(SPikeIcon)
+		.Icon(FName(TEXT("bolt")))
+		.Size1080(FPikeUITheme::EmphasisPx)
+		.Color(FPikeUITheme::Danger())
+		;
+
+	LineOutKey = SNew(SPikeKeyCap)
+		.Action(SPikeKeyCap::EAction::PayOut)
+		.AccentColor(FPikeUITheme::Warning())
+		.bPulse(true);
+
+	StaminaIcon = SNew(SPikeIcon)
+		.Icon(FName(TEXT("set_meal")))
+		.Size1080(FPikeUITheme::BodyPx)
+		.Color(FPikeUITheme::Accent());
+
+	StaminaBar = SNew(SPikeBar)
+		.Value(1.f)
+		.FillColor(FPikeUITheme::Accent())
+		.Thickness(10.f);
+
+	DistanceIcon = SNew(SPikeIcon)
+		.Icon(FName(TEXT("phishing")))
+		.Size1080(FPikeUITheme::EmphasisPx)
+		.Color(FPikeUITheme::TextPrimary());
+
+	DistanceText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("0.0 m")))
+		.Font(FPikeUITheme::FontHeading(FPikeUITheme::DistancePx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()));
+
+	DistanceBar = SNew(SPikeBar)
+		.Value(0.f)
+		.FillColor(FPikeUITheme::TextSecondary())
+		.Thickness(3.f);
+
+	LeftArrow = SNew(STextBlock)
+		.Text(FPikeUITheme::IconGlyph(FName(TEXT("chevron_left"))))
+		.Font(FPikeUITheme::FontIcon(64.f))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::Warning()))
 		.Visibility(EVisibility::Collapsed);
 
-	ResultText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 28));
+	RightArrow = SNew(STextBlock)
+		.Text(FPikeUITheme::IconGlyph(FName(TEXT("chevron_right"))))
+		.Font(FPikeUITheme::FontIcon(64.f))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::Warning()))
+		.Visibility(EVisibility::Collapsed);
 
 	BiteHintText = SNew(STextBlock)
-		.Text(NSLOCTEXT("FishingHUD", "FishOn", "FISH ON!  Click now"))
-		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.12f, 0.08f)))
-		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 36))
+		.Text(NSLOCTEXT("PikeUI", "FishOn", "FISH ON!"))
+		.Font(FPikeUITheme::FontHeading(FPikeUITheme::BannerPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::Warning()))
 		.Justification(ETextJustify::Center);
 
 	BiteHintBox = SNew(SBox)
 		.Visibility(EVisibility::Collapsed)
 		[
-			BiteHintText.ToSharedRef()
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(12.f), 0.f)
+			[
+				SNew(SPikeIcon)
+				.Icon(FName(TEXT("phishing")))
+				.Size1080(FPikeUITheme::BannerPx)
+				.Color(FPikeUITheme::Warning())
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				BiteHintText.ToSharedRef()
+			]
 		];
+
+	BannerIcon = SNew(SPikeIcon)
+		.Icon(FName(TEXT("set_meal")))
+		.Size1080(FPikeUITheme::BannerPx)
+		.Color(FPikeUITheme::TextPrimary());
 
 	CatchBannerTitle = SNew(STextBlock)
 		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor::White))
-		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 42))
-		.Justification(ETextJustify::Center);
+		.Font(FPikeUITheme::FontHeading(FPikeUITheme::BannerPx))
+		.Justification(ETextJustify::Center)
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()));
 
 	CatchBannerDetail = SNew(STextBlock)
 		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor::White))
-		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 22))
-		.Justification(ETextJustify::Center);
+		.Font(FPikeUITheme::FontBody(FPikeUITheme::EmphasisPx))
+		.Justification(ETextJustify::Center)
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()));
 
 	CatchBannerBox = SNew(SBox)
 		.Visibility(EVisibility::Collapsed)
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(12.f), 0.f)
 			[
-				CatchBannerTitle.ToSharedRef()
+				BannerIcon.ToSharedRef()
 			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
-				CatchBannerDetail.ToSharedRef()
-			]
-		];
-
-	const auto MakeLabeledBar = [](const FString& Label, const TSharedPtr<SProgressBar>& Bar) -> TSharedRef<SWidget>
-	{
-		return SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
-			[
-				SNew(STextBlock)
-				.Text(FText::FromString(Label))
-				.ColorAndOpacity(FSlateColor(FLinearColor::White))
-				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 14))
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
-			[
-				SNew(SBox)
-				.HeightOverride(16.f)
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
 				[
-					Bar.ToSharedRef()
+					CatchBannerTitle.ToSharedRef()
 				]
-			];
-	};
-
-	FightBarsBox = SNew(SBox)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				MakeLabeledBar(TEXT("Tension  [====safe====]"), TensionBar)
-			]
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				MakeLabeledBar(TEXT("Stamina"), StaminaBar)
-			]
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				MakeLabeledBar(TEXT("Distance (closer = fuller)"), DistanceBar)
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f)
-			[
-				DragText.ToSharedRef()
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
-			[
-				DirectionText.ToSharedRef()
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
-			[
-				HintText.ToSharedRef()
-			]
-		];
-
-	CastPowerBox = SNew(SBox)
-		.Visibility(EVisibility::Collapsed)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
-			[
-				CastPowerText.ToSharedRef()
-			]
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SBox)
-				.HeightOverride(18.f)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(4.f), 0.f, 0.f)
 				[
-					CastPowerBar.ToSharedRef()
+					CatchBannerDetail.ToSharedRef()
 				]
 			]
 		];
+
+	const float BottomPad = FPikeUITheme::Scaled(40.f);
 
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
 		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Center)
-		.Padding(FMargin(0.f, 72.f, 0.f, 0.f))
+		.Padding(FMargin(0.f, FPikeUITheme::Scaled(72.f), 0.f, 0.f))
 		[
 			CatchBannerBox.ToSharedRef()
 		]
 		+ SOverlay::Slot()
 		.VAlign(VAlign_Center)
 		.HAlign(HAlign_Center)
-		.Padding(FMargin(0.f, 0.f, 0.f, 40.f))
+		.Padding(FMargin(0.f, 0.f, 0.f, FPikeUITheme::Scaled(40.f)))
 		[
 			BiteHintBox.ToSharedRef()
 		]
 		+ SOverlay::Slot()
-		.VAlign(VAlign_Bottom)
-		.HAlign(HAlign_Center)
-		.Padding(FMargin(0.f, 0.f, 0.f, 48.f))
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Left)
+		.Padding(FMargin(FPikeUITheme::Scaled(8.f), 0.f, 0.f, 0.f))
 		[
-			SAssignNew(PanelBox, SBox)
-			.WidthOverride(460.f)
+			LeftArrow.ToSharedRef()
+		]
+		+ SOverlay::Slot()
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Right)
+		.Padding(FMargin(0.f, 0.f, FPikeUITheme::Scaled(8.f), 0.f))
+		[
+			RightArrow.ToSharedRef()
+		]
+		+ SOverlay::Slot()
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Right)
+		.Padding(FMargin(0.f, 0.f, FPikeUITheme::Scaled(36.f), 0.f))
+		[
+			SAssignNew(FightRoot, SBox)
 			.Visibility(EVisibility::Collapsed)
 			[
-				SNew(SBorder)
-				.Padding(FMargin(16.f))
-				.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.55f))
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+					TensionLabel.ToSharedRef()
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, FPikeUITheme::Scaled(6.f), 0.f, 0.f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth()
 					[
-						ResultText.ToSharedRef()
+						SNew(SBox)
+						.WidthOverride(FPikeUITheme::Scaled(26.f))
+						.HeightOverride(FPikeUITheme::Scaled(300.f))
+						[
+							TensionBar.ToSharedRef()
+						]
 					]
-					+ SVerticalBox::Slot().AutoHeight()
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(FPikeUITheme::Scaled(6.f), 0.f, 0.f, 0.f)
 					[
-						CastPowerBox.ToSharedRef()
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							TensionWarnIcon.ToSharedRef()
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(8.f), 0.f, 0.f)
+						[
+							LineOutKey.ToSharedRef()
+						]
 					]
-					+ SVerticalBox::Slot().AutoHeight()
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(12.f), 0.f, 0.f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(8.f), 0.f)
 					[
-						FightBarsBox.ToSharedRef()
+						StaminaIcon.ToSharedRef()
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						SNew(SBox)
+						.WidthOverride(FPikeUITheme::Scaled(220.f))
+						.HeightOverride(FPikeUITheme::Scaled(10.f))
+						[
+							StaminaBar.ToSharedRef()
+						]
 					]
 				]
 			]
+		]
+		+ SOverlay::Slot()
+		.VAlign(VAlign_Bottom)
+		.HAlign(HAlign_Center)
+		.Padding(FMargin(0.f, 0.f, 0.f, BottomPad + FPikeUITheme::Scaled(70.f)))
+		[
+			SAssignNew(DistanceBox, SBox)
+			.Visibility(EVisibility::Collapsed)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(8.f), 0.f)
+					[
+						DistanceIcon.ToSharedRef()
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						DistanceText.ToSharedRef()
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, FPikeUITheme::Scaled(4.f), 0.f, 0.f)
+				[
+					SNew(SBox)
+					.WidthOverride(FPikeUITheme::Scaled(180.f))
+					.HeightOverride(FPikeUITheme::Scaled(3.f))
+					[
+						DistanceBar.ToSharedRef()
+					]
+				]
+			]
+		]
+		+ SOverlay::Slot()
+		.VAlign(VAlign_Bottom)
+		.HAlign(HAlign_Center)
+		.Padding(FMargin(0.f, 0.f, 0.f, BottomPad + FPikeUITheme::Scaled(56.f)))
+		[
+			CastPowerBox.ToSharedRef()
+		]
+		+ SOverlay::Slot()
+		.VAlign(VAlign_Bottom)
+		.HAlign(HAlign_Center)
+		.Padding(FMargin(0.f, 0.f, 0.f, BottomPad))
+		[
+			CommandBarBox.ToSharedRef()
 		];
 }
 
-void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+void UFishingHUDWidget::RebuildCommandPrompts(UFishingComponent* Comp)
 {
-	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (!Key0.IsValid() || !Key1.IsValid() || !Key2.IsValid() || !CommandBarBox.IsValid())
+	{
+		return;
+	}
 
+	APikeHunterCharacter* Char = Comp ? Cast<APikeHunterCharacter>(Comp->GetOwner()) : nullptr;
+	UInventoryComponent* Inv = Char ? Char->FindComponentByClass<UInventoryComponent>() : nullptr;
+	UBoatRiderComponent* Rider = Char ? Char->FindComponentByClass<UBoatRiderComponent>() : nullptr;
+
+	if (Inv && Inv->IsMenuOpen())
+	{
+		CommandBarBox->SetVisibility(EVisibility::Collapsed);
+		LastPromptSignature = -1;
+		return;
+	}
+
+	const EFishingState State = Comp ? Comp->GetState() : EFishingState::Idle;
+	bool bOnBoat = Rider && Rider->IsOnBoat();
+	bool bNearDock = false;
+	bool bHasBoat = false;
+	if (Char && Inv && !bOnBoat)
+	{
+		const FName BoatId = Inv->GetEquippedBoatId();
+		bHasBoat = !BoatId.IsNone() && BoatId != FName(TEXT("boat_none"));
+		if (bHasBoat && GetWorld())
+		{
+			for (TActorIterator<ABoatDock> It(GetWorld()); It; ++It)
+			{
+				if (FVector::Dist(Char->GetActorLocation(), It->GetActorLocation()) <= 1000.f)
+				{
+					bNearDock = true;
+					break;
+				}
+			}
+		}
+	}
+
+	enum class EPromptSet : uint8 { Idle, Bite, Fight, Catch, BoatLeave, BoatBoard, None };
+	EPromptSet Set = EPromptSet::Idle;
+	if (State == EFishingState::FishBiting)
+	{
+		Set = EPromptSet::Bite;
+	}
+	else if (State == EFishingState::Fighting)
+	{
+		Set = EPromptSet::Fight;
+	}
+	else if (State == EFishingState::CatchScreen)
+	{
+		Set = EPromptSet::Catch;
+	}
+	else if (bOnBoat)
+	{
+		Set = EPromptSet::BoatLeave;
+	}
+	else if (bNearDock && bHasBoat && State == EFishingState::Idle)
+	{
+		Set = EPromptSet::BoatBoard;
+	}
+	else if (State == EFishingState::Charging || State == EFishingState::Idle
+		|| State == EFishingState::LureInWater || State == EFishingState::LureInFlight
+		|| State == EFishingState::LureLanded)
+	{
+		Set = (State == EFishingState::Idle || State == EFishingState::LureLanded) ? EPromptSet::Idle : EPromptSet::None;
+		if (State == EFishingState::Charging)
+		{
+			Set = EPromptSet::None; // cast power bar replaces prompt
+		}
+	}
+	else
+	{
+		Set = EPromptSet::None;
+	}
+
+	const int32 Sig = static_cast<int32>(Set) * 10 + (FPikeUITheme::PrefersGamepad() ? 1 : 0);
+	if (Sig == LastPromptSignature && Set != EPromptSet::Fight)
+	{
+		Key0->TickLocal(0.f);
+		Key1->TickLocal(0.f);
+		Key2->TickLocal(0.f);
+		return;
+	}
+	LastPromptSignature = Sig;
+
+	auto ShowN = [&](int32 N)
+	{
+		Key0->SetVisibility(N > 0 ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		Key1->SetVisibility(N > 1 ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		Key2->SetVisibility(N > 2 ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		CommandBarBox->SetVisibility(N > 0 ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	};
+
+	switch (Set)
+	{
+	case EPromptSet::Idle:
+		Key0->SetAction(SPikeKeyCap::EAction::CastHold);
+		Key0->SetAccent(FPikeUITheme::TextPrimary());
+		Key0->SetPulse(false);
+		ShowN(1);
+		break;
+	case EPromptSet::Bite:
+		Key0->SetAction(SPikeKeyCap::EAction::Hook);
+		Key0->SetAccent(FPikeUITheme::Warning());
+		Key0->SetPulse(true);
+		ShowN(1);
+		break;
+	case EPromptSet::Fight:
+		Key0->SetAction(SPikeKeyCap::EAction::Reel);
+		Key0->SetAccent(FPikeUITheme::TextPrimary());
+		Key0->SetPulse(false);
+		Key1->SetAction(SPikeKeyCap::EAction::PayOut);
+		Key1->SetAccent(FPikeUITheme::TextPrimary());
+		Key1->SetPulse(false);
+		Key2->SetAction(SPikeKeyCap::EAction::Counter);
+		Key2->SetAccent(FPikeUITheme::TextPrimary());
+		Key2->SetPulse(false);
+		ShowN(3);
+		break;
+	case EPromptSet::Catch:
+		Key0->SetAction(SPikeKeyCap::EAction::Sell);
+		Key1->SetAction(SPikeKeyCap::EAction::Trophy);
+		Key2->SetAction(SPikeKeyCap::EAction::Release);
+		Key0->SetAccent(FPikeUITheme::Accent());
+		Key1->SetAccent(FPikeUITheme::TextPrimary());
+		Key2->SetAccent(FPikeUITheme::TextSecondary());
+		Key0->SetPulse(false);
+		Key1->SetPulse(false);
+		Key2->SetPulse(false);
+		ShowN(3);
+		break;
+	case EPromptSet::BoatLeave:
+		Key0->SetAction(SPikeKeyCap::EAction::LeaveBoat);
+		Key0->SetAccent(FPikeUITheme::TextPrimary());
+		Key0->SetPulse(false);
+		ShowN(1);
+		break;
+	case EPromptSet::BoatBoard:
+		Key0->SetAction(SPikeKeyCap::EAction::BoardBoat);
+		Key0->SetAccent(FPikeUITheme::TextPrimary());
+		Key0->SetPulse(false);
+		ShowN(1);
+		break;
+	default:
+		ShowN(0);
+		break;
+	}
+
+	Key0->TickLocal(0.f);
+	Key1->TickLocal(0.f);
+	Key2->TickLocal(0.f);
+}
+
+void UFishingHUDWidget::UpdateCastPower(UFishingComponent* Comp, float DeltaTime)
+{
+	if (!CastPowerBox.IsValid() || !CastPowerBar.IsValid() || !CastPowerText.IsValid())
+	{
+		return;
+	}
+
+	const bool bCharging = Comp && Comp->GetState() == EFishingState::Charging;
+	if (bCharging)
+	{
+		CastAppear.Show();
+		CastFadeOut = 0.f;
+		LastCastPower = Comp->GetCastPower01();
+	}
+	else if (CastAppear.IsVisible() || CastAppear.Target > 0.f)
+	{
+		if (CastFadeOut <= 0.f)
+		{
+			CastFadeOut = 0.2f;
+		}
+		CastFadeOut -= DeltaTime;
+		if (CastFadeOut <= 0.f)
+		{
+			CastAppear.Hide();
+		}
+	}
+
+	const float A = CastAppear.Tick(DeltaTime);
+	if (A <= 0.01f)
+	{
+		CastPowerBox->SetVisibility(EVisibility::Collapsed);
+		return;
+	}
+	CastPowerBox->SetVisibility(EVisibility::HitTestInvisible);
+	CastPowerBox->SetRenderOpacity(A);
+
+	const float Power = bCharging ? Comp->GetCastPower01() : LastCastPower;
+	CastPowerBar->SetValue(Power);
+	CastPowerText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Power * 100.f))));
+}
+
+void UFishingHUDWidget::UpdateFightVisuals(UFishingComponent* Comp, float DeltaTime)
+{
+	const bool bFighting = Comp && Comp->GetState() == EFishingState::Fighting;
+	if (bFighting)
+	{
+		FightAppear.Show();
+		FightHideElapsed = 0.f;
+		bFightWasVisible = true;
+	}
+	else if (bFightWasVisible)
+	{
+		FightAppear.Hide();
+		FightHideElapsed += DeltaTime;
+		if (!FightAppear.IsVisible())
+		{
+			bFightWasVisible = false;
+		}
+	}
+
+	const float A = FightAppear.Tick(DeltaTime);
+	const bool bShow = A > 0.01f;
+
+	if (FightRoot.IsValid())
+	{
+		FightRoot->SetVisibility(bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		FightRoot->SetRenderOpacity(A);
+	}
+
+	if (DistanceBox.IsValid())
+	{
+		DistanceBox->SetVisibility(bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		DistanceBox->SetRenderOpacity(A);
+	}
+	if (!bShow || !Comp)
+	{
+		if (LeftArrow.IsValid())
+		{
+			LeftArrow->SetVisibility(EVisibility::Collapsed);
+		}
+		if (RightArrow.IsValid())
+		{
+			RightArrow->SetVisibility(EVisibility::Collapsed);
+		}
+		return;
+	}
+
+	const float Tension = FMath::Clamp(Comp->FightTension, 0.f, 1.f);
+	if (TensionBar.IsValid())
+	{
+		TensionBar->SetValue(Tension);
+	}
+
+	const bool bWarn = Comp->bFightWarning || Tension > 0.85f;
+	if (TensionWarnIcon.IsValid())
+	{
+		if (bWarn)
+		{
+			const float Pulse = TensionPulse.Tick(DeltaTime);
+			FLinearColor C = FPikeUITheme::Danger();
+			C.A = 0.45f + 0.55f * Pulse;
+			TensionWarnIcon->SetColor(C);
+			TensionWarnIcon->SetVisibility(EVisibility::HitTestInvisible);
+		}
+		else
+		{
+			TensionWarnIcon->SetVisibility(EVisibility::Collapsed);
+		}
+	}
+
+	if (LineOutKey.IsValid())
+	{
+		const bool bLineOut = Comp->bLineOutHeld;
+		LineOutKey->SetVisibility(bLineOut ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		LineOutKey->SetPulse(bLineOut);
+		LineOutKey->TickLocal(DeltaTime);
+	}
+
+	if (StaminaBar.IsValid())
+	{
+		StaminaBar->SetValue(FMath::Clamp(Comp->FightStamina, 0.f, 1.f));
+	}
+
+	const float DistM = Comp->GetFightDistanceCm() / 100.f;
+	if (DistanceText.IsValid())
+	{
+		DistanceText->SetText(FText::FromString(FString::Printf(TEXT("%.1f m"), DistM)));
+	}
+	if (DistanceBar.IsValid())
+	{
+		// Closer to shore = fuller
+		DistanceBar->SetValue(FMath::Clamp(1.f - Comp->FightDistanceAlpha, 0.f, 1.f));
+	}
+
+	// Side arrows
+	const bool bModern = Comp->bFightModern;
+	if (bModern && LeftArrow.IsValid() && RightArrow.IsValid())
+	{
+		const bool bLeft = Comp->FightFishSide < 0.f;
+		const float Side = Comp->GetSidePressureAxis();
+		const bool bCorrect = (Side * Comp->FightFishSide) < -0.15f;
+		FLinearColor Col = bCorrect ? FPikeUITheme::Accent() : FPikeUITheme::Warning();
+		const float Pulse = TensionPulse.Peek();
+		Col.A = bCorrect ? 0.55f : (0.55f + 0.45f * Pulse);
+		const float Scale = bCorrect ? 0.7f : 1.f;
+
+		LeftArrow->SetVisibility(bLeft ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		RightArrow->SetVisibility(bLeft ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+		LeftArrow->SetColorAndOpacity(FSlateColor(Col));
+		RightArrow->SetColorAndOpacity(FSlateColor(Col));
+		LeftArrow->SetRenderTransform(FSlateRenderTransform(Scale));
+		RightArrow->SetRenderTransform(FSlateRenderTransform(Scale));
+		LeftArrow->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+		RightArrow->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+	}
+	else
+	{
+		LeftArrow->SetVisibility(EVisibility::Collapsed);
+		RightArrow->SetVisibility(EVisibility::Collapsed);
+	}
+}
+
+void UFishingHUDWidget::UpdateBanners(float DeltaTime)
+{
 	UFishingComponent* Comp = FishingComponent.Get();
 	UCatchEffectsComponent* Fx = nullptr;
 	if (Comp)
@@ -240,155 +711,101 @@ void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		}
 	}
 
-	if (BiteHintBox.IsValid() && BiteHintText.IsValid())
+	// Bite / FISH ON uses CatchEffects bite hint, but command bar already shows Hook!.
+	// Keep a soft centered FISH ON while biting.
+	const bool bBite = Fx && Fx->IsBiteHintVisible();
+	if (BiteHintBox.IsValid())
 	{
-		const bool bShowBite = Fx && Fx->IsBiteHintVisible();
-		BiteHintBox->SetVisibility(bShowBite ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		BiteHintBox->SetVisibility(bBite ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		if (bBite && BiteHintText.IsValid())
+		{
+			const float Pulse = BitePulse.Tick(DeltaTime);
+			FLinearColor C = FPikeUITheme::Warning();
+			C.A = 0.65f + 0.35f * Pulse;
+			BiteHintText->SetColorAndOpacity(FSlateColor(C));
+		}
 	}
 
-	if (CatchBannerBox.IsValid() && CatchBannerTitle.IsValid() && CatchBannerDetail.IsValid())
+	const bool bBanner = Fx && Fx->GetBanner().bVisible;
+	if (bBanner && !bBannerWasVisible)
 	{
-		if (Fx && Fx->GetBanner().bVisible)
+		BannerAppear.HideImmediate();
+		BannerAppear.Show();
+	}
+	bBannerWasVisible = bBanner;
+	if (!bBanner)
+	{
+		BannerAppear.Hide();
+	}
+
+	const float A = BannerAppear.Tick(DeltaTime);
+	if (CatchBannerBox.IsValid())
+	{
+		if (A <= 0.01f || !bBanner)
+		{
+			CatchBannerBox->SetVisibility(EVisibility::Collapsed);
+		}
+		else
 		{
 			const FCatchBannerState& Banner = Fx->GetBanner();
 			CatchBannerTitle->SetText(Banner.Title);
 			CatchBannerTitle->SetColorAndOpacity(FSlateColor(Banner.Color));
 			CatchBannerDetail->SetText(Banner.Detail);
 			CatchBannerDetail->SetColorAndOpacity(FSlateColor(Banner.Color));
+
+			FName Icon = FName(TEXT("set_meal"));
+			if (Banner.Title.EqualTo(NSLOCTEXT("FishingHUD", "FishEscaped", "Fish escaped")))
+			{
+				Icon = FName(TEXT("phishing"));
+			}
+			else if (Banner.Title.EqualTo(NSLOCTEXT("FishingHUD", "LineSnapped", "Line snapped")))
+			{
+				Icon = FName(TEXT("bolt"));
+			}
+			else if (Banner.Title.EqualTo(NSLOCTEXT("FishingHUD", "CaughtTitle", "CAUGHT!")))
+			{
+				Icon = FName(TEXT("set_meal"));
+			}
+			if (BannerIcon.IsValid())
+			{
+				BannerIcon->SetIcon(Icon);
+				BannerIcon->SetColor(Banner.Color);
+			}
+
 			CatchBannerBox->SetVisibility(EVisibility::HitTestInvisible);
-		}
-		else
-		{
-			CatchBannerBox->SetVisibility(EVisibility::Collapsed);
-		}
-	}
-
-	if (!Comp || !TensionBar.IsValid() || !PanelBox.IsValid())
-	{
-		if (PanelBox.IsValid())
-		{
-			PanelBox->SetVisibility(EVisibility::Collapsed);
-		}
-		return;
-	}
-
-	const EFishingState State = Comp->GetState();
-	const bool bFighting = State == EFishingState::Fighting;
-	const bool bCharging = State == EFishingState::Charging;
-	const bool bResult =
-		State == EFishingState::LineBroken
-		|| State == EFishingState::FishLost;
-
-	if (!bFighting && !bResult && !bCharging)
-	{
-		PanelBox->SetVisibility(EVisibility::Collapsed);
-		return;
-	}
-
-	PanelBox->SetVisibility(EVisibility::HitTestInvisible);
-
-	if (CastPowerBox.IsValid())
-	{
-		CastPowerBox->SetVisibility(bCharging ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
-	}
-	if (FightBarsBox.IsValid())
-	{
-		FightBarsBox->SetVisibility((bFighting || bResult) ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
-	}
-
-	if (bCharging && CastPowerBar.IsValid() && CastPowerText.IsValid())
-	{
-		const float Power = Comp->GetCastPower01();
-		CastPowerBar->SetPercent(FMath::Clamp(Power, 0.f, 1.f));
-		CastPowerText->SetText(FText::Format(
-			NSLOCTEXT("FishingHUD", "CastPowerFmt", "Cast power: {0}%"),
-			FText::AsNumber(FMath::RoundToInt(Power * 100.f))));
-	}
-
-	if (!bFighting && !bResult)
-	{
-		if (ResultText.IsValid())
-		{
-			ResultText->SetVisibility(EVisibility::Collapsed);
-		}
-		return;
-	}
-
-	const float Tension = Comp->FightTension;
-	TensionBar->SetPercent(FMath::Clamp(Tension, 0.f, 1.f));
-	FLinearColor TensionColor = FLinearColor::Green;
-	if (Comp->bFightWarning || Tension > 0.9f)
-	{
-		TensionColor = FLinearColor::Red;
-	}
-	else if (Comp->bFightInSafeZone)
-	{
-		TensionColor = FLinearColor(0.25f, 0.95f, 0.35f);
-	}
-	else if (Tension > 0.75f || Tension < 0.30f)
-	{
-		TensionColor = FLinearColor(1.f, 0.85f, 0.1f);
-	}
-	TensionBar->SetFillColorAndOpacity(FSlateColor(TensionColor));
-
-	StaminaBar->SetPercent(FMath::Clamp(Comp->FightStamina, 0.f, 1.f));
-	DistanceBar->SetPercent(FMath::Clamp(1.f - Comp->FightDistanceAlpha, 0.f, 1.f));
-
-	if (DragText.IsValid())
-	{
-		if (Comp->bFightModern)
-		{
-			FString Status = TEXT("Drag: auto");
-			if (Comp->bLineOutHeld)
-			{
-				Status = TEXT("Paying out line");
-			}
-			else if (Comp->bReelHeld)
-			{
-				Status = TEXT("Reeling");
-			}
-			if (Comp->bFightInSafeZone)
-			{
-				Status += TEXT("  |  SAFE ZONE");
-			}
-			DragText->SetText(FText::FromString(Status));
-		}
-		else
-		{
-			DragText->SetText(FText::FromString(FString::Printf(TEXT("Drag: %.0f%%"), Comp->DragSetting * 100.f)));
+			CatchBannerBox->SetRenderOpacity(A);
+			CatchBannerBox->SetRenderTransform(FSlateRenderTransform(BannerAppear.Scale()));
+			CatchBannerBox->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
 		}
 	}
+}
 
-	if (DirectionText.IsValid())
+void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	FPikeUITheme::EnsureInitialized();
+
+	if (APlayerController* PC = GetOwningPlayer())
 	{
-		if (Comp->bFightModern && bFighting)
-		{
-			const TCHAR* Arrow = (Comp->FightFishSide < 0.f) ? TEXT("<  FISH  <") : TEXT(">  FISH  >");
-			DirectionText->SetText(FText::FromString(Arrow));
-			DirectionText->SetVisibility(EVisibility::Visible);
-		}
-		else
-		{
-			DirectionText->SetVisibility(EVisibility::Collapsed);
-		}
+		FPikeUITheme::UpdateInputDeviceFromController(PC);
 	}
 
-	if (HintText.IsValid())
-	{
-		if (Comp->bFightModern)
-		{
-			HintText->SetText(NSLOCTEXT("FishingHUD", "ModernHint", "Hold LMB: reel   RMB: pay out   A/D: counter"));
-		}
-		else
-		{
-			HintText->SetText(FText::FromString(TEXT("Reel: hold R   Drag: E/Q or Mouse Wheel / D-pad")));
-		}
-	}
+	UFishingComponent* Comp = FishingComponent.Get();
+	RebuildCommandPrompts(Comp);
+	UpdateCastPower(Comp, InDeltaTime);
+	UpdateFightVisuals(Comp, InDeltaTime);
+	UpdateBanners(InDeltaTime);
 
-	if (ResultText.IsValid())
+	if (Key0.IsValid())
 	{
-		// Large catch/loss banners live in CatchBannerBox; keep fight ResultText collapsed.
-		ResultText->SetText(FText::GetEmpty());
-		ResultText->SetVisibility(EVisibility::Collapsed);
+		Key0->TickLocal(InDeltaTime);
+	}
+	if (Key1.IsValid())
+	{
+		Key1->TickLocal(InDeltaTime);
+	}
+	if (Key2.IsValid())
+	{
+		Key2->TickLocal(InDeltaTime);
 	}
 }

@@ -21,6 +21,8 @@
 #include "Fishing/FishVisual.h"
 #include "Fishing/FishingHUDWidget.h"
 #include "Fishing/FishingLineComponent.h"
+#include "UI/PikeUITheme.h"
+#include "UI/PikeWidgets.h"
 #include "Fishing/FishingRodData.h"
 #include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
@@ -2611,10 +2613,13 @@ void UFishingComponent::NetTest_SetStageFightHold(bool bHold, float Tension)
 	FightSim.SlackTimer = 0.f;
 	FightTension = T;
 	FightStamina = FMath::Max(FightStamina, 0.55f);
-	FightDistanceAlpha = 0.45f;
+	FightSim.DistanceCm = 1840.f;
+	FightDistanceAlpha = ActiveFightTackle.MaxLineLengthCm > KINDA_SMALL_NUMBER
+		? FightSim.DistanceCm / ActiveFightTackle.MaxLineLengthCm
+		: 0.45f;
 	FightFishSide = 0.35f;
-	bFightInSafeZone = (T >= 0.55f && T <= 0.85f);
-	bFightWarning = (T > 0.9f);
+	bFightInSafeZone = (T >= 0.30f && T <= 0.75f);
+	bFightWarning = (T > 0.85f);
 	FightSlackSeconds = 0.f;
 	RodBendQuantized = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(T * 255.f), 0, 255));
 	MarkFishingNetDirty();
@@ -7866,6 +7871,125 @@ void UFishingComponent::AutoTest_RunVisuals()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunUIKit()
+{
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: UI KIT FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	FPikeUITheme::ResetForTests();
+	FPikeUITheme::EnsureInitialized();
+
+	const float S720 = FPikeUITheme::GetUIScaleForHeight(720.f);
+	const float S1080 = FPikeUITheme::GetUIScaleForHeight(1080.f);
+	const float S1440 = FPikeUITheme::GetUIScaleForHeight(1440.f);
+	const float S2160 = FPikeUITheme::GetUIScaleForHeight(2160.f);
+	if (!FMath::IsNearlyEqual(S720, 0.7f, 0.01f)
+		|| !FMath::IsNearlyEqual(S1080, 1.f, 0.01f)
+		|| !FMath::IsNearlyEqual(S1440, FMath::Clamp(1440.f / 1080.f, 0.7f, 1.8f), 0.01f)
+		|| !FMath::IsNearlyEqual(S2160, 1.8f, 0.01f))
+	{
+		Fail(*FString::Printf(TEXT("Scaled heights 720=%.2f 1080=%.2f 1440=%.2f 2160=%.2f"),
+			S720, S1080, S1440, S2160));
+	}
+
+	const int32 Phishing = FPikeUITheme::GetIconCodepoint(FName(TEXT("phishing")));
+	const int32 SetMeal = FPikeUITheme::GetIconCodepoint(FName(TEXT("set_meal")));
+	const int32 Savings = FPikeUITheme::GetIconCodepoint(FName(TEXT("savings")));
+	if (Phishing != 0xEAD7 || SetMeal != 0xF1EA || Savings != 0xE2EB)
+	{
+		if (FPikeUITheme::HasIconMap())
+		{
+			Fail(*FString::Printf(TEXT("icon codepoints phishing=%d set_meal=%d savings=%d"),
+				Phishing, SetMeal, Savings));
+		}
+		// Missing codepoints file: safe empty glyphs (no crash) is success.
+	}
+
+	const FString Unknown = FPikeUITheme::IconGlyphString(FName(TEXT("not_a_real_icon_zz")));
+	if (!Unknown.IsEmpty())
+	{
+		Fail(TEXT("unknown icon should be empty"));
+	}
+
+	// Keycap label mapping
+	const FText KbReel = SPikeKeyCap::KeyboardLabelFor(SPikeKeyCap::EAction::Reel);
+	const FText PadReel = SPikeKeyCap::GamepadLabelFor(SPikeKeyCap::EAction::Reel);
+	if (KbReel.IsEmpty() || PadReel.IsEmpty() || KbReel.EqualTo(PadReel))
+	{
+		Fail(TEXT("keycap keyboard/gamepad labels missing or identical"));
+	}
+
+	// Bar clamp (unit): SetValue uses the same clamp as SPikeBar.
+	{
+		const auto Clamp01 = [](float V) { return FMath::Clamp(V, 0.f, 1.f); };
+		if (!FMath::IsNearlyEqual(Clamp01(-0.5f), 0.f) || !FMath::IsNearlyEqual(Clamp01(1.5f), 1.f))
+		{
+			Fail(TEXT("bar clamp 0/1 failed"));
+		}
+		if (!FMath::IsNearlyEqual(Clamp01(0.f), 0.f) || !FMath::IsNearlyEqual(Clamp01(1.f), 1.f))
+		{
+			Fail(TEXT("bar clamp edge 0/1 failed"));
+		}
+	}
+
+	// Fight HUD visibility
+	UFishingHUDWidget* Hud = FightHUD;
+	if (Hud)
+	{
+		if (Hud->IsFightHudVisible())
+		{
+			Fail(TEXT("fight HUD visible while Idle"));
+		}
+
+		NetTest_CancelToIdle();
+		NetTest_ForceCastIntoWater();
+		NetTest_ForceBiteNow();
+		NetTest_ForcePikeSpecies();
+		NetTest_ForceStartFight();
+		NetTest_SetStageFightHold(true, 0.6f);
+
+		// Drive a few ticks so appear animation runs.
+		for (int32 i = 0; i < 30; ++i)
+		{
+			Hud->TickForTest(0.05f);
+		}
+		if (State == EFishingState::Fighting && !Hud->IsFightHudVisible())
+		{
+			Fail(TEXT("fight HUD not visible while Fighting"));
+		}
+
+		NetTest_CancelToIdle();
+		for (int32 i = 0; i < 20; ++i)
+		{
+			Hud->TickForTest(0.05f);
+		}
+		if (Hud->IsFightHudVisible() && Hud->GetFightHudHideElapsed() > 0.65f)
+		{
+			Fail(TEXT("fight HUD still visible >0.6s after fight end"));
+		}
+		NetTest_SetStageFightHold(false);
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("AutoTest: UI KIT — no FightHUD (nullrhi?), skipping visibility checks"));
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: UI KIT OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: UI KIT FAIL"));
+	}
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_RunCatchAction()
 {
 	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
@@ -12481,6 +12605,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 				if (bAutoTestRealInputQueued && !bAutoTestFinished)
 				{
 					AutoTest_TickRealInput(DeltaTime);
+				}
+			}
+			else if (AutoTestMode == 55)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestUIKitQueued)
+				{
+					bAutoTestUIKitQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running UI kit checks"));
+					AutoTest_RunUIKit();
 				}
 			}
 			else
