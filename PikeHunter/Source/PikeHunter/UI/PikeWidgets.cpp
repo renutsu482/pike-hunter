@@ -2,6 +2,7 @@
 
 #include "UI/PikeWidgets.h"
 #include "UI/PikeUITheme.h"
+#include "InputCoreTypes.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -181,7 +182,7 @@ void SPikeKeyCap::Construct(const FArguments& InArgs)
 			.Padding(FMargin(PadX, PadY))
 			[
 				SAssignNew(KeyText, STextBlock)
-				.Font(FPikeUITheme::FontHeading(FPikeUITheme::SecondaryPx))
+				.Font(FPikeUITheme::FontNumber(FPikeUITheme::SecondaryPx))
 				.ColorAndOpacity(FSlateColor(Accent))
 			]
 		]
@@ -453,4 +454,328 @@ void SPikeIcon::SetSize1080(float InSize)
 	{
 		Glyph->SetFont(FPikeUITheme::FontIcon(Size1080));
 	}
+}
+
+// ---- SPikeSignalBars ----
+
+void SPikeSignalBars::Construct(const FArguments& InArgs)
+{
+	FPikeUITheme::EnsureInitialized();
+	Color = InArgs._Color.A > 0.f ? InArgs._Color : FPikeUITheme::Accent();
+	Filled = FMath::Clamp(InArgs._Filled, 0, 3);
+
+	const float Gap = FPikeUITheme::Scaled(3.f);
+	const float W = FPikeUITheme::Scaled(5.f);
+	auto MakeBar = [&](float Height1080, TSharedPtr<SBorder>& Out) -> TSharedRef<SWidget>
+	{
+		return SNew(SBox)
+			.WidthOverride(W)
+			.HeightOverride(FPikeUITheme::Scaled(Height1080))
+			.VAlign(VAlign_Bottom)
+			[
+				SAssignNew(Out, SBorder)
+				.BorderImage(&FPikeUITheme::WhiteBrush())
+				.BorderBackgroundColor(FSlateColor(Color))
+			];
+	};
+
+	ChildSlot
+	[
+		SNew(SBox)
+		.HeightOverride(FPikeUITheme::Scaled(16.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(0.f, 0.f, Gap, 0.f)
+			[
+				MakeBar(6.f, Bar0)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(0.f, 0.f, Gap, 0.f)
+			[
+				MakeBar(11.f, Bar1)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)
+			[
+				MakeBar(16.f, Bar2)
+			]
+		]
+	];
+
+	SetFilled(Filled, Color);
+}
+
+void SPikeSignalBars::SetFilled(int32 InFilled, const FLinearColor& InColor)
+{
+	Filled = FMath::Clamp(InFilled, 0, 3);
+	Color = InColor;
+	auto Paint = [&](const TSharedPtr<SBorder>& B, bool bOn)
+	{
+		if (!B.IsValid())
+		{
+			return;
+		}
+		FLinearColor C = Color;
+		if (!bOn)
+		{
+			C = FLinearColor(1.f, 1.f, 1.f, 0.18f);
+		}
+		B->SetBorderBackgroundColor(FSlateColor(C));
+	};
+	Paint(Bar0, Filled >= 1);
+	Paint(Bar1, Filled >= 2);
+	Paint(Bar2, Filled >= 3);
+}
+
+// ---- SPikeToast ----
+
+void SPikeToast::Construct(const FArguments& InArgs)
+{
+	FPikeUITheme::EnsureInitialized();
+	ChildSlot
+	[
+		SAssignNew(RootBorder, SBorder)
+		.BorderImage(&FPikeUITheme::PanelFillBrush())
+		.BorderBackgroundColor(FSlateColor(FPikeUITheme::PanelBg()))
+		.Padding(FMargin(FPikeUITheme::Scaled(14.f), FPikeUITheme::Scaled(10.f)))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(8.f), 0.f)
+			[
+				SAssignNew(IconText, STextBlock)
+				.Font(FPikeUITheme::FontIcon(FPikeUITheme::BodyPx))
+				.ColorAndOpacity(FSlateColor(FPikeUITheme::Accent()))
+				.Visibility(EVisibility::Collapsed)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SAssignNew(LabelText, STextBlock)
+				.Font(FPikeUITheme::FontBody(FPikeUITheme::BodyPx))
+				.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+			]
+		]
+	];
+}
+
+void SPikeToast::SetContent(const FText& Line, FName OptionalIcon, const FLinearColor& Accent)
+{
+	if (LabelText.IsValid())
+	{
+		LabelText->SetText(Line);
+		LabelText->SetColorAndOpacity(FSlateColor(Accent.A > 0.f ? Accent : FPikeUITheme::TextPrimary()));
+	}
+	if (IconText.IsValid())
+	{
+		if (OptionalIcon.IsNone())
+		{
+			IconText->SetVisibility(EVisibility::Collapsed);
+		}
+		else
+		{
+			IconText->SetText(FPikeUITheme::IconGlyph(OptionalIcon));
+			IconText->SetColorAndOpacity(FSlateColor(Accent.A > 0.f ? Accent : FPikeUITheme::Accent()));
+			IconText->SetVisibility(EVisibility::HitTestInvisible);
+		}
+	}
+}
+
+void SPikeToast::SetOpacity(float Alpha)
+{
+	SetRenderOpacity(FMath::Clamp(Alpha, 0.f, 1.f));
+}
+
+// ---- SPikeCatchDecisionRow ----
+
+void SPikeCatchDecisionRow::Construct(const FArguments& InArgs)
+{
+	FPikeUITheme::EnsureInitialized();
+	OnChosen = InArgs._OnChosen;
+	bEnabled = InArgs._bEnabled;
+	bSelected = InArgs._bSelected;
+
+	ChildSlot
+	[
+		SAssignNew(Root, SBorder)
+		.BorderImage(&FPikeUITheme::ChipFillBrush())
+		.BorderBackgroundColor(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.06f)))
+		.Padding(FMargin(FPikeUITheme::Scaled(12.f), FPikeUITheme::Scaled(10.f)))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(10.f), 0.f)
+				[
+					SNew(SBorder)
+					.BorderImage(&FPikeUITheme::KeyCapFillBrush())
+					.BorderBackgroundColor(FSlateColor(FLinearColor(0.15f, 0.22f, 0.28f, 0.92f)))
+					.Padding(FMargin(FPikeUITheme::Scaled(8.f), FPikeUITheme::Scaled(3.f)))
+					[
+						SAssignNew(KeyText, STextBlock)
+						.Text(InArgs._KeyLabel)
+						.Font(FPikeUITheme::FontNumber(FPikeUITheme::SecondaryPx))
+						.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+				[
+					SAssignNew(TitleText, STextBlock)
+					.Text(InArgs._Title)
+					.Font(FPikeUITheme::FontBody(FPikeUITheme::EmphasisPx))
+					.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(4.f), 0.f)
+					[
+						SAssignNew(RewardIconText, STextBlock)
+						.Text(FPikeUITheme::IconGlyph(InArgs._RewardIcon))
+						.Font(FPikeUITheme::FontIcon(FPikeUITheme::BodyPx))
+						.ColorAndOpacity(FSlateColor(FPikeUITheme::Accent()))
+						.Visibility(InArgs._RewardIcon.IsNone() ? EVisibility::Collapsed : EVisibility::HitTestInvisible)
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						SAssignNew(RewardText, STextBlock)
+						.Text(InArgs._Reward)
+						.Font(FPikeUITheme::FontNumber(FPikeUITheme::EmphasisPx))
+						.ColorAndOpacity(FSlateColor(FPikeUITheme::Accent()))
+					]
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(4.f), 0.f, 0.f)
+			[
+				SAssignNew(DetailText, STextBlock)
+				.Text(InArgs._Detail)
+				.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+				.ColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()))
+				.AutoWrapText(true)
+			]
+		]
+	];
+
+	RefreshChrome();
+}
+
+void SPikeCatchDecisionRow::SetKeyLabel(const FText& InKey)
+{
+	if (KeyText.IsValid())
+	{
+		KeyText->SetText(InKey);
+	}
+}
+
+void SPikeCatchDecisionRow::SetTitle(const FText& InTitle)
+{
+	if (TitleText.IsValid())
+	{
+		TitleText->SetText(InTitle);
+	}
+}
+
+void SPikeCatchDecisionRow::SetReward(const FText& InReward, FName Icon)
+{
+	if (RewardText.IsValid())
+	{
+		RewardText->SetText(InReward);
+	}
+	if (RewardIconText.IsValid())
+	{
+		if (Icon.IsNone())
+		{
+			RewardIconText->SetVisibility(EVisibility::Collapsed);
+		}
+		else
+		{
+			RewardIconText->SetText(FPikeUITheme::IconGlyph(Icon));
+			RewardIconText->SetVisibility(EVisibility::HitTestInvisible);
+		}
+	}
+}
+
+void SPikeCatchDecisionRow::SetDetail(const FText& InDetail, bool bError)
+{
+	bDetailError = bError;
+	if (DetailText.IsValid())
+	{
+		DetailText->SetText(InDetail);
+		DetailText->SetColorAndOpacity(FSlateColor(bError ? FPikeUITheme::Danger() : FPikeUITheme::TextSecondary()));
+	}
+}
+
+void SPikeCatchDecisionRow::SetEnabled(bool bInEnabled)
+{
+	bEnabled = bInEnabled;
+	RefreshChrome();
+}
+
+void SPikeCatchDecisionRow::SetSelected(bool bInSelected)
+{
+	bSelected = bInSelected;
+	RefreshChrome();
+}
+
+void SPikeCatchDecisionRow::RefreshChrome()
+{
+	if (!Root.IsValid())
+	{
+		return;
+	}
+	FLinearColor Bg(1.f, 1.f, 1.f, 0.06f);
+	if (!bEnabled)
+	{
+		Bg = FLinearColor(1.f, 1.f, 1.f, 0.03f);
+	}
+	else if (bHovered || bSelected)
+	{
+		Bg = FLinearColor(1.f, 1.f, 1.f, 0.14f);
+	}
+	Root->SetBorderBackgroundColor(FSlateColor(Bg));
+
+	const FLinearColor Primary = bEnabled ? FPikeUITheme::TextPrimary() : FPikeUITheme::TextSecondary();
+	const FLinearColor Accent = bEnabled ? FPikeUITheme::Accent() : FPikeUITheme::TextSecondary();
+	if (TitleText.IsValid())
+	{
+		TitleText->SetColorAndOpacity(FSlateColor(Primary));
+	}
+	if (KeyText.IsValid())
+	{
+		KeyText->SetColorAndOpacity(FSlateColor(Primary));
+	}
+	if (RewardText.IsValid())
+	{
+		RewardText->SetColorAndOpacity(FSlateColor(Accent));
+	}
+	if (RewardIconText.IsValid())
+	{
+		RewardIconText->SetColorAndOpacity(FSlateColor(Accent));
+	}
+	if (DetailText.IsValid())
+	{
+		DetailText->SetColorAndOpacity(FSlateColor(
+			bDetailError ? FPikeUITheme::Danger() : FPikeUITheme::TextSecondary()));
+	}
+}
+
+FReply SPikeCatchDecisionRow::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (bEnabled && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		OnChosen.ExecuteIfBound();
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+void SPikeCatchDecisionRow::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	SCompoundWidget::OnMouseEnter(MyGeometry, MouseEvent);
+	bHovered = true;
+	RefreshChrome();
+}
+
+void SPikeCatchDecisionRow::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	SCompoundWidget::OnMouseLeave(MouseEvent);
+	bHovered = false;
+	RefreshChrome();
 }

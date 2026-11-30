@@ -96,7 +96,7 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 
 	CastPowerText = SNew(STextBlock)
 		.Text(FText::FromString(TEXT("0%")))
-		.Font(FPikeUITheme::FontHeading(FPikeUITheme::TitlePx))
+		.Font(FPikeUITheme::FontNumber(FPikeUITheme::TitlePx))
 		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()));
 
 	CastPowerBox = SNew(SBox)
@@ -165,7 +165,7 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 
 	DistanceText = SNew(STextBlock)
 		.Text(FText::FromString(TEXT("0.0 m")))
-		.Font(FPikeUITheme::FontHeading(FPikeUITheme::DistancePx))
+		.Font(FPikeUITheme::FontNumber(FPikeUITheme::DistancePx))
 		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()));
 
 	DistanceBar = SNew(SPikeBar)
@@ -422,7 +422,7 @@ void UFishingHUDWidget::RebuildCommandPrompts(UFishingComponent* Comp)
 		}
 	}
 
-	enum class EPromptSet : uint8 { Idle, Bite, Fight, Catch, BoatLeave, BoatBoard, None };
+	enum class EPromptSet : uint8 { Idle, IdleBoat, Bite, Fight, BoatLeave, None };
 	EPromptSet Set = EPromptSet::Idle;
 	if (State == EFishingState::FishBiting)
 	{
@@ -434,32 +434,33 @@ void UFishingHUDWidget::RebuildCommandPrompts(UFishingComponent* Comp)
 	}
 	else if (State == EFishingState::CatchScreen)
 	{
-		Set = EPromptSet::Catch;
+		// Decisions live on the catch card — hide command bar.
+		Set = EPromptSet::None;
 	}
 	else if (bOnBoat)
 	{
 		Set = EPromptSet::BoatLeave;
 	}
-	else if (bNearDock && bHasBoat && State == EFishingState::Idle)
+	else if (State == EFishingState::Charging)
 	{
-		Set = EPromptSet::BoatBoard;
+		Set = EPromptSet::None; // cast power bar replaces prompt
 	}
-	else if (State == EFishingState::Charging || State == EFishingState::Idle
-		|| State == EFishingState::LureInWater || State == EFishingState::LureInFlight
-		|| State == EFishingState::LureLanded)
+	else if (State == EFishingState::Idle || State == EFishingState::LureLanded)
 	{
-		Set = (State == EFishingState::Idle || State == EFishingState::LureLanded) ? EPromptSet::Idle : EPromptSet::None;
-		if (State == EFishingState::Charging)
-		{
-			Set = EPromptSet::None; // cast power bar replaces prompt
-		}
+		Set = (bNearDock && bHasBoat) ? EPromptSet::IdleBoat : EPromptSet::Idle;
+	}
+	else if (State == EFishingState::LureInWater || State == EFishingState::LureInFlight)
+	{
+		Set = EPromptSet::None;
 	}
 	else
 	{
 		Set = EPromptSet::None;
 	}
 
-	const int32 Sig = static_cast<int32>(Set) * 10 + (FPikeUITheme::PrefersGamepad() ? 1 : 0);
+	const int32 Sig = static_cast<int32>(Set) * 10
+		+ (bNearDock ? 2 : 0)
+		+ (FPikeUITheme::PrefersGamepad() ? 1 : 0);
 	if (Sig == LastPromptSignature && Set != EPromptSet::Fight)
 	{
 		Key0->TickLocal(0.f);
@@ -483,7 +484,26 @@ void UFishingHUDWidget::RebuildCommandPrompts(UFishingComponent* Comp)
 		Key0->SetAction(SPikeKeyCap::EAction::CastHold);
 		Key0->SetAccent(FPikeUITheme::TextPrimary());
 		Key0->SetPulse(false);
-		ShowN(1);
+		Key1->SetCustom(
+			NSLOCTEXT("PikeUI", "Key_Tab", "Tab"),
+			NSLOCTEXT("PikeUI", "Act_Menu", "Menu"));
+		Key1->SetAccent(FPikeUITheme::TextSecondary());
+		Key1->SetPulse(false);
+		ShowN(2);
+		break;
+	case EPromptSet::IdleBoat:
+		Key0->SetAction(SPikeKeyCap::EAction::CastHold);
+		Key0->SetAccent(FPikeUITheme::TextPrimary());
+		Key0->SetPulse(false);
+		Key1->SetCustom(
+			NSLOCTEXT("PikeUI", "Key_Tab", "Tab"),
+			NSLOCTEXT("PikeUI", "Act_Menu", "Menu"));
+		Key1->SetAccent(FPikeUITheme::TextSecondary());
+		Key1->SetPulse(false);
+		Key2->SetAction(SPikeKeyCap::EAction::BoardBoat);
+		Key2->SetAccent(FPikeUITheme::TextPrimary());
+		Key2->SetPulse(false);
+		ShowN(3);
 		break;
 	case EPromptSet::Bite:
 		Key0->SetAction(SPikeKeyCap::EAction::Hook);
@@ -503,26 +523,8 @@ void UFishingHUDWidget::RebuildCommandPrompts(UFishingComponent* Comp)
 		Key2->SetPulse(false);
 		ShowN(3);
 		break;
-	case EPromptSet::Catch:
-		Key0->SetAction(SPikeKeyCap::EAction::Sell);
-		Key1->SetAction(SPikeKeyCap::EAction::Trophy);
-		Key2->SetAction(SPikeKeyCap::EAction::Release);
-		Key0->SetAccent(FPikeUITheme::Accent());
-		Key1->SetAccent(FPikeUITheme::TextPrimary());
-		Key2->SetAccent(FPikeUITheme::TextSecondary());
-		Key0->SetPulse(false);
-		Key1->SetPulse(false);
-		Key2->SetPulse(false);
-		ShowN(3);
-		break;
 	case EPromptSet::BoatLeave:
 		Key0->SetAction(SPikeKeyCap::EAction::LeaveBoat);
-		Key0->SetAccent(FPikeUITheme::TextPrimary());
-		Key0->SetPulse(false);
-		ShowN(1);
-		break;
-	case EPromptSet::BoatBoard:
-		Key0->SetAction(SPikeKeyCap::EAction::BoardBoat);
 		Key0->SetAccent(FPikeUITheme::TextPrimary());
 		Key0->SetPulse(false);
 		ShowN(1);

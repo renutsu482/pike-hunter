@@ -1,14 +1,18 @@
-// Pike Hunter - C++-only catch screen.
+// Pike Hunter - catch decision card.
 
 #include "Fishing/CatchScreenWidget.h"
+#include "Equipment/EquipmentCatalog.h"
 #include "Fishing/FishData.h"
 #include "Fishing/FishSpeciesCatalog.h"
 #include "Fishing/FishingComponent.h"
 #include "Fishing/FishingTypes.h"
+#include "Lake/LakeCatalog.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Progression/ProgressionData.h"
+#include "UI/PikeUITheme.h"
+#include "UI/PikeWidgets.h"
+#include "Weather/TimeWeatherSubsystem.h"
 #include "GameFramework/Actor.h"
-#include "Styling/CoreStyle.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SBorder.h"
@@ -21,31 +25,54 @@ namespace CatchScreenWidgetPrivate
 	{
 		switch (Rarity)
 		{
-		case EFishRarity::Uncommon:
-			return FLinearColor(0.2f, 0.85f, 0.25f);
-		case EFishRarity::Rare:
-			return FLinearColor(0.25f, 0.45f, 1.f);
-		case EFishRarity::Legendary:
-			return FLinearColor(1.f, 0.82f, 0.2f);
+		case EFishRarity::Uncommon: return FPikeUITheme::RarityUncommon();
+		case EFishRarity::Rare: return FPikeUITheme::RarityRare();
+		case EFishRarity::Legendary: return FPikeUITheme::RarityLegendary();
 		case EFishRarity::Common:
-		default:
-			return FLinearColor::White;
+		default: return FPikeUITheme::RarityCommon();
 		}
 	}
 
-	FString RarityName(EFishRarity Rarity)
+	FText RarityName(EFishRarity Rarity)
 	{
 		switch (Rarity)
 		{
-		case EFishRarity::Uncommon:
-			return TEXT("Uncommon");
-		case EFishRarity::Rare:
-			return TEXT("Rare");
-		case EFishRarity::Legendary:
-			return TEXT("Legendary");
+		case EFishRarity::Uncommon: return NSLOCTEXT("PikeUI", "RarityUncommon", "Uncommon");
+		case EFishRarity::Rare: return NSLOCTEXT("PikeUI", "RarityRare", "Rare");
+		case EFishRarity::Legendary: return NSLOCTEXT("PikeUI", "RarityLegendary", "Legendary");
 		case EFishRarity::Common:
-		default:
-			return TEXT("Common");
+		default: return NSLOCTEXT("PikeUI", "RarityCommon", "Common");
+		}
+	}
+
+	float EaseOutCubic(float T)
+	{
+		const float U = 1.f - T;
+		return 1.f - U * U * U;
+	}
+}
+
+void UCatchScreenWidget::CollectUnlocksAtLevel(int32 Level, TArray<FText>& OutNames)
+{
+	OutNames.Reset();
+	if (const UEquipmentCatalog* Equip = UEquipmentCatalog::Get())
+	{
+		for (const FEquipmentDef& Def : Equip->Items)
+		{
+			if (Def.RequiredLevel == Level && Def.Id != FName(TEXT("boat_none")))
+			{
+				OutNames.Add(Def.DisplayName);
+			}
+		}
+	}
+	if (const ULakeCatalog* Lakes = ULakeCatalog::Get())
+	{
+		for (const FLakeDef& Lake : Lakes->Lakes)
+		{
+			if (Lake.MinLevel == Level)
+			{
+				OutNames.Add(Lake.DisplayName);
+			}
 		}
 	}
 }
@@ -55,161 +82,280 @@ void UCatchScreenWidget::SetFishingComponent(UFishingComponent* InComponent)
 	FishingComponent = InComponent;
 }
 
+void UCatchScreenWidget::TickForTest(float DeltaTime)
+{
+	TickCard(DeltaTime);
+}
+
 void UCatchScreenWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-	// Never collapse the UUserWidget itself — Collapsed/Hidden stops NativeTick.
-	SetVisibility(ESlateVisibility::HitTestInvisible);
+	// SelfHitTestInvisible so decision rows receive mouse clicks.
+	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	FPikeUITheme::EnsureInitialized();
 }
 
 TSharedRef<SWidget> UCatchScreenWidget::RebuildWidget()
 {
-	// CAUGHT! lives on the fight HUD banner above this panel — avoid duplicate titles.
-	TitleText = SNew(STextBlock)
-		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor::White))
-		.Justification(ETextJustify::Center)
-		.Visibility(EVisibility::Collapsed);
-	TitleText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 28));
+	FPikeUITheme::EnsureInitialized();
+
+	RarityStripe = SNew(SBorder)
+		.BorderImage(&FPikeUITheme::WhiteBrush())
+		.BorderBackgroundColor(FSlateColor(FPikeUITheme::RarityCommon()))
+		[
+			SNew(SBox).HeightOverride(FPikeUITheme::Scaled(4.f))
+		];
 
 	SpeciesText = SNew(STextBlock)
 		.Text(FText::GetEmpty())
+		.Font(FPikeUITheme::FontHeading(FPikeUITheme::TitlePx))
 		.ColorAndOpacity(FSlateColor(FLinearColor::White))
-		.Justification(ETextJustify::Center);
-	SpeciesText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 22));
+		.AutoWrapText(true);
 
-	NewSpeciesText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("NEW SPECIES!")))
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.35f, 1.f, 0.55f)))
-		.Justification(ETextJustify::Center);
-	NewSpeciesText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 16));
+	BadgeChip = SNew(SPikeChip)
+		.Icon(NAME_None)
+		.Label(FText::GetEmpty())
+		.Color(FPikeUITheme::Accent());
 
-	PersonalBestText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("PERSONAL BEST!")))
-		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.85f, 0.25f)))
-		.Justification(ETextJustify::Center);
-	PersonalBestText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 16));
+	MetaText = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()));
 
 	LengthText = SNew(STextBlock)
 		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.9f, 0.9f)))
-		.Justification(ETextJustify::Center);
+		.Font(FPikeUITheme::FontNumber(FPikeUITheme::EmphasisPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()));
 
 	WeightText = SNew(STextBlock)
 		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.9f, 0.9f)))
-		.Justification(ETextJustify::Center);
+		.Font(FPikeUITheme::FontNumber(FPikeUITheme::EmphasisPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()));
 
-	RarityText = SNew(STextBlock)
-		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor::White))
-		.Justification(ETextJustify::Center);
-	RarityText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 18));
+	RarityChip = SNew(SPikeChip)
+		.Icon(NAME_None)
+		.Label(NSLOCTEXT("PikeUI", "RarityCommon", "Common"))
+		.Color(FPikeUITheme::RarityCommon());
 
-	SellText = SNew(STextBlock)
-		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.9f, 0.35f)))
-		.Justification(ETextJustify::Center);
+	SellRow = SNew(SPikeCatchDecisionRow)
+		.KeyLabel(NSLOCTEXT("PikeUI", "Key_F", "F"))
+		.Title(NSLOCTEXT("PikeUI", "Act_Sell", "Sell"))
+		.Reward(FText::GetEmpty())
+		.Detail(NSLOCTEXT("PikeUI", "SellDetail", "Sold for coins and XP"))
+		.bEnabled(true)
+		.OnChosen(SPikeCatchDecisionRow::FOnChosen::CreateUObject(this, &UCatchScreenWidget::ChooseSell));
 
-	TrophyText = SNew(STextBlock)
-		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.7f, 0.85f, 1.f)))
-		.Justification(ETextJustify::Center);
+	TrophyRow = SNew(SPikeCatchDecisionRow)
+		.KeyLabel(NSLOCTEXT("PikeUI", "Key_T", "T"))
+		.Title(NSLOCTEXT("PikeUI", "Act_Trophy", "Trophy"))
+		.Reward(FText::GetEmpty())
+		.Detail(NSLOCTEXT("PikeUI", "TrophyDetail", "Keep as a trophy"))
+		.bEnabled(true)
+		.OnChosen(SPikeCatchDecisionRow::FOnChosen::CreateUObject(this, &UCatchScreenWidget::ChooseTrophy));
 
-	ReleaseText = SNew(STextBlock)
-		.Text(FText::GetEmpty())
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.75f, 0.95f, 0.75f)))
-		.Justification(ETextJustify::Center);
+	ReleaseRow = SNew(SPikeCatchDecisionRow)
+		.KeyLabel(NSLOCTEXT("PikeUI", "Key_G", "G"))
+		.Title(NSLOCTEXT("PikeUI", "Act_Release", "Release"))
+		.Reward(FText::GetEmpty())
+		.Detail(NSLOCTEXT("PikeUI", "ReleaseDetail", "Back to the water for bonus XP"))
+		.bEnabled(true)
+		.OnChosen(SPikeCatchDecisionRow::FOnChosen::CreateUObject(this, &UCatchScreenWidget::ChooseRelease));
 
-	HintText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Sell: F / Y     Trophy: T / X     Release: G / B")))
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.85f, 0.85f)))
-		.Justification(ETextJustify::Center);
+	const float CardW = FPikeUITheme::Scaled(440.f);
+	const float Margin = FPikeUITheme::Scaled(28.f);
 
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
 		.VAlign(VAlign_Center)
-		.HAlign(HAlign_Center)
+		.HAlign(HAlign_Right)
+		.Padding(FMargin(0.f, 0.f, Margin, 0.f))
 		[
 			SAssignNew(PanelBox, SBox)
-			.WidthOverride(460.f)
+			.WidthOverride(CardW)
 			.Visibility(EVisibility::Collapsed)
 			[
-				SNew(SBorder)
-				.Padding(FMargin(24.f))
-				.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.7f))
+				SNew(SPikePanel)
+				.Padding(FMargin(0.f))
 				[
 					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+					+ SVerticalBox::Slot().AutoHeight()
 					[
-						TitleText.ToSharedRef()
+						RarityStripe.ToSharedRef()
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f)
+					+ SVerticalBox::Slot().AutoHeight().Padding(FPikeUITheme::Scaled(18.f))
 					[
-						SpeciesText.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
-					[
-						NewSpeciesText.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
-					[
-						PersonalBestText.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
-					[
-						LengthText.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
-					[
-						WeightText.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f)
-					[
-						RarityText.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f)
-					[
-						SellText.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
-					[
-						TrophyText.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
-					[
-						ReleaseText.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f)
-					[
-						HintText.ToSharedRef()
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SpeciesText.ToSharedRef()
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(6.f), 0.f, 0.f)
+						[
+							BadgeChip.ToSharedRef()
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(4.f), 0.f, 0.f)
+						[
+							MetaText.ToSharedRef()
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(14.f), 0.f, 0.f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(6.f), 0.f)
+								[
+									SNew(SPikeIcon)
+									.Icon(FName(TEXT("straighten")))
+									.Size1080(FPikeUITheme::EmphasisPx)
+									.Color(FPikeUITheme::TextSecondary())
+								]
+								+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+								[
+									LengthText.ToSharedRef()
+								]
+							]
+							+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(6.f), 0.f)
+								[
+									SNew(SPikeIcon)
+									.Icon(FName(TEXT("scale")))
+									.Size1080(FPikeUITheme::EmphasisPx)
+									.Color(FPikeUITheme::TextSecondary())
+								]
+								+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+								[
+									WeightText.ToSharedRef()
+								]
+							]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+							[
+								RarityChip.ToSharedRef()
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(16.f), 0.f, 0.f)
+						[
+							SellRow.ToSharedRef()
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(8.f), 0.f, 0.f)
+						[
+							TrophyRow.ToSharedRef()
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(8.f), 0.f, 0.f)
+						[
+							ReleaseRow.ToSharedRef()
+						]
 					]
 				]
 			]
 		];
 }
 
-void UCatchScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+void UCatchScreenWidget::ApplySlide(float Alpha01)
 {
-	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (!PanelBox.IsValid())
+	{
+		return;
+	}
+	const float Slide = FPikeUITheme::Scaled(480.f) * (1.f - Alpha01);
+	PanelBox->SetRenderTransform(FSlateRenderTransform(FVector2D(Slide, 0.f)));
+	PanelBox->SetRenderOpacity(FMath::Clamp(Alpha01, 0.f, 1.f));
+}
 
-	UFishingComponent* Comp = FishingComponent.Get();
+void UCatchScreenWidget::UpdateRowSelectionVisuals()
+{
+	if (SellRow.IsValid())
+	{
+		SellRow->SetSelected(SelectedRow == 0);
+	}
+	if (TrophyRow.IsValid())
+	{
+		TrophyRow->SetSelected(SelectedRow == 1);
+	}
+	if (ReleaseRow.IsValid())
+	{
+		ReleaseRow->SetSelected(SelectedRow == 2);
+	}
+}
+
+void UCatchScreenWidget::NavigateRows(int32 Delta)
+{
+	if (Phase != ECatchCardPhase::Open || Delta == 0)
+	{
+		return;
+	}
+	int32 Next = SelectedRow;
+	for (int32 Guard = 0; Guard < 3; ++Guard)
+	{
+		Next = (Next + Delta + 3) % 3;
+		const bool bOk = (Next == 0) || (Next == 2) || (Next == 1 && bTrophyEnabled);
+		if (bOk)
+		{
+			SelectedRow = Next;
+			UpdateRowSelectionVisuals();
+			return;
+		}
+	}
+}
+
+void UCatchScreenWidget::ConfirmSelectedRow()
+{
+	if (Phase != ECatchCardPhase::Open)
+	{
+		return;
+	}
+	switch (SelectedRow)
+	{
+	case 1: ChooseTrophy(); break;
+	case 2: ChooseRelease(); break;
+	default: ChooseSell(); break;
+	}
+}
+
+void UCatchScreenWidget::ChooseSell()
+{
+	if (Phase != ECatchCardPhase::Open)
+	{
+		return;
+	}
+	if (UFishingComponent* Comp = FishingComponent.Get())
+	{
+		Comp->SellFish();
+	}
+}
+
+void UCatchScreenWidget::ChooseTrophy()
+{
+	if (Phase != ECatchCardPhase::Open || !bTrophyEnabled)
+	{
+		return;
+	}
+	if (UFishingComponent* Comp = FishingComponent.Get())
+	{
+		Comp->TrophyFish();
+	}
+}
+
+void UCatchScreenWidget::ChooseRelease()
+{
+	if (Phase != ECatchCardPhase::Open)
+	{
+		return;
+	}
+	if (UFishingComponent* Comp = FishingComponent.Get())
+	{
+		Comp->ReleaseFish();
+	}
+}
+
+void UCatchScreenWidget::RefreshContent(UFishingComponent* Comp)
+{
 	if (!Comp || !PanelBox.IsValid())
 	{
-		if (PanelBox.IsValid())
-		{
-			PanelBox->SetVisibility(EVisibility::Collapsed);
-		}
 		return;
 	}
-
-	if (Comp->GetState() != EFishingState::CatchScreen)
-	{
-		PanelBox->SetVisibility(EVisibility::Collapsed);
-		return;
-	}
-
-	PanelBox->SetVisibility(EVisibility::HitTestInvisible);
 
 	const FCaughtFish& Catch = Comp->LastCatch;
 
@@ -218,30 +364,53 @@ void UCatchScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 		SpeciesText->SetText(Catch.SpeciesName);
 	}
 
-	if (NewSpeciesText.IsValid())
+	if (RarityStripe.IsValid())
 	{
-		NewSpeciesText->SetVisibility(Catch.bFirstOfSpecies ? EVisibility::Visible : EVisibility::Collapsed);
+		RarityStripe->SetBorderBackgroundColor(FSlateColor(CatchScreenWidgetPrivate::RarityColor(Catch.Rarity)));
 	}
 
-	if (PersonalBestText.IsValid())
+	if (BadgeChip.IsValid())
 	{
-		PersonalBestText->SetVisibility(Catch.bPersonalBest ? EVisibility::Visible : EVisibility::Collapsed);
+		if (Catch.bFirstOfSpecies)
+		{
+			BadgeChip->SetLabel(NSLOCTEXT("PikeUI", "NewSpeciesBadge", "NEW SPECIES!"));
+			BadgeChip->SetColor(FPikeUITheme::Accent());
+			BadgeChip->SetVisibility(EVisibility::HitTestInvisible);
+		}
+		else if (Catch.bPersonalBest)
+		{
+			BadgeChip->SetLabel(NSLOCTEXT("PikeUI", "PersonalBestBadge", "PERSONAL BEST"));
+			BadgeChip->SetColor(FPikeUITheme::Warning());
+			BadgeChip->SetVisibility(EVisibility::HitTestInvisible);
+		}
+		else
+		{
+			BadgeChip->SetVisibility(EVisibility::Collapsed);
+		}
 	}
 
-	if (LengthText.IsValid())
+	FText LakeName = NSLOCTEXT("PikeUI", "UnknownLake", "Lake");
+	if (const FLakeDef* Lake = ULakeCatalog::GetCurrent(GetWorld()))
 	{
-		LengthText->SetText(FText::FromString(FString::Printf(TEXT("Length: %.0f cm"), Catch.LengthCm)));
+		LakeName = Lake->DisplayName;
+	}
+	FString Clock = TEXT("08:00");
+	if (const UTimeWeatherSubsystem* TW = UTimeWeatherSubsystem::Get(GetWorld()))
+	{
+		const float Hours = TW->GetGameHours();
+		const int32 Hour = FMath::Clamp(FMath::FloorToInt(Hours), 0, 23);
+		const int32 Minute = FMath::Clamp(FMath::FloorToInt(FMath::Frac(Hours) * 60.f), 0, 59);
+		Clock = FString::Printf(TEXT("%02d:%02d"), Hour, Minute);
+	}
+	if (MetaText.IsValid())
+	{
+		MetaText->SetText(FText::FromString(FString::Printf(TEXT("%s · %s"), *LakeName.ToString(), *Clock)));
 	}
 
-	if (WeightText.IsValid())
+	if (RarityChip.IsValid())
 	{
-		WeightText->SetText(FText::FromString(FString::Printf(TEXT("Weight: %.2f kg"), Catch.WeightKg)));
-	}
-
-	if (RarityText.IsValid())
-	{
-		RarityText->SetText(FText::FromString(CatchScreenWidgetPrivate::RarityName(Catch.Rarity)));
-		RarityText->SetColorAndOpacity(FSlateColor(CatchScreenWidgetPrivate::RarityColor(Catch.Rarity)));
+		RarityChip->SetLabel(CatchScreenWidgetPrivate::RarityName(Catch.Rarity));
+		RarityChip->SetColor(CatchScreenWidgetPrivate::RarityColor(Catch.Rarity));
 	}
 
 	const UFishData* FishData = nullptr;
@@ -253,52 +422,188 @@ void UCatchScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTi
 	{
 		FishData = Comp->FishData ? Comp->FishData.Get() : GetDefault<UFishData>();
 	}
+
 	UPlayerProfileComponent* Profile = nullptr;
 	if (AActor* Owner = Comp->GetOwner())
 	{
 		Profile = Owner->FindComponentByClass<UPlayerProfileComponent>();
 	}
-
 	const UProgressionData* Prog = Profile
 		? Profile->ResolveProgressionData()
 		: GetDefault<UProgressionData>();
 
-	const int32 BaseXp = (FishData) ? UPlayerProfileComponent::ComputeXp(Catch, *FishData) : 0;
+	const int32 BaseXp = FishData ? UPlayerProfileComponent::ComputeXp(Catch, *FishData) : 0;
 	const float FeaturedMult = Profile ? Profile->GetFeaturedSellMultiplier(Catch.SpeciesId) : 1.f;
-	const int32 SellCoins = (FishData)
-		? UPlayerProfileComponent::ComputeSalePrice(Catch, *FishData, FeaturedMult)
-		: 0;
-	const int32 SellXp = Prog ? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->SellXpFactor) : BaseXp;
-	const int32 TrophyXp = Prog ? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->TrophyXpFactor) : BaseXp;
-	const int32 ReleaseXp = Prog ? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->ReleaseXpFactor) : BaseXp;
+	CachedSellCoins = FishData ? UPlayerProfileComponent::ComputeSalePrice(Catch, *FishData, FeaturedMult) : 0;
+	CachedSellXp = Prog ? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->SellXpFactor) : BaseXp;
+	CachedTrophyXp = Prog ? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->TrophyXpFactor) : BaseXp;
+	CachedReleaseXp = Prog ? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->ReleaseXpFactor) : BaseXp;
+
 	const int32 TrophyCount = Profile ? Profile->Trophies.Num() : 0;
 	const int32 TrophyCap = Prog ? Prog->TrophyCapacity : 0;
 
-	if (SellText.IsValid())
+	bTrophyEnabled = true;
+	FText TrophyDetail = FText::Format(
+		NSLOCTEXT("PikeUI", "TrophyDetailSlots", "Keep as a trophy · slot {0}/{1}"),
+		FText::AsNumber(FMath::Min(TrophyCount + 1, TrophyCap)),
+		FText::AsNumber(TrophyCap));
+	bool bTrophyError = false;
+	if (TrophyCap > 0 && TrophyCount >= TrophyCap)
 	{
-		if (FeaturedMult > 1.f + KINDA_SMALL_NUMBER)
+		float Lightest = Profile && Profile->Trophies.Num() > 0 ? Profile->Trophies[0].WeightKg : 0.f;
+		for (const FCaughtFish& T : Profile->Trophies)
 		{
-			SellText->SetText(FText::Format(
-				NSLOCTEXT("CatchScreen", "SellFeatured", "Sell: {0} coins  (+{1} XP)  Featured +25%"),
-				FText::AsNumber(SellCoins),
-				FText::AsNumber(SellXp)));
+			Lightest = FMath::Min(Lightest, T.WeightKg);
 		}
-		else
+		if (Catch.WeightKg <= Lightest)
 		{
-			SellText->SetText(FText::FromString(FString::Printf(
-				TEXT("Sell: %d coins  (+%d XP)"), SellCoins, SellXp)));
+			bTrophyEnabled = false;
+			bTrophyError = true;
+			TrophyDetail = NSLOCTEXT("PikeUI", "TrophyFull", "Trophy room is full");
 		}
 	}
 
-	if (TrophyText.IsValid())
+	const bool bPad = FPikeUITheme::PrefersGamepad();
+	if (SellRow.IsValid())
 	{
-		TrophyText->SetText(FText::FromString(FString::Printf(
-			TEXT("Trophy: +%d XP  (%d/%d)"), TrophyXp, TrophyCount, TrophyCap)));
+		SellRow->SetKeyLabel(bPad ? NSLOCTEXT("PikeUI", "Pad_Y", "Y") : NSLOCTEXT("PikeUI", "Key_F", "F"));
+		SellRow->SetReward(FText::FromString(FString::Printf(TEXT("+%d"), CachedSellCoins)), FName(TEXT("savings")));
+		SellRow->SetDetail(NSLOCTEXT("PikeUI", "SellDetail", "Sold for coins and XP"), false);
+		SellRow->SetEnabled(true);
+	}
+	if (TrophyRow.IsValid())
+	{
+		TrophyRow->SetKeyLabel(bPad ? NSLOCTEXT("PikeUI", "Pad_X", "X") : NSLOCTEXT("PikeUI", "Key_T", "T"));
+		TrophyRow->SetReward(FText::FromString(FString::Printf(TEXT("+%d XP"), CachedTrophyXp)), NAME_None);
+		TrophyRow->SetDetail(TrophyDetail, bTrophyError);
+		TrophyRow->SetEnabled(bTrophyEnabled);
+	}
+	if (ReleaseRow.IsValid())
+	{
+		ReleaseRow->SetKeyLabel(bPad ? NSLOCTEXT("PikeUI", "Pad_B", "B") : NSLOCTEXT("PikeUI", "Key_G", "G"));
+		ReleaseRow->SetReward(FText::FromString(FString::Printf(TEXT("+%d XP"), CachedReleaseXp)), NAME_None);
+		ReleaseRow->SetDetail(NSLOCTEXT("PikeUI", "ReleaseDetail", "Back to the water for bonus XP"), false);
+		ReleaseRow->SetEnabled(true);
 	}
 
-	if (ReleaseText.IsValid())
+	if (!bContentBound)
 	{
-		ReleaseText->SetText(FText::FromString(FString::Printf(
-			TEXT("Release: +%d XP"), ReleaseXp)));
+		LengthCount.Kick(0, FMath::RoundToInt(Catch.LengthCm), 0.5f);
+		WeightCount.Kick(0, FMath::RoundToInt(Catch.WeightKg * 100.f), 0.5f);
+		StatAnimElapsed = 0.f;
+		bContentBound = true;
+		SelectedRow = 0;
 	}
+
+	UpdateRowSelectionVisuals();
+}
+
+void UCatchScreenWidget::TickCard(float DeltaTime)
+{
+	UFishingComponent* Comp = FishingComponent.Get();
+	const bool bCatch = Comp && Comp->GetState() == EFishingState::CatchScreen;
+
+	if (bCatch && !bWasCatchScreen)
+	{
+		Phase = ECatchCardPhase::Entering;
+		PhaseElapsed = 0.f;
+		bContentBound = false;
+		SelectedRow = 0;
+	}
+	else if (!bCatch && bWasCatchScreen
+		&& (Phase == ECatchCardPhase::Open || Phase == ECatchCardPhase::Entering))
+	{
+		Phase = ECatchCardPhase::Exiting;
+		PhaseElapsed = 0.f;
+	}
+	bWasCatchScreen = bCatch;
+
+	PhaseElapsed += DeltaTime;
+
+	switch (Phase)
+	{
+	case ECatchCardPhase::Entering:
+	{
+		const float T = FMath::Clamp(PhaseElapsed / 0.35f, 0.f, 1.f);
+		ApplySlide(CatchScreenWidgetPrivate::EaseOutCubic(T));
+		if (PanelBox.IsValid())
+		{
+			PanelBox->SetVisibility(EVisibility::SelfHitTestInvisible);
+		}
+		if (bCatch)
+		{
+			RefreshContent(Comp);
+		}
+		if (T >= 1.f)
+		{
+			Phase = ECatchCardPhase::Open;
+			PhaseElapsed = 0.f;
+			ApplySlide(1.f);
+		}
+		break;
+	}
+	case ECatchCardPhase::Open:
+		ApplySlide(1.f);
+		if (PanelBox.IsValid())
+		{
+			PanelBox->SetVisibility(EVisibility::SelfHitTestInvisible);
+		}
+		if (bCatch)
+		{
+			RefreshContent(Comp);
+		}
+		break;
+	case ECatchCardPhase::Exiting:
+	{
+		const float T = FMath::Clamp(PhaseElapsed / 0.25f, 0.f, 1.f);
+		ApplySlide(1.f - T);
+		if (PanelBox.IsValid())
+		{
+			PanelBox->SetVisibility(EVisibility::HitTestInvisible);
+		}
+		if (T >= 1.f)
+		{
+			Phase = ECatchCardPhase::Hidden;
+			PhaseElapsed = 0.f;
+			bContentBound = false;
+			if (PanelBox.IsValid())
+			{
+				PanelBox->SetVisibility(EVisibility::Collapsed);
+			}
+		}
+		break;
+	}
+	case ECatchCardPhase::Hidden:
+	default:
+		if (PanelBox.IsValid())
+		{
+			PanelBox->SetVisibility(EVisibility::Collapsed);
+		}
+		break;
+	}
+
+	if (Phase == ECatchCardPhase::Entering || Phase == ECatchCardPhase::Open)
+	{
+		const int32 Len = LengthCount.Tick(DeltaTime);
+		const int32 Wgt = WeightCount.Tick(DeltaTime);
+		if (LengthText.IsValid())
+		{
+			LengthText->SetText(FText::FromString(FString::Printf(TEXT("%d cm"), Len)));
+		}
+		if (WeightText.IsValid())
+		{
+			WeightText->SetText(FText::FromString(FString::Printf(TEXT("%.2f kg"), Wgt / 100.f)));
+		}
+	}
+}
+
+void UCatchScreenWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	FPikeUITheme::EnsureInitialized();
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		FPikeUITheme::UpdateInputDeviceFromController(PC);
+	}
+	TickCard(InDeltaTime);
 }

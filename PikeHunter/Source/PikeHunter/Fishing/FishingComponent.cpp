@@ -54,6 +54,7 @@
 #include "Lake/LakeCatalog.h"
 #include "Progression/PikeSaveGame.h"
 #include "Progression/PlayerProfileComponent.h"
+#include "Progression/ProfileHUDWidget.h"
 #include "Progression/ProgressionData.h"
 #include "Quests/QuestCatalog.h"
 #include "Quests/QuestComponent.h"
@@ -760,6 +761,10 @@ void UFishingComponent::Server_SellFish_Implementation()
 
 	Profile->ApplySale(LastCatch, *Fish);
 	UE_LOG(LogPikeFishing, Log, TEXT("Decision: Sold (+%d coins, +%d xp)"), Coins, AwardedXp);
+	if (UProfileHUDWidget* Hud = Profile->GetLocalProfileHUD())
+	{
+		Hud->ShowCatchRewardToast(Coins, AwardedXp);
+	}
 
 	SubmitLastCatchToLeaderboard();
 	DestroyCaughtFishVisual(false);
@@ -820,6 +825,10 @@ void UFishingComponent::Server_TrophyFish_Implementation()
 		AwardedXp,
 		Profile->Trophies.Num(),
 		Capacity);
+	if (UProfileHUDWidget* Hud = Profile->GetLocalProfileHUD())
+	{
+		Hud->ShowCatchRewardToast(0, AwardedXp);
+	}
 
 	SubmitLastCatchToLeaderboard();
 	DestroyCaughtFishVisual(false);
@@ -867,6 +876,10 @@ void UFishingComponent::Server_ReleaseFish_Implementation()
 
 	Profile->ApplyRelease(LastCatch, *Fish);
 	UE_LOG(LogPikeFishing, Log, TEXT("Decision: Released (+%d xp)"), AwardedXp);
+	if (UProfileHUDWidget* Hud = Profile->GetLocalProfileHUD())
+	{
+		Hud->ShowCatchRewardToast(0, AwardedXp);
+	}
 
 	SubmitLastCatchToLeaderboard();
 	DestroyCaughtFishVisual(true);
@@ -2076,7 +2089,7 @@ void UFishingComponent::PresentCatchOrLossBanner()
 	{
 		// Title only — species/length/weight live on CatchScreenWidget (single FCaughtFish source).
 		const FText Title = NSLOCTEXT("FishingHUD", "CaughtTitle", "CAUGHT!");
-		Fx->ShowCatchBanner(Title, FText::GetEmpty(), UCatchEffectsComponent::RarityColor(LastCatch.Rarity), 8.f);
+		Fx->ShowCatchBanner(Title, FText::GetEmpty(), UCatchEffectsComponent::RarityColor(LastCatch.Rarity), 1.4f);
 		Fx->TriggerFovPunch(2.5f, 0.4f);
 	}
 	else if (State == EFishingState::FishLost)
@@ -7871,6 +7884,230 @@ void UFishingComponent::AutoTest_RunVisuals()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunCatchCard()
+{
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: CATCH CARD FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	UCatchScreenWidget* Card = CatchHUD;
+	if (!Profile)
+	{
+		Fail(TEXT("missing profile"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	// --- Unlock list from MinLevel / RequiredLevel ---
+	{
+		TArray<FText> At3;
+		UCatchScreenWidget::CollectUnlocksAtLevel(3, At3);
+		bool bRowboat = false;
+		for (const FText& N : At3)
+		{
+			if (N.ToString().Contains(TEXT("Rowboat")))
+			{
+				bRowboat = true;
+			}
+		}
+		if (!bRowboat)
+		{
+			Fail(TEXT("level 3 unlocks missing Rowboat"));
+		}
+
+		TArray<FText> At5;
+		UCatchScreenWidget::CollectUnlocksAtLevel(5, At5);
+		bool bMisty = false;
+		for (const FText& N : At5)
+		{
+			if (N.ToString().Contains(TEXT("Misty")))
+			{
+				bMisty = true;
+			}
+		}
+		if (!bMisty)
+		{
+			Fail(TEXT("level 5 unlocks missing Misty Lake"));
+		}
+	}
+
+	// --- Quest toast queue (two toasts sequential) ---
+	if (UProfileHUDWidget* Hud = Profile->GetLocalProfileHUD())
+	{
+		Hud->EnqueueQuestToast(FText::FromString(TEXT("Catch 3 pike")), 120, 0);
+		Hud->EnqueueQuestToast(FText::FromString(TEXT("Release one")), 0, 40);
+		if (Hud->GetQuestToastQueueCount() < 2)
+		{
+			Fail(TEXT("quest toast queue expected 2"));
+		}
+		// Two toasts × 3.0 s each.
+		for (int32 i = 0; i < 140; ++i)
+		{
+			Hud->TickForTest(0.05f);
+		}
+		if (Hud->GetQuestToastQueueCount() != 0)
+		{
+			Fail(*FString::Printf(TEXT("quest toast queue leftover=%d"), Hud->GetQuestToastQueueCount()));
+		}
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("AutoTest: CATCH CARD — no ProfileHUD (nullrhi?), skipping toast queue"));
+	}
+
+	auto ForceCatchOpen = [&]()
+	{
+		NetTest_CancelToIdle();
+		NetTest_ForceCastIntoWater();
+		NetTest_ForceBiteNow();
+		NetTest_ForcePikeSpecies();
+		NetTest_ForceStartFight();
+		NetTest_SetStageFightHold(true, 0.5f);
+		NetTest_ForceLandCatch();
+		NetTest_SetStageFightHold(false);
+		if (const UFishSpeciesCatalog* Cat = UFishSpeciesCatalog::Get())
+		{
+			if (const UFishData* Pike = Cat->Find(FName(TEXT("pike"))))
+			{
+				LastCatch.SpeciesId = Pike->SpeciesId;
+				LastCatch.SpeciesName = Pike->SpeciesName;
+				LastCatch.LengthCm = 85.f;
+				LastCatch.WeightKg = Pike->WeightCoefficient * FMath::Pow(85.f, 3.f);
+				LastCatch.Rarity = EFishRarity::Common;
+			}
+		}
+	};
+
+	ForceCatchOpen();
+	if (State != EFishingState::CatchScreen)
+	{
+		Fail(TEXT("expected CatchScreen after land"));
+	}
+
+	if (Card)
+	{
+		if (Card->GetCardPhase() != ECatchCardPhase::Entering
+			&& Card->GetCardPhase() != ECatchCardPhase::Open)
+		{
+			// First tick drives Entering.
+		}
+		for (int32 i = 0; i < 20; ++i)
+		{
+			Card->TickForTest(0.05f);
+		}
+		if (Card->GetCardPhase() != ECatchCardPhase::Open)
+		{
+			Fail(*FString::Printf(TEXT("card not Open after enter (phase=%d)"),
+				static_cast<int32>(Card->GetCardPhase())));
+		}
+
+		const UFishData* Fish = ResolveFishData();
+		const UProgressionData* Prog = Profile->ResolveProgressionData();
+		const int32 BaseXp = Fish ? UPlayerProfileComponent::ComputeXp(LastCatch, *Fish) : 0;
+		const int32 ExpectSell = Fish
+			? UPlayerProfileComponent::ComputeSalePrice(LastCatch, *Fish, Profile->GetFeaturedSellMultiplier(LastCatch.SpeciesId))
+			: 0;
+		const int32 ExpectSellXp = Prog
+			? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->SellXpFactor)
+			: BaseXp;
+		const int32 ExpectTrophyXp = Prog
+			? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->TrophyXpFactor)
+			: BaseXp;
+		const int32 ExpectReleaseXp = Prog
+			? FMath::RoundToInt(static_cast<float>(BaseXp) * Prog->ReleaseXpFactor)
+			: BaseXp;
+
+		if (Card->GetSellCoins() != ExpectSell || Card->GetSellXp() != ExpectSellXp
+			|| Card->GetTrophyXp() != ExpectTrophyXp || Card->GetReleaseXp() != ExpectReleaseXp)
+		{
+			Fail(*FString::Printf(
+				TEXT("reward mismatch sell=%d/%d xp=%d/%d trophy=%d/%d release=%d/%d"),
+				Card->GetSellCoins(), ExpectSell, Card->GetSellXp(), ExpectSellXp,
+				Card->GetTrophyXp(), ExpectTrophyXp, Card->GetReleaseXp(), ExpectReleaseXp));
+		}
+
+		// Trophy full + light catch → row disabled and decision rejected.
+		{
+			const UProgressionData* CapProg = Profile->ResolveProgressionData();
+			const int32 Cap = CapProg ? CapProg->TrophyCapacity : 10;
+			Profile->Trophies.Reset();
+			for (int32 i = 0; i < Cap; ++i)
+			{
+				FCaughtFish Heavy = LastCatch;
+				Heavy.WeightKg = 50.f + i;
+				Heavy.LengthCm = 120.f;
+				Profile->Trophies.Add(Heavy);
+			}
+			LastCatch.WeightKg = 1.f;
+			for (int32 i = 0; i < 5; ++i)
+			{
+				Card->TickForTest(0.05f);
+			}
+			if (Card->IsTrophyRowEnabled())
+			{
+				Fail(TEXT("trophy row should be disabled when room full"));
+			}
+			const int32 Before = Profile->Trophies.Num();
+			Server_TrophyFish_Implementation();
+			if (State != EFishingState::CatchScreen || Profile->Trophies.Num() != Before)
+			{
+				Fail(TEXT("trophy decision should be rejected when full/lighter"));
+			}
+		}
+
+		// Sell closes card → Idle.
+		LastCatch.WeightKg = 3.56f;
+		for (int32 i = 0; i < 3; ++i)
+		{
+			Card->TickForTest(0.05f);
+		}
+		Server_SellFish_Implementation();
+		for (int32 i = 0; i < 15; ++i)
+		{
+			Card->TickForTest(0.05f);
+		}
+		if (State != EFishingState::Idle)
+		{
+			Fail(TEXT("expected Idle after Sell"));
+		}
+		if (Card->GetCardPhase() != ECatchCardPhase::Hidden
+			&& Card->GetCardPhase() != ECatchCardPhase::Exiting)
+		{
+			Fail(*FString::Printf(TEXT("card should exit/hide after sell (phase=%d)"),
+				static_cast<int32>(Card->GetCardPhase())));
+		}
+		for (int32 i = 0; i < 10; ++i)
+		{
+			Card->TickForTest(0.05f);
+		}
+		if (Card->GetCardPhase() != ECatchCardPhase::Hidden)
+		{
+			Fail(TEXT("card not Hidden after exit anim"));
+		}
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Warning, TEXT("AutoTest: CATCH CARD — no CatchHUD (nullrhi?), skipping card SM"));
+		NetTest_CancelToIdle();
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: CATCH CARD OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: CATCH CARD FAIL"));
+	}
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_RunUIKit()
 {
 	bool bOk = true;
@@ -12614,6 +12851,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestUIKitQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running UI kit checks"));
 					AutoTest_RunUIKit();
+				}
+			}
+			else if (AutoTestMode == 56)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestCatchCardQueued)
+				{
+					bAutoTestCatchCardQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running catch card checks"));
+					AutoTest_RunCatchCard();
 				}
 			}
 			else

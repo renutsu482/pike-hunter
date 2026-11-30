@@ -13,6 +13,8 @@ class UQuestCatalog;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogPikeQuest, Log, All);
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnQuestCompletedToast, FText, Title, int32, Coins, int32, Xp);
+
 /** Compact replicated row for the Quests menu (visible quests only). */
 USTRUCT(BlueprintType)
 struct FQuestProgressEntry
@@ -131,6 +133,10 @@ public:
 
 	int32 GetProgress(FName QuestId) const;
 	bool IsCompleted(FName QuestId) const;
+
+	/** Fired when a quest completes (HUD toast). */
+	UPROPERTY(BlueprintAssignable, Category="Quest")
+	FOnQuestCompletedToast OnQuestCompletedToast;
 
 protected:
 

@@ -8,6 +8,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
 class STextBlock;
+class SBorder;
 
 /** Rounded translucent panel with thin border and padding. */
 class SPikePanel : public SCompoundWidget
@@ -188,4 +189,98 @@ private:
 	FName IconName = NAME_None;
 	float Size1080 = 22.f;
 	FLinearColor Color = FLinearColor::White;
+};
+
+/** Three rising bars for bite-activity signal (1/2/3 filled). */
+class SPikeSignalBars : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SPikeSignalBars)
+		: _Filled(2)
+		, _Color()
+	{}
+		SLATE_ARGUMENT(int32, Filled)
+		SLATE_ARGUMENT(FLinearColor, Color)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	void SetFilled(int32 InFilled, const FLinearColor& InColor);
+
+private:
+	TSharedPtr<SBorder> Bar0;
+	TSharedPtr<SBorder> Bar1;
+	TSharedPtr<SBorder> Bar2;
+	FLinearColor Color = FLinearColor::White;
+	int32 Filled = 2;
+};
+
+/** Bottom/center reward or quest toast line. */
+class SPikeToast : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SPikeToast) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	void SetContent(const FText& Line, FName OptionalIcon, const FLinearColor& Accent);
+	void SetOpacity(float Alpha);
+
+private:
+	TSharedPtr<STextBlock> IconText;
+	TSharedPtr<STextBlock> LabelText;
+	TSharedPtr<SBorder> RootBorder;
+};
+
+/** One catch-card decision row (Sell / Trophy / Release). */
+class SPikeCatchDecisionRow : public SCompoundWidget
+{
+public:
+	DECLARE_DELEGATE(FOnChosen);
+
+	SLATE_BEGIN_ARGS(SPikeCatchDecisionRow)
+		: _KeyLabel()
+		, _Title()
+		, _Reward()
+		, _Detail()
+		, _bEnabled(true)
+		, _bSelected(false)
+		, _RewardIcon(NAME_None)
+	{}
+		SLATE_ARGUMENT(FText, KeyLabel)
+		SLATE_ARGUMENT(FText, Title)
+		SLATE_ARGUMENT(FText, Reward)
+		SLATE_ARGUMENT(FText, Detail)
+		SLATE_ARGUMENT(bool, bEnabled)
+		SLATE_ARGUMENT(bool, bSelected)
+		SLATE_ARGUMENT(FName, RewardIcon)
+		SLATE_EVENT(FOnChosen, OnChosen)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	void SetKeyLabel(const FText& InKey);
+	void SetTitle(const FText& InTitle);
+	void SetReward(const FText& InReward, FName Icon);
+	void SetDetail(const FText& InDetail, bool bError);
+	void SetEnabled(bool bInEnabled);
+	void SetSelected(bool bInSelected);
+	bool IsRowEnabled() const { return bEnabled; }
+
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+
+private:
+	void RefreshChrome();
+
+	TSharedPtr<SBorder> Root;
+	TSharedPtr<STextBlock> KeyText;
+	TSharedPtr<STextBlock> TitleText;
+	TSharedPtr<STextBlock> RewardText;
+	TSharedPtr<STextBlock> DetailText;
+	TSharedPtr<STextBlock> RewardIconText;
+	FOnChosen OnChosen;
+	bool bEnabled = true;
+	bool bSelected = false;
+	bool bHovered = false;
+	bool bDetailError = false;
 };

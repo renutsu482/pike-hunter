@@ -284,6 +284,14 @@ FSlateFontInfo FPikeUITheme::FontBody(float Size1080)
 	return MakeFallbackFont(Sz, TEXT("Regular"));
 }
 
+FSlateFontInfo FPikeUITheme::FontNumber(float Size1080)
+{
+	EnsureInitialized();
+	const float Sz = Scaled(Size1080);
+	ReportFontSizePx(Sz);
+	return MakeFallbackFont(Sz, TEXT("Bold"));
+}
+
 FSlateFontInfo FPikeUITheme::FontIcon(float Size1080)
 {
 	EnsureInitialized();
@@ -396,7 +404,8 @@ void FPikeUITheme::GetPaintStats(TArray<FBox2D>& OutBounds, float& OutMinFontPx)
 bool FPikeUITheme::CheckPaintStatsAgainstViewport(float ViewportW, float ViewportH, FString& OutWarning)
 {
 	OutWarning.Reset();
-	const float MinAllowed = SecondaryPx * GetUIScaleForHeight(ViewportH);
+	// Use GetUIScale() so forced stage-shot heights (720/1440) match the fonts they create.
+	const float MinAllowed = SecondaryPx * GetUIScale();
 	bool bOk = true;
 
 	if (FrameMinFontPx < 9000.f && FrameMinFontPx + 0.5f < MinAllowed)

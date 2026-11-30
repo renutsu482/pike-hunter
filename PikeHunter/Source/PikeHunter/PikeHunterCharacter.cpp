@@ -16,6 +16,7 @@
 #include "Competition/TournamentManager.h"
 #include "Equipment/InventoryComponent.h"
 #include "Fishing/CatchEffects.h"
+#include "Fishing/CatchScreenWidget.h"
 #include "Fishing/FishingComponent.h"
 #include "Fishing/FishingLineComponent.h"
 #include "Fishing/FishingTypes.h"
@@ -397,6 +398,14 @@ void APikeHunterCharacter::OnInventoryPressed()
 
 void APikeHunterCharacter::OnMenuUp()
 {
+	if (FishingComponent && FishingComponent->GetState() == EFishingState::CatchScreen)
+	{
+		if (UCatchScreenWidget* CatchUI = FishingComponent->GetCatchScreenWidget())
+		{
+			CatchUI->NavigateRows(-1);
+			return;
+		}
+	}
 	if (InventoryComponent)
 	{
 		InventoryComponent->MenuMove(0, -1);
@@ -405,6 +414,14 @@ void APikeHunterCharacter::OnMenuUp()
 
 void APikeHunterCharacter::OnMenuDown()
 {
+	if (FishingComponent && FishingComponent->GetState() == EFishingState::CatchScreen)
+	{
+		if (UCatchScreenWidget* CatchUI = FishingComponent->GetCatchScreenWidget())
+		{
+			CatchUI->NavigateRows(+1);
+			return;
+		}
+	}
 	if (InventoryComponent)
 	{
 		InventoryComponent->MenuMove(0, 1);
@@ -429,6 +446,14 @@ void APikeHunterCharacter::OnMenuRight()
 
 void APikeHunterCharacter::OnMenuConfirm()
 {
+	if (FishingComponent && FishingComponent->GetState() == EFishingState::CatchScreen)
+	{
+		if (UCatchScreenWidget* CatchUI = FishingComponent->GetCatchScreenWidget())
+		{
+			CatchUI->ConfirmSelectedRow();
+			return;
+		}
+	}
 	if (InventoryComponent)
 	{
 		InventoryComponent->MenuConfirm();

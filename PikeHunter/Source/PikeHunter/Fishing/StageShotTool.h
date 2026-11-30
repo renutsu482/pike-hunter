@@ -35,6 +35,11 @@ struct FStageShotTool
 		FightWarning,
 		UiScale720,
 		UiScale1440,
+		CatchCard,
+		CatchCardTrophyFull,
+		LevelUp,
+		RewardToast,
+		QuestToast,
 		WriteReport,
 		Done
 	};

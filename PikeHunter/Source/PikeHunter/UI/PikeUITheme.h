@@ -55,6 +55,8 @@ struct FPikeUITheme
 
 	static FSlateFontInfo FontHeading(float Size1080);
 	static FSlateFontInfo FontBody(float Size1080);
+	/** Readable numbers (coins, level, clock, meters, %): Slate Bold, never Kenney. */
+	static FSlateFontInfo FontNumber(float Size1080);
 	static FSlateFontInfo FontIcon(float Size1080);
 
 	/**

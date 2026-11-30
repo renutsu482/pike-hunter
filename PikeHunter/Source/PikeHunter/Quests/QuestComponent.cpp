@@ -304,11 +304,7 @@ void UQuestComponent::CompleteQuest(const FQuestDef& Def)
 	Progress.Add(Def.QuestId, Def.Target);
 
 	Profile->ApplyQuestReward(Def.RewardMoney, Def.RewardXp);
-	Profile->ShowHudMessage(FText::Format(
-		NSLOCTEXT("Quest", "CompleteMsg", "Quest complete: {0}  +{1} coins  +{2} xp"),
-		Def.Title,
-		FText::AsNumber(Def.RewardMoney),
-		FText::AsNumber(Def.RewardXp)));
+	OnQuestCompletedToast.Broadcast(Def.Title, Def.RewardMoney, Def.RewardXp);
 
 	UE_LOG(LogPikeQuest, Log, TEXT("Quest: complete %s +%d coins +%d xp"),
 		*Def.QuestId.ToString(), Def.RewardMoney, Def.RewardXp);

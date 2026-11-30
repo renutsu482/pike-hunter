@@ -122,6 +122,14 @@ void FStageShotTool::ClearSceneResidue(UFishingComponent* Fish, APikeHunterChara
 			Inv->MenuClose();
 		}
 	}
+
+	if (UPlayerProfileComponent* Profile = Char->FindComponentByClass<UPlayerProfileComponent>())
+	{
+		if (UProfileHUDWidget* Hud = Profile->GetLocalProfileHUD())
+		{
+			Hud->DebugClearOverlays();
+		}
+	}
 }
 
 bool FStageShotTool::ProjectActorScreen(APlayerController* PC, const FVector& WorldLoc, FVector2D& OutScreen, float& OutApproxPx) const
@@ -604,7 +612,12 @@ bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharac
 	case EStep::FightHudFull: Go(EStep::FightWarning); break;
 	case EStep::FightWarning: Go(EStep::UiScale720); break;
 	case EStep::UiScale720: Go(EStep::UiScale1440); break;
-	case EStep::UiScale1440: Go(EStep::WriteReport); break;
+	case EStep::UiScale1440: Go(EStep::CatchCard); break;
+	case EStep::CatchCard: Go(EStep::CatchCardTrophyFull); break;
+	case EStep::CatchCardTrophyFull: Go(EStep::LevelUp); break;
+	case EStep::LevelUp: Go(EStep::RewardToast); break;
+	case EStep::RewardToast: Go(EStep::QuestToast); break;
+	case EStep::QuestToast: Go(EStep::WriteReport); break;
 	default:
 		Go(EStep::WriteReport);
 		break;
@@ -686,7 +699,8 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 		ClearSceneResidue(Fish, Char);
 		if (Step == EStep::Idle || Step == EStep::HudIdleClose || Step == EStep::Escaped
 			|| Step == EStep::MenuPages || Step == EStep::TensionLow || Step == EStep::TensionHigh
-			|| Step == EStep::HudPromptIdle || Step == EStep::CastPower || Step == EStep::HudCoinGain)
+			|| Step == EStep::HudPromptIdle || Step == EStep::CastPower || Step == EStep::HudCoinGain
+			|| Step == EStep::LevelUp || Step == EStep::RewardToast || Step == EStep::QuestToast)
 		{
 			Fish->NetTest_CancelToIdle();
 		}
@@ -923,7 +937,7 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 					NSLOCTEXT("FishingHUD", "CaughtTitle", "CAUGHT!"),
 					FText::GetEmpty(),
 					UCatchEffectsComponent::RarityColor(Fish->LastCatch.Rarity),
-					8.f);
+					1.4f);
 			}
 			if (AFishVisual* CatchFish = Fish->GetActiveCaughtFish())
 			{
@@ -1057,6 +1071,155 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			StageFightScene(Fish, Char, 0.6f, 1440.f);
 			bReadyOk = Fish->GetState() == EFishingState::Fighting;
 			ReadyNote = FString::Printf(TEXT("forcedH=1440 scale=%.2f"), FPikeUITheme::GetUIScale());
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::CatchCard:
+		case EStep::CatchCardTrophyFull:
+		{
+			ShotName = (Step == EStep::CatchCardTrophyFull)
+				? TEXT("s21_catch_card_trophy_full")
+				: TEXT("s20_catch_card");
+			FaceLake(Char, -28.f);
+			Fish->NetTest_StageLureInFront(StageShotPrivate::LureDistCm, 0.f, /*bAir=*/false);
+			Fish->NetTest_ForceBiteNow();
+			Fish->NetTest_ForcePikeSpecies();
+			Fish->NetTest_ForceStartFight();
+			Fish->NetTest_SetStageFightHold(true, 0.5f);
+			Fish->NetTest_ForceLandCatch();
+			Fish->NetTest_SetStageFightHold(false);
+			if (const UFishSpeciesCatalog* Cat = UFishSpeciesCatalog::Get())
+			{
+				if (const UFishData* Pike = Cat->Find(FName(TEXT("pike"))))
+				{
+					Fish->LastCatch.SpeciesId = Pike->SpeciesId;
+					Fish->LastCatch.SpeciesName = Pike->SpeciesName;
+					Fish->LastCatch.LengthCm = 85.f;
+					Fish->LastCatch.WeightKg = Pike->WeightCoefficient * FMath::Pow(85.f, 3.f);
+					Fish->LastCatch.Rarity = EFishRarity::Common;
+					Fish->LastCatch.bFirstOfSpecies = (Step == EStep::CatchCard);
+					Fish->LastCatch.bPersonalBest = false;
+				}
+			}
+			if (UPlayerProfileComponent* Profile = Char->FindComponentByClass<UPlayerProfileComponent>())
+			{
+				Profile->Trophies.Reset();
+				if (Step == EStep::CatchCardTrophyFull)
+				{
+					const int32 Cap = 10;
+					for (int32 i = 0; i < Cap; ++i)
+					{
+						FCaughtFish Heavy = Fish->LastCatch;
+						Heavy.WeightKg = 40.f + i;
+						Profile->Trophies.Add(Heavy);
+					}
+					Fish->LastCatch.WeightKg = 1.f;
+				}
+			}
+			if (UCatchEffectsComponent* FxClear = Char->GetCatchEffects())
+			{
+				FxClear->ShowBiteHint(false);
+				FxClear->ClearBiteMarker();
+				FxClear->ShowCatchBanner(
+					NSLOCTEXT("FishingHUD", "CaughtTitle", "CAUGHT!"),
+					FText::GetEmpty(),
+					UCatchEffectsComponent::RarityColor(Fish->LastCatch.Rarity),
+					1.4f);
+			}
+			if (AFishVisual* CatchFish = Fish->GetActiveCaughtFish())
+			{
+				FVector Forward = Char->GetActorForwardVector();
+				if (PC)
+				{
+					Forward = FRotator(0.f, PC->GetControlRotation().Yaw, 0.f).Vector();
+				}
+				// Place fish mid-left so the right-side card does not cover it.
+				const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal();
+				const FVector Place = Char->GetActorLocation() + Forward * 150.f - Right * 60.f + FVector(0.f, 0.f, 8.f);
+				CatchFish->Configure(FName(TEXT("pike")), 100.f);
+				CatchFish->SetActorLocation(Place, false, nullptr, ETeleportType::TeleportPhysics);
+			}
+			if (UCatchScreenWidget* CatchUI = Fish->GetCatchScreenWidget())
+			{
+				for (int32 i = 0; i < 12; ++i)
+				{
+					CatchUI->TickForTest(0.05f);
+				}
+			}
+			{
+				AFishVisual* CatchFish = Fish->GetActiveCaughtFish();
+				UCatchScreenWidget* CatchUI = Fish->GetCatchScreenWidget();
+				const bool bCatchUI = CatchUI && CatchUI->IsInViewport()
+					&& Fish->GetState() == EFishingState::CatchScreen
+					&& CatchUI->GetCardPhase() == ECatchCardPhase::Open;
+				FVector2D Scr = FVector2D::ZeroVector;
+				float Px = 0.f;
+				const bool bOnScreen = CatchFish && PC && ProjectActorScreen(PC, CatchFish->GetActorLocation(), Scr, Px);
+				const bool bTrophyOff = (Step != EStep::CatchCardTrophyFull)
+					|| (CatchUI && !CatchUI->IsTrophyRowEnabled());
+				bReadyOk = CatchFish && bCatchUI && bOnScreen && bTrophyOff;
+				ReadyNote = FString::Printf(TEXT("fish=%d catchUI=%d trophyOff=%d screen=(%.0f,%.0f)"),
+					CatchFish ? 1 : 0, bCatchUI ? 1 : 0, bTrophyOff ? 1 : 0, Scr.X, Scr.Y);
+				LogReady(ShotName, bReadyOk, ReadyNote);
+			}
+			break;
+		}
+		case EStep::LevelUp:
+		{
+			ShotName = TEXT("s22_level_up");
+			Fish->NetTest_CancelToIdle();
+			FaceLake(Char, -10.f);
+			UProfileHUDWidget* ProfileHud = nullptr;
+			if (UPlayerProfileComponent* Profile = Char->FindComponentByClass<UPlayerProfileComponent>())
+			{
+				ProfileHud = Profile->GetLocalProfileHUD();
+				if (ProfileHud)
+				{
+					ProfileHud->DebugShowLevelUp(3);
+				}
+			}
+			bReadyOk = ProfileHud && ProfileHud->IsLevelUpBannerVisible();
+			ReadyNote = bReadyOk ? TEXT("level up banner") : TEXT("level up missing");
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::RewardToast:
+		{
+			ShotName = TEXT("s23_reward_toast");
+			Fish->NetTest_CancelToIdle();
+			FaceLake(Char, -10.f);
+			UProfileHUDWidget* ProfileHud = nullptr;
+			if (UPlayerProfileComponent* Profile = Char->FindComponentByClass<UPlayerProfileComponent>())
+			{
+				ProfileHud = Profile->GetLocalProfileHUD();
+				if (ProfileHud)
+				{
+					ProfileHud->DebugTriggerCoinGain(36);
+					ProfileHud->ShowCatchRewardToast(36, 76);
+				}
+			}
+			bReadyOk = ProfileHud && ProfileHud->IsRewardToastVisible();
+			ReadyNote = bReadyOk ? TEXT("reward toast + coin flyout") : TEXT("reward toast missing");
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::QuestToast:
+		{
+			ShotName = TEXT("s24_quest_toast");
+			Fish->NetTest_CancelToIdle();
+			FaceLake(Char, -10.f);
+			UProfileHUDWidget* ProfileHud = nullptr;
+			if (UPlayerProfileComponent* Profile = Char->FindComponentByClass<UPlayerProfileComponent>())
+			{
+				ProfileHud = Profile->GetLocalProfileHUD();
+				if (ProfileHud)
+				{
+					ProfileHud->EnqueueQuestToast(
+						NSLOCTEXT("PikeUI", "QuestToastDemo", "Catch 3 pike"), 120, 0);
+				}
+			}
+			bReadyOk = ProfileHud && ProfileHud->GetQuestToastQueueCount() > 0;
+			ReadyNote = bReadyOk ? TEXT("quest toast") : TEXT("quest toast missing");
 			LogReady(ShotName, bReadyOk, ReadyNote);
 			break;
 		}

@@ -8,17 +8,20 @@
 #include "ProfileHUDWidget.generated.h"
 
 class UPlayerProfileComponent;
+class UQuestComponent;
 class SBox;
 class STextBlock;
 class SPikeBar;
 class SPikeChip;
 class SPikeIcon;
+class SPikeSignalBars;
+class SPikeToast;
 class SVerticalBox;
 
 /**
  * Top-left: level chip + XP bar + coins (count-up).
- * Top-right: time / weather / bite-signal chip.
- * Center: tournament banners. Transient messages under profile.
+ * Top-right: time / weather / bite-signal bars.
+ * Center: level-up banner / tournament. Bottom: reward toast. Top-right stack: quest toast.
  */
 UCLASS()
 class UProfileHUDWidget : public UUserWidget
@@ -30,11 +33,30 @@ public:
 	void SetProfileComponent(UPlayerProfileComponent* InComponent);
 	void ShowTransientMessage(const FText& Message);
 
+	/** After Sell/Trophy/Release: bottom reward toast (coins optional). */
+	void ShowCatchRewardToast(int32 Coins, int32 Xp);
+
+	/** Quest complete toast (queued; top-right under clock). */
+	void EnqueueQuestToast(const FText& Title, int32 Coins, int32 Xp);
+
 	/** Stage shots: force a coin gain flyout (+N). */
 	void DebugTriggerCoinGain(int32 Delta);
 
+	/** Stage shots / tests: force level-up banner with unlocks. */
+	void DebugShowLevelUp(int32 NewLevel);
+
+	/** Stage shots: hide level-up / reward / quest overlays immediately. */
+	void DebugClearOverlays();
+
 	/** Stage-shot paint stats helpers. */
 	void ReportHudBounds() const;
+
+	/** Drive NativeTick without real slate geometry (autotest). */
+	void TickForTest(float DeltaTime);
+
+	int32 GetQuestToastQueueCount() const { return QuestToastQueue.Num() + (QuestToastSecondsRemaining > 0.f ? 1 : 0); }
+	bool IsRewardToastVisible() const { return RewardToastSecondsRemaining > 0.f; }
+	bool IsLevelUpBannerVisible() const { return LevelUpSecondsRemaining > 0.f; }
 
 protected:
 
@@ -51,19 +73,31 @@ private:
 	UFUNCTION()
 	void HandleProfileSaved();
 
+	UFUNCTION()
+	void HandleQuestCompleted(FText Title, int32 Coins, int32 Xp);
+
 	void BindDelegates();
 	void UnbindDelegates();
 	void RefreshActivitySignal(float DeltaTime);
+	void ShowLevelUpBanner(int32 NewLevel);
+	void TickToasts(float DeltaTime);
+	void PresentNextQuestToast();
 
 	UPROPERTY()
 	TWeakObjectPtr<UPlayerProfileComponent> ProfileComponent;
+
+	UPROPERTY()
+	TWeakObjectPtr<UQuestComponent> BoundQuestComponent;
 
 	TSharedPtr<SBox> PanelBox;
 	TSharedPtr<SPikeChip> LevelChip;
 	TSharedPtr<SPikeBar> XpBar;
 	TSharedPtr<STextBlock> CoinsText;
 	TSharedPtr<SPikeIcon> CoinsIcon;
-	TSharedPtr<STextBlock> LevelUpText;
+	TSharedPtr<STextBlock> LevelUpTitle;
+	TSharedPtr<STextBlock> LevelUpLevel;
+	TSharedPtr<STextBlock> LevelUpUnlocks;
+	TSharedPtr<SBox> LevelUpBox;
 	TSharedPtr<STextBlock> SavedText;
 	TSharedPtr<STextBlock> SyncingText;
 	TSharedPtr<STextBlock> TransientMessageText;
@@ -72,11 +106,24 @@ private:
 	TSharedPtr<SPikeChip> TimeChip;
 	TSharedPtr<SPikeIcon> WeatherIcon;
 	TSharedPtr<STextBlock> WeatherWord;
-	TSharedPtr<STextBlock> BiteSignalText;
+	TSharedPtr<SPikeSignalBars> BiteSignalBars;
 	TSharedPtr<STextBlock> BoatSpeedText;
 	TSharedPtr<STextBlock> ZoneText;
 	TSharedPtr<STextBlock> TournamentCenterText;
 	TSharedPtr<STextBlock> TournamentPanelText;
+
+	TSharedPtr<SBox> RewardToastBox;
+	TSharedPtr<SPikeToast> RewardToast;
+	TSharedPtr<SBox> QuestToastBox;
+	TSharedPtr<SPikeToast> QuestToast;
+
+	struct FQueuedQuestToast
+	{
+		FText Title;
+		int32 Coins = 0;
+		int32 Xp = 0;
+	};
+	TArray<FQueuedQuestToast> QuestToastQueue;
 
 	FPikeUICountUp CoinCount;
 	FPikeUIPulse XpFlash;
@@ -88,6 +135,8 @@ private:
 	float LevelUpSecondsRemaining = 0.f;
 	float SavedSecondsRemaining = 0.f;
 	float TransientMessageSecondsRemaining = 0.f;
+	float RewardToastSecondsRemaining = 0.f;
+	float QuestToastSecondsRemaining = 0.f;
 	float ActivityRefreshAccumulator = 0.f;
 	bool bBoundDelegates = false;
 };
