@@ -182,9 +182,9 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
-		.VAlign(VAlign_Center)
+		.VAlign(VAlign_Top)
 		.HAlign(HAlign_Center)
-		.Padding(FMargin(0.f, 0.f, 0.f, 160.f))
+		.Padding(FMargin(0.f, 72.f, 0.f, 0.f))
 		[
 			CatchBannerBox.ToSharedRef()
 		]

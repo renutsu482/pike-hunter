@@ -146,8 +146,11 @@ void URodBendComponent::EnsureMeshes()
 
 float URodBendComponent::SegmentWeight(int32 SegmentIndex) const
 {
-	const float T = static_cast<float>(FMath::Clamp(SegmentIndex, 0, 7)) / 7.f;
-	return 0.35f + 0.65f * T;
+	// Bend weight only ramps on the outer ~60% (segments 2..7). Base stays nearly straight.
+	const float Raw = (static_cast<float>(FMath::Clamp(SegmentIndex, 0, 7)) - 2.f) / 5.f;
+	const float T = FMath::Clamp(Raw, 0.f, 1.f);
+	const float Smooth = T * T * (3.f - 2.f * T);
+	return 0.15f + 0.85f * Smooth;
 }
 
 void URodBendComponent::SetBendInputs(float InTension01, float InFishSide, float InSlack01)
@@ -264,6 +267,12 @@ void URodBendComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		KickPitchVel = 0.f;
 		KickYawVel = 0.f;
 	}
+
+	// Kick may overshoot the steady-state arc by at most +25%.
+	const float KickPitchCap = MaxBendDeg * 0.25f;
+	const float KickYawCap = MaxSideBendDeg * 0.25f;
+	KickPitch = FMath::Clamp(KickPitch, -KickPitchCap, KickPitchCap);
+	KickYaw = FMath::Clamp(KickYaw, -KickYawCap, KickYawCap);
 
 	for (int32 i = 0; i < 8; ++i)
 	{

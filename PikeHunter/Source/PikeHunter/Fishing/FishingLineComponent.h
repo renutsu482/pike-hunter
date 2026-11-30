@@ -69,7 +69,7 @@ protected:
 	 * Legacy fixed LineRadiusCm=0.12 was <1 px at cast distance — line looked invisible.
 	 */
 	UPROPERTY(EditAnywhere, Category="Visuals", meta=(ClampMin="0.5", ClampMax="6.0"))
-	float LineThicknessPx = 1.6f;
+	float LineThicknessPx = 2.0f;
 
 	/** Sag = Distance * SagFactor * (1 - Tension). */
 	UPROPERTY(EditAnywhere, Category="Visuals", meta=(ClampMin="0.0"))

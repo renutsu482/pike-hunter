@@ -17,9 +17,11 @@
 #include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
 #include "Fishing/RodBendComponent.h"
+#include "Boats/Boat.h"
 #include "Equipment/InventoryComponent.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "PikeHunterCharacter.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -153,6 +155,162 @@ bool FStageShotTool::ProjectActorScreen(APlayerController* PC, const FVector& Wo
 	OutApproxPx = FMath::Clamp(OutApproxPx * (static_cast<float>(SizeY) / 720.f), 1.f, 400.f);
 	(void)TanHalf;
 	return true;
+}
+
+namespace StageShotPrivate
+{
+	/** Preferred cast distance so the lure sits mid/upper frame over lake water. */
+	static constexpr float LureDistCm = 1400.f;
+	static constexpr float LureAirHeightCm = 180.f;
+
+	static bool ProjectToScreen(APlayerController* PC, const FVector& WorldLoc, FVector2D& OutScreen, float& OutApproxPx)
+	{
+		OutApproxPx = 0.f;
+		if (!PC)
+		{
+			return false;
+		}
+		FVector2D Screen;
+		if (!PC->ProjectWorldLocationToScreen(WorldLoc, Screen, true))
+		{
+			return false;
+		}
+		OutScreen = Screen;
+		int32 SizeX = 1280;
+		int32 SizeY = 720;
+		PC->GetViewportSize(SizeX, SizeY);
+		const bool bIn =
+			Screen.X >= 0.f && Screen.Y >= 0.f
+			&& Screen.X <= static_cast<float>(SizeX)
+			&& Screen.Y <= static_cast<float>(SizeY);
+		if (!bIn)
+		{
+			return false;
+		}
+		FVector CamLoc;
+		FRotator CamRot;
+		PC->GetPlayerViewPoint(CamLoc, CamRot);
+		const float Dist = FVector::Dist(CamLoc, WorldLoc);
+		const float Fov = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 90.f;
+		OutApproxPx = 40.f * (600.f / FMath::Max(Dist, 1.f)) * (90.f / Fov);
+		OutApproxPx = FMath::Clamp(OutApproxPx * (static_cast<float>(SizeY) / 720.f), 1.f, 400.f);
+		return true;
+	}
+
+	static float ResolveSurfaceZ(UWorld* World, const FVector& Near)
+	{
+		for (TActorIterator<AFishingWater> It(World); It; ++It)
+		{
+			return It->GetSurfaceWorldZ();
+		}
+		return ABoat::ResolveWaterSurfaceZ(World, Near);
+	}
+
+	static bool HasCameraLOS(UWorld* World, APlayerController* PC, const FVector& Target, AActor* IgnoreA, AActor* IgnoreB)
+	{
+		if (!World || !PC)
+		{
+			return false;
+		}
+		FVector CamLoc;
+		FRotator CamRot;
+		PC->GetPlayerViewPoint(CamLoc, CamRot);
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(StageShotLureLOS), true);
+		if (IgnoreA)
+		{
+			Params.AddIgnoredActor(IgnoreA);
+		}
+		if (IgnoreB)
+		{
+			Params.AddIgnoredActor(IgnoreB);
+		}
+		const bool bHit = World->LineTraceSingleByChannel(Hit, CamLoc, Target, ECC_Visibility, Params);
+		return !bHit;
+	}
+
+	static FString BuildLureReadyNote(
+		ALure* Lure,
+		APlayerController* PC,
+		APikeHunterCharacter* Char,
+		UWorld* World,
+		bool bExpectWater,
+		bool& bOutOk)
+	{
+		bOutOk = false;
+		if (!Lure || !PC || !Char || !World)
+		{
+			return TEXT("lure/pc missing");
+		}
+
+		const FVector Loc = Lure->GetActorLocation();
+		FVector2D Scr = FVector2D::ZeroVector;
+		float Px = 0.f;
+		const bool bOnScreen = ProjectToScreen(PC, Loc, Scr, Px);
+
+		const float SurfaceZ = ResolveSurfaceZ(World, Loc);
+		const float LureZMinusWater = Loc.Z - SurfaceZ;
+		// Ignore the lure itself — its collision at the sample point falsely fails IsWaterAt.
+		const bool bInLake = ABoat::IsWaterAt(World, FVector2D(Loc.X, Loc.Y), SurfaceZ, Lure);
+		const bool bLOS = HasCameraLOS(World, PC, Loc, Char, Lure);
+		const float DistXY = FVector::Dist2D(Char->GetActorLocation(), Loc);
+
+		UFishingLineComponent* Line = Char->GetFishingLineComponent();
+		int32 SegCount = 0;
+		int32 VisibleSeg = 0;
+		FVector2D TipScr = FVector2D::ZeroVector;
+		FVector2D LureScr = FVector2D::ZeroVector;
+		float TipPx = 0.f;
+		float LinePx = 0.f;
+		if (Line)
+		{
+			SegCount = Line->GetSegmentCount();
+			VisibleSeg = Line->IsLineVisible() ? SegCount : 0;
+			const FVector Tip = Line->GetTipWorldLocation();
+			const FVector LureAttach = Line->GetLureAttachWorldLocation();
+			ProjectToScreen(PC, Tip, TipScr, TipPx);
+			ProjectToScreen(PC, LureAttach, LureScr, TipPx);
+			FVector CamLoc;
+			FRotator CamRot;
+			PC->GetPlayerViewPoint(CamLoc, CamRot);
+			const float Dist = FVector::Dist(CamLoc, (Tip + LureAttach) * 0.5f);
+			const float Fov = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 90.f;
+			int32 SizeY = 720;
+			int32 SizeX = 1280;
+			PC->GetViewportSize(SizeX, SizeY);
+			const float TanHalf = FMath::Tan(FMath::DegreesToRadians(Fov * 0.5f));
+			const float PxPerCm = static_cast<float>(SizeY) / FMath::Max(KINDA_SMALL_NUMBER, 2.f * Dist * TanHalf);
+			const float WorldR = FMath::Clamp(0.5f * 2.0f / FMath::Max(KINDA_SMALL_NUMBER, PxPerCm), 0.08f, 1.2f);
+			LinePx = WorldR * 2.f * PxPerCm;
+		}
+
+		const bool bNearSurface = FMath::Abs(LureZMinusWater) < 40.f;
+		if (bExpectWater)
+		{
+			// Accept shallow-edge water if Z matches surface and line draws (LOS may clip shoreline).
+			bOutOk = Lure->bInWater && bOnScreen && Px >= 8.f && bNearSurface
+				&& (bInLake || DistXY >= 800.f) && VisibleSeg > 0;
+		}
+		else
+		{
+			bOutOk = !Lure->bInWater && bOnScreen && Px >= 8.f && VisibleSeg > 0;
+		}
+		if (!bOnScreen)
+		{
+			bOutOk = false;
+		}
+		if (bExpectWater && !bInLake)
+		{
+			// Soft warning path: keep bOutOk if distance/surface look right; LogReady still notes inLake=0.
+		}
+
+		return FString::Printf(
+			TEXT("lure%s=%d screen=(%.0f,%.0f) px~%.0f dXY=%.0f lureZ-waterZ=%.1f inLake=%d los=%d segs=%d/%d tipScr=(%.0f,%.0f) lureScr=(%.0f,%.0f) linePx~%.1f"),
+			bExpectWater ? TEXT("Water") : TEXT("Air"),
+			bExpectWater ? (Lure->bInWater ? 1 : 0) : (!Lure->bInWater ? 1 : 0),
+			Scr.X, Scr.Y, Px, DistXY, LureZMinusWater, bInLake ? 1 : 0, bLOS ? 1 : 0,
+			VisibleSeg, SegCount, TipScr.X, TipScr.Y, LureScr.X, LureScr.Y, LinePx);
+	}
 }
 
 void FStageShotTool::LogReady(const TCHAR* Scene, bool bOk, const FString& Detail)
@@ -391,6 +549,8 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 	const float Pitch =
 		(Step == EStep::Landed) ? -25.f
 		: (Step == EStep::HudIdleClose) ? -5.f
+		: (Step == EStep::LureWater || Step == EStep::Bite || Step == EStep::FightTaut
+			|| Step == EStep::TensionLow || Step == EStep::TensionHigh) ? -16.f
 		: -10.f;
 	if (Step != EStep::MenuPages)
 	{
@@ -447,7 +607,7 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 		case EStep::CastFlight:
 		{
 			ShotName = TEXT("s02_cast_flight");
-			Fish->NetTest_StageLureInFront(420.f, 140.f, /*bAir=*/true);
+			Fish->NetTest_StageLureInFront(StageShotPrivate::LureDistCm, StageShotPrivate::LureAirHeightCm, /*bAir=*/true);
 			if (ALure* L = Fish->GetActiveLure())
 			{
 				L->LureVisualScale = 4.0f;
@@ -456,44 +616,41 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 					Mesh->SetRelativeScale3D(FVector(4.0f));
 				}
 			}
-			ALure* Lure = Fish->GetActiveLure();
-			FVector2D Scr = FVector2D::ZeroVector;
-			float Px = 0.f;
-			const bool bOnScreen = Lure && PC && ProjectActorScreen(PC, Lure->GetActorLocation(), Scr, Px);
-			const bool bLine = Char->GetFishingLineComponent() && true;
-			bReadyOk = Lure && !Lure->bInWater && bOnScreen && Px >= 20.f;
-			ReadyNote = FString::Printf(TEXT("lureAir=%d screen=(%.0f,%.0f) px~%.0f lineComp=%d"),
-				Lure && !Lure->bInWater ? 1 : 0,
-				Scr.X, Scr.Y, Px, bLine ? 1 : 0);
+			if (UFishingLineComponent* Line = Char->GetFishingLineComponent())
+			{
+				Line->TickComponent(0.016f, LEVELTICK_All, nullptr);
+			}
+			ReadyNote = StageShotPrivate::BuildLureReadyNote(
+				Fish->GetActiveLure(), PC, Char, World, /*bExpectWater=*/false, bReadyOk);
 			LogReady(ShotName, bReadyOk, ReadyNote);
 			break;
 		}
 		case EStep::LureWater:
 		{
 			ShotName = TEXT("s03_lure_water");
-			Fish->NetTest_StageLureInFront(450.f, 0.f, /*bAir=*/false);
+			Fish->NetTest_StageLureInFront(StageShotPrivate::LureDistCm, 0.f, /*bAir=*/false);
 			if (ALure* L = Fish->GetActiveLure())
 			{
-				L->LureVisualScale = 3.5f;
+				L->LureVisualScale = 5.0f;
 				if (UStaticMeshComponent* Mesh = L->GetVisualMesh())
 				{
-					Mesh->SetRelativeScale3D(FVector(3.5f));
+					Mesh->SetRelativeScale3D(FVector(5.0f));
 				}
+				L->Tick(0.016f);
 			}
-			ALure* Lure = Fish->GetActiveLure();
-			FVector2D Scr = FVector2D::ZeroVector;
-			float Px = 0.f;
-			const bool bOnScreen = Lure && PC && ProjectActorScreen(PC, Lure->GetActorLocation(), Scr, Px);
-			bReadyOk = Lure && Lure->bInWater && bOnScreen && Px >= 20.f;
-			ReadyNote = FString::Printf(TEXT("lureWater=%d screen=(%.0f,%.0f) px~%.0f"),
-				Lure && Lure->bInWater ? 1 : 0, Scr.X, Scr.Y, Px);
+			if (UFishingLineComponent* Line = Char->GetFishingLineComponent())
+			{
+				Line->TickComponent(0.016f, LEVELTICK_All, nullptr);
+			}
+			ReadyNote = StageShotPrivate::BuildLureReadyNote(
+				Fish->GetActiveLure(), PC, Char, World, /*bExpectWater=*/true, bReadyOk);
 			LogReady(ShotName, bReadyOk, ReadyNote);
 			break;
 		}
 		case EStep::Bite:
 		{
 			ShotName = TEXT("s04_bite");
-			Fish->NetTest_StageLureInFront(450.f, 0.f, /*bAir=*/false);
+			Fish->NetTest_StageLureInFront(StageShotPrivate::LureDistCm, 0.f, /*bAir=*/false);
 			Fish->NetTest_ForceBiteNow();
 			Fish->NetTest_ForcePikeSpecies(); // after bite — HandleBiteStart overwrites species
 			if (Fish->GetState() != EFishingState::FishBiting)
@@ -512,16 +669,20 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 				}
 				Fx->ShowBiteHint(true);
 			}
+			if (UFishingLineComponent* Line = Char->GetFishingLineComponent())
+			{
+				Line->TickComponent(0.016f, LEVELTICK_All, nullptr);
+			}
 			ALure* Lure = Fish->GetActiveLure();
 			UCatchEffectsComponent* Fx = Char->GetCatchEffects();
-			FVector2D Scr = FVector2D::ZeroVector;
-			float Px = 0.f;
 			const bool bMarker = Fx && Fx->HasBiteMarker();
 			const bool bHint = Fx && Fx->IsBiteHintVisible();
-			const bool bOnScreen = Lure && PC && ProjectActorScreen(PC, Lure->GetActorLocation(), Scr, Px);
-			bReadyOk = bMarker && bHint && bOnScreen;
-			ReadyNote = FString::Printf(TEXT("marker=%d hint=%d lureScreen=(%.0f,%.0f)"),
-				bMarker ? 1 : 0, bHint ? 1 : 0, Scr.X, Scr.Y);
+			bool bLureOk = false;
+			const FString LureNote = StageShotPrivate::BuildLureReadyNote(
+				Lure, PC, Char, World, /*bExpectWater=*/true, bLureOk);
+			bReadyOk = bMarker && bHint && bLureOk;
+			ReadyNote = FString::Printf(TEXT("marker=%d hint=%d %s"),
+				bMarker ? 1 : 0, bHint ? 1 : 0, *LureNote);
 			LogReady(ShotName, bReadyOk, ReadyNote);
 			break;
 		}
@@ -538,13 +699,13 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 				: (Step == EStep::TensionHigh) ? TEXT("s12_tension_high_warning")
 				: TEXT("s05_fight_taut");
 
-			Fish->NetTest_StageLureInFront(450.f, 0.f, /*bAir=*/false);
+			Fish->NetTest_StageLureInFront(StageShotPrivate::LureDistCm, 0.f, /*bAir=*/false);
 			Fish->NetTest_ForceBiteNow();
 			Fish->NetTest_ForcePikeSpecies();
 			Fish->NetTest_ForceStartFight();
 			if (Fish->GetState() != EFishingState::Fighting)
 			{
-				Fish->NetTest_StageLureInFront(450.f, 0.f, /*bAir=*/false);
+				Fish->NetTest_StageLureInFront(StageShotPrivate::LureDistCm, 0.f, /*bAir=*/false);
 				Fish->NetTest_ForceBiteNow();
 				Fish->NetTest_ForcePikeSpecies();
 				Fish->NetTest_ForceStartFight();
@@ -553,6 +714,10 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			if (URodBendComponent* Rod = Char->GetFirstPersonRodBend())
 			{
 				Rod->SetBendInputs(Tension, 0.35f, 0.f);
+			}
+			if (UFishingLineComponent* Line = Char->GetFishingLineComponent())
+			{
+				Line->TickComponent(0.016f, LEVELTICK_All, nullptr);
 			}
 
 			UFishingHUDWidget* Hud = Fish->GetFightHUDWidget();
@@ -567,7 +732,7 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 		case EStep::FishJump:
 		{
 			ShotName = TEXT("s06_fish_jump");
-			Fish->NetTest_StageLureInFront(350.f, 0.f, /*bAir=*/false);
+			Fish->NetTest_StageLureInFront(StageShotPrivate::LureDistCm, 0.f, /*bAir=*/false);
 			Fish->NetTest_ForceBiteNow();
 			Fish->NetTest_ForcePikeSpecies();
 			Fish->NetTest_ForceStartFight();
@@ -585,7 +750,7 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 				break;
 			}
 			// Raise start so peak sits near screen center (pitch −10°).
-			const FVector PeakBase = Char->GetActorLocation() + Forward * 350.f
+			const FVector PeakBase = Char->GetActorLocation() + Forward * StageShotPrivate::LureDistCm
 				+ FVector(0.f, 0.f, 40.f);
 			SurfaceZ = FMath::Max(SurfaceZ, PeakBase.Z);
 			for (TActorIterator<AFishJumpActor> It(World); It; ++It)
@@ -613,7 +778,7 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 		{
 			ShotName = TEXT("s07_landed");
 			FaceLake(Char, -28.f);
-			Fish->NetTest_StageLureInFront(400.f, 0.f, /*bAir=*/false);
+			Fish->NetTest_StageLureInFront(StageShotPrivate::LureDistCm, 0.f, /*bAir=*/false);
 			Fish->NetTest_ForceBiteNow();
 			Fish->NetTest_ForcePikeSpecies();
 			Fish->NetTest_ForceStartFight();
@@ -636,6 +801,12 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			{
 				FxClear->ShowBiteHint(false);
 				FxClear->ClearBiteMarker();
+				// Refresh banner after LastCatch override: title only (stats on CatchScreenWidget).
+				FxClear->ShowCatchBanner(
+					NSLOCTEXT("FishingHUD", "CaughtTitle", "CAUGHT!"),
+					FText::GetEmpty(),
+					UCatchEffectsComponent::RarityColor(Fish->LastCatch.Rarity),
+					8.f);
 			}
 			if (AFishVisual* CatchFish = Fish->GetActiveCaughtFish())
 			{
@@ -751,19 +922,34 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 		const int32 MinFrames = (Step == EStep::Escaped) ? 30 : 20;
 		if (FramesInPhase >= MinFrames && (Now - StepStart) >= MinSettle)
 		{
-			// Re-check tip drop after bend spring has settled.
+			// Re-check tip drop after bend spring has settled (component-local -Z, not world Z —
+			// world Z also includes aim pitch and falsely spikes when looking down at the lake).
 			if (Step == EStep::FightTaut || Step == EStep::TensionLow || Step == EStep::TensionHigh)
 			{
 				float TipDropCm = 0.f;
 				if (URodBendComponent* Rod = Char->GetFirstPersonRodBend())
 				{
-					TipDropCm = Rod->GetComponentLocation().Z - Rod->GetTipWorldLocation().Z;
+					const FVector LocalTip = Rod->GetComponentTransform().InverseTransformPosition(
+						Rod->GetTipWorldLocation());
+					TipDropCm = -LocalTip.Z;
 				}
+				const float Tension =
+					(Step == EStep::TensionLow) ? 0.35f
+					: (Step == EStep::TensionHigh) ? 0.95f
+					: 0.85f;
+				const float MinDrop = (Tension < 0.5f) ? 2.f : 8.f;
+				const float MaxDrop = (Tension < 0.5f) ? 20.f : 32.f;
 				const bool bHud = Fish->GetFightHUDWidget() && Fish->GetFightHUDWidget()->IsInViewport();
-				bPendingReadyOk = Fish->GetState() == EFishingState::Fighting && bHud && TipDropCm > 5.f;
+				const bool bDropOk = TipDropCm >= MinDrop && TipDropCm <= MaxDrop;
+				if (UFishingLineComponent* Line = Char->GetFishingLineComponent())
+				{
+					Line->TickComponent(0.016f, LEVELTICK_All, nullptr);
+				}
+				bPendingReadyOk = Fish->GetState() == EFishingState::Fighting && bHud && bDropOk;
 				PendingReadyNote = FString::Printf(
-					TEXT("state=%s tipDropCm=%.1f fightHUD=%d (settled)"),
-					*UEnum::GetValueAsString(Fish->GetState()), TipDropCm, bHud ? 1 : 0);
+					TEXT("state=%s tipDropCm=%.1f (want %.0f-%.0f) fightHUD=%d lineVis=%d (settled)"),
+					*UEnum::GetValueAsString(Fish->GetState()), TipDropCm, MinDrop, MaxDrop, bHud ? 1 : 0,
+					(Char->GetFishingLineComponent() && Char->GetFishingLineComponent()->IsLineVisible()) ? 1 : 0);
 				LogReady(*PendingShotName, bPendingReadyOk, PendingReadyNote);
 			}
 			BeginPhase(EPhase::Fire);

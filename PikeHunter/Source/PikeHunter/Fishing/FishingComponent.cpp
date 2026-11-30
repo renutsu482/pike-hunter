@@ -79,6 +79,12 @@ static TAutoConsoleVariable<int32> CVarFishingAutoTest(
 	0,
 	TEXT("0=off … 53=catch action, 54=real InputKey cast/fight. See docs/HEADLESS_TEST.md."),
 	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarPikeDebugMessages(
+	TEXT("pike.debug.messages"),
+	0,
+	TEXT("1 = show AddOnScreenDebugMessage cast/bite hints. Default 0 (widgets only)."),
+	ECVF_Default);
 #endif
 
 UFishingComponent::UFishingComponent()
@@ -2066,13 +2072,9 @@ void UFishingComponent::PresentCatchOrLossBanner()
 
 	if (State == EFishingState::CatchScreen)
 	{
+		// Title only — species/length/weight live on CatchScreenWidget (single FCaughtFish source).
 		const FText Title = NSLOCTEXT("FishingHUD", "CaughtTitle", "CAUGHT!");
-		const FText Detail = FText::Format(
-			NSLOCTEXT("FishingHUD", "CaughtDetail", "{0}  {1} cm  {2} kg"),
-			LastCatch.SpeciesName,
-			FText::AsNumber(FMath::RoundToInt(LastCatch.LengthCm)),
-			FText::AsNumber(LastCatch.WeightKg));
-		Fx->ShowCatchBanner(Title, Detail, UCatchEffectsComponent::RarityColor(LastCatch.Rarity), 8.f);
+		Fx->ShowCatchBanner(Title, FText::GetEmpty(), UCatchEffectsComponent::RarityColor(LastCatch.Rarity), 8.f);
 		Fx->TriggerFovPunch(2.5f, 0.4f);
 	}
 	else if (State == EFishingState::FishLost)
@@ -2476,7 +2478,9 @@ void UFishingComponent::NetTest_StageLureInFront(float DistCm, float HeightCm, b
 		Water = *It;
 		break;
 	}
-	const float SurfaceZ = Water ? Water->GetSurfaceWorldZ() : OwnerPawn->GetActorLocation().Z;
+	const float SurfaceZ = Water
+		? Water->GetSurfaceWorldZ()
+		: ABoat::ResolveWaterSurfaceZ(World, OwnerPawn->GetActorLocation());
 
 	FVector Forward = OwnerPawn->GetActorForwardVector();
 	if (APlayerController* PC = Cast<APlayerController>(OwnerPawn->GetController()))
@@ -2484,7 +2488,48 @@ void UFishingComponent::NetTest_StageLureInFront(float DistCm, float HeightCm, b
 		const FRotator YawOnly(0.f, PC->GetControlRotation().Yaw, 0.f);
 		Forward = YawOnly.Vector();
 	}
-	const FVector Loc = OwnerPawn->GetActorLocation() + Forward * DistCm + FVector(0.f, 0.f, HeightCm);
+
+	// Prefer a point over real lake water. Shore is often ~1000–2000 cm out on lake maps.
+	const FVector OwnerLoc = OwnerPawn->GetActorLocation();
+	FVector Loc = OwnerLoc + Forward * DistCm + FVector(0.f, 0.f, HeightCm);
+	if (!bAir)
+	{
+		bool bFoundWater = false;
+		float BestDist = 0.f;
+		const float PreferMin = FMath::Clamp(DistCm, 800.f, 2500.f);
+		for (float D = 600.f; D <= 3500.f; D += 50.f)
+		{
+			const FVector Candidate = OwnerLoc + Forward * D;
+			if (!ABoat::IsWaterAt(World, FVector2D(Candidate.X, Candidate.Y), SurfaceZ, OwnerPawn))
+			{
+				continue;
+			}
+			if (!bFoundWater)
+			{
+				Loc = Candidate + FVector(0.f, 0.f, HeightCm);
+				BestDist = D;
+				bFoundWater = true;
+			}
+			// Lock onto the first water at/beyond the requested distance band.
+			if (D >= PreferMin)
+			{
+				Loc = Candidate + FVector(0.f, 0.f, HeightCm);
+				BestDist = D;
+				break;
+			}
+		}
+		if (!bFoundWater)
+		{
+			UE_LOG(LogPikeFishing, Warning,
+				TEXT("NetTest_StageLureInFront: no water along look dir (want~%.0f); using requested point"),
+				DistCm);
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Log,
+				TEXT("NetTest_StageLureInFront: water at dXY=%.0f (requested %.0f)"), BestDist, DistCm);
+		}
+	}
 
 	ClearFlightTimer();
 	ClearBiteTimers();
@@ -7868,7 +7913,7 @@ void UFishingComponent::AutoTest_RunCatchAction()
 	const float SavedSway = FP->IdleSwayDeg;
 	FP->IdleSwayDeg = 0.f;
 
-	// Bend: tension 0 → 1, tip drops in local -Z of rod frame by ≥15cm and ≤90cm.
+	// Bend: tension 0 → 1, tip drops in local -Z (natural arc: ~12–30 cm, MaxBendDeg 3.2).
 	FP->SetBendInputs(0.f, 0.f, 0.f);
 	for (int32 i = 0; i < 45; ++i)
 	{
@@ -7886,9 +7931,9 @@ void UFishingComponent::AutoTest_RunCatchAction()
 		- FP->GetComponentTransform().InverseTransformPosition(TipFlat);
 	// Rod extends +X; pitch-down moves tip toward -Z in component space.
 	const float DropCm = -LocalDrop.Z;
-	if (DropCm < 15.f || DropCm > 90.f)
+	if (DropCm < 10.f || DropCm > 35.f)
 	{
-		Fail(*FString::Printf(TEXT("bend drop %.1f cm (want 15-90)"), DropCm));
+		Fail(*FString::Printf(TEXT("bend drop %.1f cm (want 10-35; natural arc MaxBendDeg=3.2)"), DropCm));
 	}
 	if (LocalDrop.Y <= 0.f)
 	{
@@ -12569,8 +12614,9 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		}
 	}
 
-	// Temporary on-screen readout for cast/bite (fight uses UFishingHUDWidget).
-	if (OwnerPawn && OwnerPawn->IsLocallyControlled() && GEngine)
+	// Optional developer on-screen readout (default off). Player hints use widgets only.
+	if (CVarPikeDebugMessages.GetValueOnGameThread() != 0
+		&& OwnerPawn && OwnerPawn->IsLocallyControlled() && GEngine)
 	{
 		if (State == EFishingState::Charging)
 		{

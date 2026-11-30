@@ -63,11 +63,11 @@ public:
 
 	/** Degrees of pitch bend per segment at Tension01=1 (tip weight uses WeightCurve). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="RodBend", meta=(ClampMin="0.1", ClampMax="20.0"))
-	float MaxBendDeg = 6.5f;
+	float MaxBendDeg = 3.2f;
 
 	/** Lateral yaw bend per segment at Tension01=1 (scaled by FishSide). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="RodBend", meta=(ClampMin="0.0", ClampMax="10.0"))
-	float MaxSideBendDeg = 1.8f;
+	float MaxSideBendDeg = 1.2f;
 
 	/** Spring response toward target bend (Hz). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="RodBend", meta=(ClampMin="1.0", ClampMax="40.0"))

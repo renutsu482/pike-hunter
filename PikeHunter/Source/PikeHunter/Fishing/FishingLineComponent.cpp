@@ -287,7 +287,8 @@ void UFishingLineComponent::UpdateLineGeometry(const FVector& Tip, const FVector
 		Transforms[i] = FTransform(Rot, Mid, FVector(RadiusScale, RadiusScale, ZScale));
 	}
 
-	LineISM->BatchUpdateInstancesTransforms(0, Transforms, false, true, false);
+	// Transforms are built in world space (tip/lure are world locations).
+	LineISM->BatchUpdateInstancesTransforms(0, Transforms, /*bWorldSpace=*/true, true, false);
 	LineISM->SetVisibility(true, true);
 	LineISM->SetHiddenInGame(false, true);
 	ApplyTensionColor(EffectiveTension);

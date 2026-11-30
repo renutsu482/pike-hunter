@@ -64,10 +64,12 @@ void UCatchScreenWidget::NativeConstruct()
 
 TSharedRef<SWidget> UCatchScreenWidget::RebuildWidget()
 {
+	// CAUGHT! lives on the fight HUD banner above this panel — avoid duplicate titles.
 	TitleText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("FISH LANDED!")))
+		.Text(FText::GetEmpty())
 		.ColorAndOpacity(FSlateColor(FLinearColor::White))
-		.Justification(ETextJustify::Center);
+		.Justification(ETextJustify::Center)
+		.Visibility(EVisibility::Collapsed);
 	TitleText->SetFont(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 28));
 
 	SpeciesText = SNew(STextBlock)
