@@ -1153,7 +1153,11 @@ void UFishingComponent::StartFight()
 	MarkFishingNetDirty();
 	if (UCatchEffectsComponent* Fx = ResolveCatchEffects())
 	{
+		// Authority path (incl. NetTest_ForceStartFight) does not run OnRep_State;
+		// clear bite UI here so "FISH ON!" does not linger into the fight.
 		Fx->ClearCatchBanner();
+		Fx->ClearBiteMarker();
+		Fx->ShowBiteHint(false);
 	}
 	UE_LOG(LogPikeFishing, Log, TEXT("Tackle: drag %.1f kg, reel %.1f kg @ %.0f cm/s, line %.0f kg / %.0f cm, tooth %.0f%%"),
 		ActiveFightTackle.MaxDragKg,
@@ -2454,6 +2458,121 @@ void UFishingComponent::NetTest_ForceFishJump()
 	Multicast_FishJump(WaterLoc, SpeciesId, LengthCm, 90.f);
 	++AutoTestFishJumpCount;
 	UE_LOG(LogPikeFishing, Log, TEXT("NetTest: forced fish jump"));
+}
+
+void UFishingComponent::NetTest_StageLureInFront(float DistCm, float HeightCm, bool bAir)
+{
+	AActor* OwnerActor = GetOwner();
+	UWorld* World = GetWorld();
+	APawn* OwnerPawn = Cast<APawn>(OwnerActor);
+	if (!OwnerActor || !OwnerActor->HasAuthority() || !World || !OwnerPawn || !RodData || !RodData->LureClass)
+	{
+		return;
+	}
+
+	AFishingWater* Water = nullptr;
+	for (TActorIterator<AFishingWater> It(World); It; ++It)
+	{
+		Water = *It;
+		break;
+	}
+	const float SurfaceZ = Water ? Water->GetSurfaceWorldZ() : OwnerPawn->GetActorLocation().Z;
+
+	FVector Forward = OwnerPawn->GetActorForwardVector();
+	if (APlayerController* PC = Cast<APlayerController>(OwnerPawn->GetController()))
+	{
+		const FRotator YawOnly(0.f, PC->GetControlRotation().Yaw, 0.f);
+		Forward = YawOnly.Vector();
+	}
+	const FVector Loc = OwnerPawn->GetActorLocation() + Forward * DistCm + FVector(0.f, 0.f, HeightCm);
+
+	ClearFlightTimer();
+	ClearBiteTimers();
+	if (!ActiveLure)
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = OwnerPawn;
+		SpawnParams.Instigator = OwnerPawn;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ALure* NewLure = World->SpawnActor<ALure>(RodData->LureClass, Loc, FRotator::ZeroRotator, SpawnParams);
+		if (!NewLure)
+		{
+			return;
+		}
+		ApplyLureVisualId(NewLure);
+		NewLure->SetLureVisualId(FName(TEXT("lure_jerkbait")));
+		NewLure->OnLureLanded.AddDynamic(this, &UFishingComponent::HandleLureLanded);
+		NewLure->OnLureEnteredWater.AddDynamic(this, &UFishingComponent::HandleLureEnteredWater);
+		NewLure->Launch(FVector::ZeroVector, 0.f, OwnerPawn);
+		ActiveLure = NewLure;
+	}
+
+	ActiveLure->LureVisualScale = 2.8f;
+	ActiveLure->SetLureVisualId(FName(TEXT("lure_jerkbait")));
+	ActiveLure->StageFreezeAt(Loc, bAir, SurfaceZ);
+
+	if (bAir)
+	{
+		State = EFishingState::LureInFlight;
+	}
+	else
+	{
+		ResolveActiveOffshoreZone();
+		State = EFishingState::LureInWater;
+		ScheduleBite();
+	}
+	MarkFishingNetDirty();
+	UE_LOG(LogPikeFishing, Log, TEXT("NetTest: staged lure in front dist=%.0f air=%d at %s"),
+		DistCm, bAir ? 1 : 0, *Loc.ToCompactString());
+}
+
+void UFishingComponent::NetTest_ForcePikeSpecies()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return;
+	}
+
+	if (const UFishSpeciesCatalog* Catalog = UFishSpeciesCatalog::Get())
+	{
+		if (const UFishData* Pike = Catalog->Find(FName(TEXT("pike"))))
+		{
+			ActiveFishData = Pike;
+			PendingSizeAlpha = 0.55f;
+			UE_LOG(LogPikeFishing, Log, TEXT("NetTest: forced species pike"));
+		}
+	}
+}
+
+void UFishingComponent::NetTest_SetStageFightHold(bool bHold, float Tension)
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority())
+	{
+		return;
+	}
+
+	bStageShotFreezeFight = bHold;
+	if (!bHold)
+	{
+		return;
+	}
+
+	const float T = FMath::Clamp(Tension, 0.f, 1.f);
+	FightSim.Tension = T;
+	FightSim.bFinished = false;
+	FightSim.BreakTimer = 0.f;
+	FightSim.SlackTimer = 0.f;
+	FightTension = T;
+	FightStamina = FMath::Max(FightStamina, 0.55f);
+	FightDistanceAlpha = 0.45f;
+	FightFishSide = 0.35f;
+	bFightInSafeZone = (T >= 0.55f && T <= 0.85f);
+	bFightWarning = (T > 0.9f);
+	FightSlackSeconds = 0.f;
+	RodBendQuantized = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(T * 255.f), 0, 255));
+	MarkFishingNetDirty();
 }
 
 void UFishingComponent::AutoTest_ReleaseCast()
@@ -11794,49 +11913,75 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		if (Fish)
 		{
 #if !UE_BUILD_SHIPPING
-			AutoTest_UpdateFightBot(DeltaTime);
+			const bool bFreezeFight = bStageShotFreezeFight;
+#else
+			const bool bFreezeFight = false;
 #endif
-			FFishingFightInput Input;
-			Input.bReeling = bReelHeld;
-			Input.Drag01 = DragSetting;
-			Input.bLineOut = bLineOutHeld;
-			Input.SidePressure = SidePressureAxis;
-
-			const FFishingFightResult StepResult = FightSim.Step(DeltaTime, Input, ActiveFightTackle, *Fish);
-
-			FightTension = FightSim.Tension;
-			FightStamina = FightSim.Stamina;
-			FightPhase = FightSim.Phase;
-			FightDistanceAlpha = ActiveFightTackle.MaxLineLengthCm > KINDA_SMALL_NUMBER
-				? FightSim.DistanceCm / ActiveFightTackle.MaxLineLengthCm
-				: 0.f;
-			FightFishSide = FightSim.FishSide;
-			bFightInSafeZone = FightSim.bInSafeZone;
-			bFightWarning = FightSim.bWarning;
-			FightSlackSeconds = FightSim.SlackTimer;
-			bLineOutHeld = FightSim.bLineOutHeld;
-
-			if (StepResult.bFinished)
+			if (bFreezeFight)
 			{
-				FinishFight(StepResult.EndState, StepResult.bLostToSlack, StepResult.LossReason);
-			}
-			else
-			{
+				FightTension = FightSim.Tension;
+				FightStamina = FightSim.Stamina;
+				FightPhase = FightSim.Phase;
+				FightDistanceAlpha = ActiveFightTackle.MaxLineLengthCm > KINDA_SMALL_NUMBER
+					? FightSim.DistanceCm / ActiveFightTackle.MaxLineLengthCm
+					: 0.f;
+				FightFishSide = FightSim.FishSide;
+				bFightInSafeZone = FightSim.bInSafeZone;
+				bFightWarning = FightSim.bWarning;
+				FightSlackSeconds = FightSim.SlackTimer;
 				const uint8 NewQ = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(FightTension * 255.f), 0, 255));
 				if (NewQ != RodBendQuantized)
 				{
 					RodBendQuantized = NewQ;
 				}
-				UpdateFishJumpTimer(DeltaTime);
+			}
+			else
+			{
+#if !UE_BUILD_SHIPPING
+				AutoTest_UpdateFightBot(DeltaTime);
+#endif
+				FFishingFightInput Input;
+				Input.bReeling = bReelHeld;
+				Input.Drag01 = DragSetting;
+				Input.bLineOut = bLineOutHeld;
+				Input.SidePressure = SidePressureAxis;
 
-				// Near-shore surface flutter (cosmetic): distance < 700 cm.
-				if (ActiveLure && FightSim.DistanceCm < 700.f && ActiveLure->bInWater)
+				const FFishingFightResult StepResult = FightSim.Step(DeltaTime, Input, ActiveFightTackle, *Fish);
+
+				FightTension = FightSim.Tension;
+				FightStamina = FightSim.Stamina;
+				FightPhase = FightSim.Phase;
+				FightDistanceAlpha = ActiveFightTackle.MaxLineLengthCm > KINDA_SMALL_NUMBER
+					? FightSim.DistanceCm / ActiveFightTackle.MaxLineLengthCm
+					: 0.f;
+				FightFishSide = FightSim.FishSide;
+				bFightInSafeZone = FightSim.bInSafeZone;
+				bFightWarning = FightSim.bWarning;
+				FightSlackSeconds = FightSim.SlackTimer;
+				bLineOutHeld = FightSim.bLineOutHeld;
+
+				if (StepResult.bFinished)
 				{
-					if (UCatchEffectsComponent* Fx = ResolveCatchEffects())
+					FinishFight(StepResult.EndState, StepResult.bLostToSlack, StepResult.LossReason);
+				}
+				else
+				{
+					const uint8 NewQ = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(FightTension * 255.f), 0, 255));
+					if (NewQ != RodBendQuantized)
 					{
-						if (FMath::Fmod(GetWorld()->GetTimeSeconds(), 0.35f) < DeltaTime)
+						RodBendQuantized = NewQ;
+					}
+					UpdateFishJumpTimer(DeltaTime);
+
+					// Near-shore surface flutter (cosmetic): distance < 700 cm.
+					if (ActiveLure && FightSim.DistanceCm < 700.f && ActiveLure->bInWater)
+					{
+						if (UCatchEffectsComponent* Fx = ResolveCatchEffects())
 						{
-							Fx->SpawnSplashBurst(ActiveLure->GetActorLocation(), 1, 2);
+							if (FMath::Fmod(GetWorld()->GetTimeSeconds(), 0.35f) < DeltaTime)
+							{
+								Fx->SpawnSplashBurst(ActiveLure->GetActorLocation(), 1, 2);
+							}
 						}
 					}
 				}

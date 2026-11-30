@@ -376,6 +376,46 @@ void ALure::OnRep_bBiting()
 	}
 }
 
+#if !UE_BUILD_SHIPPING
+void ALure::StageFreezeAt(const FVector& Loc, bool bAir, float SurfaceZ)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	if (ProjectileMovement)
+	{
+		ProjectileMovement->StopSimulating(FHitResult());
+		ProjectileMovement->Velocity = FVector::ZeroVector;
+		ProjectileMovement->ProjectileGravityScale = 0.f;
+	}
+
+	bLanded = false;
+	bBiting = false;
+	if (bAir)
+	{
+		bInWater = false;
+		SetActorLocation(Loc, false, nullptr, ETeleportType::TeleportPhysics);
+		// Nose toward camera-forward (+X of velocity-less flight): point slightly down.
+		SetActorRotation(FRotator(-25.f, GetActorRotation().Yaw, 0.f));
+	}
+	else
+	{
+		bInWater = true;
+		WaterSurfaceZ = SurfaceZ;
+		WaterBobTime = 0.f;
+		BiteBaseLocation = Loc;
+		BiteBaseLocation.Z = SurfaceZ;
+		FVector AtSurface = Loc;
+		AtSurface.Z = SurfaceZ;
+		SetActorLocation(AtSurface, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	SetActorTickEnabled(true);
+	ForceNetUpdate();
+}
+#endif
+
 void ALure::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);

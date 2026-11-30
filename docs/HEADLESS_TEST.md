@@ -127,7 +127,7 @@ powershell -File Tools\capture_stage_shots.ps1
 & "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -windowed -ResX=1280 -ResY=720 -RenderOffScreen -nosplash -nosound -unattended -log -ExecCmds="pike.shots 1"
 ```
 
-Beklenen: `PikeHunter\Saved\StageShots\` altında `s01_idle` … `s08_escaped` + `s09_menu_p1`…`p9` PNG; logda `ShotTool: DONE`.
+Beklenen: `PikeHunter\Saved\StageShots\` altında `s01_idle` … `s08_escaped` + `s09_menu_p1`…`p9` + `s10_hud_idle_close` + `s11_tension_low` + `s12_tension_high_warning` PNG (20 dosya); arayüz (Slate/UMG) dahil; `report.txt` (hazır olma + dosya boyutu + sahne farkı %); logda `ShotTool: DONE` (uyarı yoksa temiz). Menü açıkken FP olta/eller gizlenir.
 - Kayıt sürümü: **8** (haftalık etkinlik/sezon; v1–v7 yüklemede `SeasonIndex`/`WeekIndex` = şimdi, puan/ilerleme 0). Zaman/hava/aktivite kayda yazılmaz. `SpeciesRecords` kayda yazılmaz (TMap'lerden yüklemede yeniden üretilir).
 - Ekipman: 6 kategori (Rod/Reel/Line/Lure/Leader/Boat). Mod 11: Rod/Reel/Line/Leader=3, Lure=6, Boat=4. Tab sayfaları: Inventory → Shop → Map → Quests → Journal → Trophies → Online → Boards → Events.
 - Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`, `pike.quest.day` (>0 ise görev gün numarası), `pike.event.utc_override` (>0 ise etkinlik UTC saati)

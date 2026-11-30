@@ -16,6 +16,7 @@
 #include "Net/PikeSessionSubsystem.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Quests/QuestComponent.h"
+#include "PikeHunterCharacter.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -681,6 +682,10 @@ void UInventoryComponent::ToggleMenu()
 	LastMenuMessage = FText::GetEmpty();
 	ClearPendingTrophySell();
 	ClampSelection();
+	if (APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner()))
+	{
+		Char->SetFishingVisualsHiddenForMenu(true);
+	}
 }
 
 void UInventoryComponent::CycleMenuPage(int32 Delta)
@@ -741,6 +746,10 @@ void UInventoryComponent::MenuClose()
 	MenuStatusMessage.Reset();
 	LastMenuMessage = FText::GetEmpty();
 	ClearPendingTrophySell();
+	if (APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner()))
+	{
+		Char->SetFishingVisualsHiddenForMenu(false);
+	}
 }
 
 TArray<const FEquipmentDef*> UInventoryComponent::GetMenuItems() const

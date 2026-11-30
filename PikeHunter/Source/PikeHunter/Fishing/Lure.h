@@ -81,6 +81,14 @@ public:
 	/** World point for the fishing line end (Eye / Line socket or actor location). */
 	FVector GetLineAttachWorldLocation() const;
 
+#if !UE_BUILD_SHIPPING
+	/**
+	 * Stage-shot helper: stop physics and freeze at Loc.
+	 * bAir clears water flags so orientation uses flight pose; else float on SurfaceZ.
+	 */
+	void StageFreezeAt(const FVector& Loc, bool bAir, float SurfaceZ);
+#endif
+
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 protected:

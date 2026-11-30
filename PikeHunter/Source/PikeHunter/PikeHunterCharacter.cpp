@@ -187,6 +187,20 @@ FVector APikeHunterCharacter::GetActiveRodTipWorldLocation() const
 	return GetActorLocation();
 }
 
+void APikeHunterCharacter::SetFishingVisualsHiddenForMenu(bool bHideVisuals)
+{
+	if (FirstPersonRodBend)
+	{
+		FirstPersonRodBend->SetRodHidden(bHideVisuals);
+	}
+	if (FirstPersonMesh)
+	{
+		FirstPersonMesh->SetHiddenInGame(bHideVisuals, true);
+		FirstPersonMesh->SetVisibility(!bHideVisuals, true);
+	}
+	// FishingLineComponent hides itself while the inventory menu is open.
+}
+
 bool APikeHunterCharacter::IsInventoryMenuOpen() const
 {
 	return InventoryComponent && InventoryComponent->IsMenuOpen();

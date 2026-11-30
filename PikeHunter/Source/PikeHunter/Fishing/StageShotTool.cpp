@@ -5,20 +5,35 @@
 #if !UE_BUILD_SHIPPING
 
 #include "Fishing/CatchEffects.h"
+#include "Fishing/CatchScreenWidget.h"
+#include "Fishing/FishData.h"
 #include "Fishing/FishJumpActor.h"
+#include "Fishing/FishSpeciesCatalog.h"
+#include "Fishing/FishVisual.h"
 #include "Fishing/FishingComponent.h"
+#include "Fishing/FishingHUDWidget.h"
+#include "Fishing/FishingLineComponent.h"
 #include "Fishing/FishingTypes.h"
+#include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
+#include "Fishing/RodBendComponent.h"
 #include "Equipment/InventoryComponent.h"
+#include "Progression/PlayerProfileComponent.h"
 #include "PikeHunterCharacter.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "UnrealClient.h"
+#include "Blueprint/UserWidget.h"
 #include "Kismet/GameplayStatics.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPikeShots, Log, All);
@@ -31,18 +46,30 @@ static TAutoConsoleVariable<int32> CVarPikeShots(
 
 static FStageShotTool GStageShots;
 
+static FString StageShotsDir()
+{
+	return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("StageShots"));
+}
+
 void FStageShotTool::Reset()
 {
 	Step = EStep::Boot;
+	Phase = EPhase::Cleanup;
 	MenuPageIndex = 0;
 	StepStart = 0.0;
-	FramesInStep = 0;
-	bShotTaken = false;
+	FramesInPhase = 0;
 	bActive = false;
+	bSetupDone = false;
+	bReadyLogged = false;
 	FrozenJump.Reset();
+	Records.Reset();
+	LastShotPath.Reset();
+	PendingShotName.Reset();
+	PendingReadyNote.Reset();
+	bPendingReadyOk = false;
 }
 
-void FStageShotTool::FaceLake(APawn* Pawn)
+void FStageShotTool::FaceLake(APawn* Pawn, float PitchDeg)
 {
 	if (!Pawn)
 	{
@@ -50,9 +77,190 @@ void FStageShotTool::FaceLake(APawn* Pawn)
 	}
 	if (APlayerController* PC = Cast<APlayerController>(Pawn->GetController()))
 	{
-		// Pitch −8°, yaw toward +Y lake from south shore PlayerStart.
-		PC->SetControlRotation(FRotator(-8.f, 90.f, 0.f));
+		PC->SetControlRotation(FRotator(PitchDeg, 90.f, 0.f));
 	}
+}
+
+void FStageShotTool::ClearSceneResidue(UFishingComponent* Fish, APikeHunterCharacter* Char)
+{
+	if (!Fish || !Char)
+	{
+		return;
+	}
+
+	Fish->NetTest_SetStageFightHold(false);
+	if (AActor* J = FrozenJump.Get())
+	{
+		J->Destroy();
+	}
+	FrozenJump.Reset();
+
+	if (UWorld* World = Fish->GetWorld())
+	{
+		for (TActorIterator<AFishJumpActor> It(World); It; ++It)
+		{
+			It->Destroy();
+		}
+	}
+
+	if (UCatchEffectsComponent* Fx = Char->GetCatchEffects())
+	{
+		Fx->ClearBiteMarker();
+		Fx->ClearCatchBanner();
+		Fx->ShowBiteHint(false);
+	}
+
+	if (UInventoryComponent* Inv = Char->FindComponentByClass<UInventoryComponent>())
+	{
+		if (Inv->IsMenuOpen())
+		{
+			Inv->MenuClose();
+		}
+	}
+}
+
+bool FStageShotTool::ProjectActorScreen(APlayerController* PC, const FVector& WorldLoc, FVector2D& OutScreen, float& OutApproxPx) const
+{
+	OutApproxPx = 0.f;
+	if (!PC)
+	{
+		return false;
+	}
+	FVector2D Screen;
+	if (!PC->ProjectWorldLocationToScreen(WorldLoc, Screen, true))
+	{
+		return false;
+	}
+	OutScreen = Screen;
+	int32 SizeX = 1280;
+	int32 SizeY = 720;
+	PC->GetViewportSize(SizeX, SizeY);
+	const bool bIn =
+		Screen.X >= 0.f && Screen.Y >= 0.f
+		&& Screen.X <= static_cast<float>(SizeX)
+		&& Screen.Y <= static_cast<float>(SizeY);
+	if (!bIn)
+	{
+		return false;
+	}
+	FVector CamLoc;
+	FRotator CamRot;
+	PC->GetPlayerViewPoint(CamLoc, CamRot);
+	const float Dist = FVector::Dist(CamLoc, WorldLoc);
+	const float Fov = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 90.f;
+	const float TanHalf = FMath::Tan(FMath::DegreesToRadians(Fov * 0.5f));
+	OutApproxPx = 40.f * (600.f / FMath::Max(Dist, 1.f)) * (90.f / Fov);
+	OutApproxPx = FMath::Clamp(OutApproxPx * (static_cast<float>(SizeY) / 720.f), 1.f, 400.f);
+	(void)TanHalf;
+	return true;
+}
+
+void FStageShotTool::LogReady(const TCHAR* Scene, bool bOk, const FString& Detail)
+{
+	if (bOk)
+	{
+		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: ready %s %s"), Scene, *Detail);
+	}
+	else
+	{
+		UE_LOG(LogPikeShots, Warning, TEXT("ShotTool: WARNING %s %s"), Scene, *Detail);
+	}
+}
+
+void FStageShotTool::AppendRecord(const TCHAR* Name, bool bOk, const FString& Note)
+{
+	FShotRecord Rec;
+	Rec.Name = Name;
+	Rec.bReadyOk = bOk;
+	Rec.ReadyNote = Note;
+	const FString Path = StageShotsDir() / FString::Printf(TEXT("%s.png"), Name);
+	if (IFileManager::Get().FileExists(*Path))
+	{
+		Rec.FileBytes = IFileManager::Get().FileSize(*Path);
+	}
+	if (!LastShotPath.IsEmpty() && Rec.FileBytes > 0)
+	{
+		Rec.DiffPct = ComputePngDiffPct(LastShotPath, Path);
+		if (Rec.DiffPct >= 0.f && Rec.DiffPct < 0.3f)
+		{
+			Rec.bIdenticalWarn = true;
+			UE_LOG(LogPikeShots, Warning, TEXT("ShotTool: WARNING identical %s vs previous (diff %.3f%%)"),
+				Name, Rec.DiffPct);
+		}
+	}
+	LastShotPath = Path;
+	Records.Add(Rec);
+}
+
+float FStageShotTool::ComputePngDiffPct(const FString& PrevPath, const FString& CurPath) const
+{
+	TArray<uint8> PrevBytes;
+	TArray<uint8> CurBytes;
+	if (!FFileHelper::LoadFileToArray(PrevBytes, *PrevPath) || !FFileHelper::LoadFileToArray(CurBytes, *CurPath))
+	{
+		return -1.f;
+	}
+
+	IImageWrapperModule& ImageWrapperModule =
+		FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+	TSharedPtr<IImageWrapper> PrevWrap = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+	TSharedPtr<IImageWrapper> CurWrap = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+	if (!PrevWrap.IsValid() || !CurWrap.IsValid())
+	{
+		return -1.f;
+	}
+	if (!PrevWrap->SetCompressed(PrevBytes.GetData(), PrevBytes.Num())
+		|| !CurWrap->SetCompressed(CurBytes.GetData(), CurBytes.Num()))
+	{
+		return -1.f;
+	}
+
+	TArray<uint8> PrevRaw;
+	TArray<uint8> CurRaw;
+	if (!PrevWrap->GetRaw(ERGBFormat::RGBA, 8, PrevRaw) || !CurWrap->GetRaw(ERGBFormat::RGBA, 8, CurRaw))
+	{
+		return -1.f;
+	}
+	if (PrevRaw.Num() != CurRaw.Num() || PrevRaw.Num() < 4)
+	{
+		return 100.f;
+	}
+
+	const int32 Pixels = PrevRaw.Num() / 4;
+	int32 DiffPixels = 0;
+	constexpr int32 Threshold = 12;
+	for (int32 i = 0; i < PrevRaw.Num(); i += 4)
+	{
+		const int32 Dr = FMath::Abs(static_cast<int32>(PrevRaw[i]) - static_cast<int32>(CurRaw[i]));
+		const int32 Dg = FMath::Abs(static_cast<int32>(PrevRaw[i + 1]) - static_cast<int32>(CurRaw[i + 1]));
+		const int32 Db = FMath::Abs(static_cast<int32>(PrevRaw[i + 2]) - static_cast<int32>(CurRaw[i + 2]));
+		if (Dr > Threshold || Dg > Threshold || Db > Threshold)
+		{
+			++DiffPixels;
+		}
+	}
+	return 100.f * static_cast<float>(DiffPixels) / static_cast<float>(Pixels);
+}
+
+void FStageShotTool::WriteReportFile() const
+{
+	const FString Path = StageShotsDir() / TEXT("report.txt");
+	FString Out;
+	Out += TEXT("Pike Hunter stage shots report\n");
+	Out += FString::Printf(TEXT("shots=%d\n"), Records.Num());
+	for (const FShotRecord& Rec : Records)
+	{
+		Out += FString::Printf(
+			TEXT("%s ready=%s bytes=%lld diffPct=%.3f%s note=%s\n"),
+			*Rec.Name,
+			Rec.bReadyOk ? TEXT("ok") : TEXT("WARN"),
+			static_cast<long long>(Rec.FileBytes),
+			Rec.DiffPct,
+			Rec.bIdenticalWarn ? TEXT(" IDENTICAL") : TEXT(""),
+			*Rec.ReadyNote);
+	}
+	FFileHelper::SaveStringToFile(Out, *Path);
+	UE_LOG(LogPikeShots, Log, TEXT("ShotTool: wrote %s"), *Path);
 }
 
 bool FStageShotTool::TakeShot(UWorld* World, const TCHAR* Name)
@@ -62,21 +270,73 @@ bool FStageShotTool::TakeShot(UWorld* World, const TCHAR* Name)
 		return false;
 	}
 
-	const FString Dir = FPaths::ConvertRelativePathToFull(
-		FPaths::ProjectSavedDir() / TEXT("StageShots"));
+	const FString Dir = StageShotsDir();
 	IFileManager::Get().MakeDirectory(*Dir, true);
 	const FString AbsPath = Dir / FString::Printf(TEXT("%s.png"), Name);
 
-	// Prefer FScreenshotRequest so the path is honored (HighResShot filename= is flaky).
-	FScreenshotRequest::RequestScreenshot(AbsPath, /*bShowUI=*/false, /*bAddUniqueSuffix=*/false);
-	if (GEngine)
+	if (UGameViewportClient* VPC = GEngine->GameViewport)
 	{
-		// Also nudge HighResShot at 1280x720 into the same folder as a fallback name.
-		const FString Cmd = FString::Printf(
-			TEXT("HighResShot 1280x720 filename=%s"), *AbsPath.Replace(TEXT(" "), TEXT("")));
-		GEngine->Exec(World, *Cmd);
+		VPC->bDisableWorldRendering = false;
 	}
-	UE_LOG(LogPikeShots, Log, TEXT("ShotTool: requested %s"), *AbsPath);
+
+	// Capture with Slate/UMG so HUD / menus appear.
+	FScreenshotRequest::RequestScreenshot(AbsPath, /*bInShowUI=*/true, /*bAddFilenameSuffix=*/false);
+	UE_LOG(LogPikeShots, Log, TEXT("ShotTool: requested %s (showUI=1)"), *AbsPath);
+	return true;
+}
+
+bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharacter* Char, double Now)
+{
+	AppendRecord(*PendingShotName, bPendingReadyOk, PendingReadyNote);
+
+	auto Go = [&](EStep Next)
+	{
+		Step = Next;
+		Phase = EPhase::Cleanup;
+		StepStart = Now;
+		FramesInPhase = 0;
+		bSetupDone = false;
+		bReadyLogged = false;
+		PendingShotName.Reset();
+	};
+
+	switch (Step)
+	{
+	case EStep::Idle: Go(EStep::CastFlight); break;
+	case EStep::CastFlight: Go(EStep::LureWater); break;
+	case EStep::LureWater: Go(EStep::Bite); break;
+	case EStep::Bite: Go(EStep::FightTaut); break;
+	case EStep::FightTaut: Go(EStep::FishJump); break;
+	case EStep::FishJump: Go(EStep::Landed); break;
+	case EStep::Landed: Go(EStep::Escaped); break;
+	case EStep::Escaped:
+		MenuPageIndex = 0;
+		Go(EStep::MenuPages);
+		break;
+	case EStep::MenuPages:
+		++MenuPageIndex;
+		if (MenuPageIndex >= 9)
+		{
+			Go(EStep::HudIdleClose);
+		}
+		else
+		{
+			Step = EStep::MenuPages;
+			Phase = EPhase::Cleanup;
+			StepStart = Now;
+			FramesInPhase = 0;
+			bSetupDone = false;
+			bReadyLogged = false;
+			PendingShotName.Reset();
+		}
+		break;
+	case EStep::HudIdleClose: Go(EStep::TensionLow); break;
+	case EStep::TensionLow: Go(EStep::TensionHigh); break;
+	case EStep::TensionHigh: Go(EStep::WriteReport); break;
+	default:
+		Go(EStep::WriteReport);
+		break;
+	}
 	return true;
 }
 
@@ -94,199 +354,445 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 		return;
 	}
 
+	APlayerController* PC = Cast<APlayerController>(Char->GetController());
 	const double Now = World->GetTimeSeconds();
-	++FramesInStep;
+	++FramesInPhase;
 
-	auto Advance = [&](EStep Next)
+	if (Step == EStep::Boot)
 	{
-		Step = Next;
-		StepStart = Now;
-		FramesInStep = 0;
-		bShotTaken = false;
-	};
-
-	auto ReadyForShot = [&]() -> bool
-	{
-		// HighResShot / FScreenshotRequest are async; give the GPU time to flush.
-		return !bShotTaken && FramesInStep >= 30 && (Now - StepStart) >= 1.0;
-	};
-
-	FaceLake(Char);
-
-	switch (Step)
-	{
-	case EStep::Boot:
 		Fish->NetTest_CancelToIdle();
-		FaceLake(Char);
-		Advance(EStep::Idle);
+		ClearSceneResidue(Fish, Char);
+		FaceLake(Char, -10.f);
+		Step = EStep::Idle;
+		Phase = EPhase::Cleanup;
+		StepStart = Now;
+		FramesInPhase = 0;
+		bSetupDone = false;
+		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: boot → Idle"));
+		return;
+	}
+
+	if (Step == EStep::WriteReport)
+	{
+		WriteReportFile();
+		Step = EStep::Done;
+		return;
+	}
+
+	if (Step == EStep::Done)
+	{
+		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: DONE"));
+		bActive = false;
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+
+	// Keep camera locked toward the lake for most scenes.
+	const float Pitch =
+		(Step == EStep::Landed) ? -25.f
+		: (Step == EStep::HudIdleClose) ? -5.f
+		: -10.f;
+	if (Step != EStep::MenuPages)
+	{
+		FaceLake(Char, Pitch);
+	}
+
+	auto BeginPhase = [&](EPhase Next)
+	{
+		Phase = Next;
+		StepStart = Now;
+		FramesInPhase = 0;
+	};
+
+	switch (Phase)
+	{
+	case EPhase::Cleanup:
+		ClearSceneResidue(Fish, Char);
+		if (Step == EStep::Idle || Step == EStep::HudIdleClose || Step == EStep::Escaped
+			|| Step == EStep::MenuPages || Step == EStep::TensionLow || Step == EStep::TensionHigh)
+		{
+			Fish->NetTest_CancelToIdle();
+		}
+		BeginPhase(EPhase::WaitCleanup);
 		break;
 
-	case EStep::Idle:
-		if (ReadyForShot())
+	case EPhase::WaitCleanup:
+		if (FramesInPhase >= 6 && (Now - StepStart) >= 0.3)
 		{
-			TakeShot(World, TEXT("s01_idle"));
-			bShotTaken = true;
-			Fish->NetTest_ForceCastIntoWater();
-			Advance(EStep::CastFlight);
-			// CastFlight: temporarily put lure in air for the shot.
-			if (ALure* Lure = Fish->GetActiveLure())
+			BeginPhase(EPhase::Setup);
+		}
+		break;
+
+	case EPhase::Setup:
+	{
+		FString ReadyNote;
+		bool bReadyOk = true;
+		const TCHAR* ShotName = TEXT("unknown");
+
+		switch (Step)
+		{
+		case EStep::Idle:
+		case EStep::HudIdleClose:
+		{
+			ShotName = (Step == EStep::Idle) ? TEXT("s01_idle") : TEXT("s10_hud_idle_close");
+			Fish->NetTest_CancelToIdle();
+			FaceLake(Char, Step == EStep::HudIdleClose ? -5.f : -10.f);
+			UPlayerProfileComponent* Profile = Char->FindComponentByClass<UPlayerProfileComponent>();
+			const bool bHud = Profile && Profile->HasLocalProfileHUD();
+			bReadyOk = bHud;
+			ReadyNote = bHud ? TEXT("profileHUD visible") : TEXT("profileHUD missing");
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::CastFlight:
+		{
+			ShotName = TEXT("s02_cast_flight");
+			Fish->NetTest_StageLureInFront(420.f, 140.f, /*bAir=*/true);
+			if (ALure* L = Fish->GetActiveLure())
 			{
-				const FVector Air = Char->GetActorLocation() + Char->GetActorForwardVector() * 600.f
-					+ FVector(0.f, 0.f, 220.f);
-				Lure->SetActorLocation(Air, false, nullptr, ETeleportType::TeleportPhysics);
+				L->LureVisualScale = 4.0f;
+				if (UStaticMeshComponent* Mesh = L->GetVisualMesh())
+				{
+					Mesh->SetRelativeScale3D(FVector(4.0f));
+				}
 			}
+			ALure* Lure = Fish->GetActiveLure();
+			FVector2D Scr = FVector2D::ZeroVector;
+			float Px = 0.f;
+			const bool bOnScreen = Lure && PC && ProjectActorScreen(PC, Lure->GetActorLocation(), Scr, Px);
+			const bool bLine = Char->GetFishingLineComponent() && true;
+			bReadyOk = Lure && !Lure->bInWater && bOnScreen && Px >= 20.f;
+			ReadyNote = FString::Printf(TEXT("lureAir=%d screen=(%.0f,%.0f) px~%.0f lineComp=%d"),
+				Lure && !Lure->bInWater ? 1 : 0,
+				Scr.X, Scr.Y, Px, bLine ? 1 : 0);
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
 		}
-		break;
-
-	case EStep::CastFlight:
-		if (ReadyForShot())
+		case EStep::LureWater:
 		{
-			TakeShot(World, TEXT("s02_cast_flight"));
-			bShotTaken = true;
-			Fish->NetTest_EnsureLureInWater();
-			Advance(EStep::LureWater);
-		}
-		break;
-
-	case EStep::LureWater:
-		if (ReadyForShot())
-		{
-			TakeShot(World, TEXT("s03_lure_water"));
-			bShotTaken = true;
-			Fish->NetTest_ForceBiteNow();
-			Advance(EStep::Bite);
-		}
-		break;
-
-	case EStep::Bite:
-		if (ReadyForShot())
-		{
-			TakeShot(World, TEXT("s04_bite"));
-			bShotTaken = true;
-			Fish->NetTest_ForceStartFight();
-			Fish->FightTension = 0.7f;
-			Fish->RodBendQuantized = static_cast<uint8>(FMath::RoundToInt(0.7f * 255.f));
-			Advance(EStep::FightTaut);
-		}
-		break;
-
-	case EStep::FightTaut:
-		Fish->FightTension = 0.7f;
-		if (ReadyForShot())
-		{
-			TakeShot(World, TEXT("s05_fight_taut"));
-			bShotTaken = true;
+			ShotName = TEXT("s03_lure_water");
+			Fish->NetTest_StageLureInFront(450.f, 0.f, /*bAir=*/false);
+			if (ALure* L = Fish->GetActiveLure())
 			{
-				FVector Loc = Char->GetActorLocation() + Char->GetActorForwardVector() * 400.f;
+				L->LureVisualScale = 3.5f;
+				if (UStaticMeshComponent* Mesh = L->GetVisualMesh())
+				{
+					Mesh->SetRelativeScale3D(FVector(3.5f));
+				}
+			}
+			ALure* Lure = Fish->GetActiveLure();
+			FVector2D Scr = FVector2D::ZeroVector;
+			float Px = 0.f;
+			const bool bOnScreen = Lure && PC && ProjectActorScreen(PC, Lure->GetActorLocation(), Scr, Px);
+			bReadyOk = Lure && Lure->bInWater && bOnScreen && Px >= 20.f;
+			ReadyNote = FString::Printf(TEXT("lureWater=%d screen=(%.0f,%.0f) px~%.0f"),
+				Lure && Lure->bInWater ? 1 : 0, Scr.X, Scr.Y, Px);
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::Bite:
+		{
+			ShotName = TEXT("s04_bite");
+			Fish->NetTest_StageLureInFront(450.f, 0.f, /*bAir=*/false);
+			Fish->NetTest_ForceBiteNow();
+			Fish->NetTest_ForcePikeSpecies(); // after bite — HandleBiteStart overwrites species
+			if (Fish->GetState() != EFishingState::FishBiting)
+			{
 				if (ALure* Lure = Fish->GetActiveLure())
 				{
-					Loc = Lure->GetActorLocation();
-				}
-				Fish->NetTest_ForceFishJump();
-				for (TActorIterator<AFishJumpActor> It(World); It; ++It)
-				{
-					It->FreezeAtPeak(true);
-					FrozenJump = *It;
-					break;
+					Lure->SetBiting(true);
 				}
 			}
-			Advance(EStep::FishJump);
-		}
-		break;
-
-	case EStep::FishJump:
-		if (ReadyForShot())
-		{
-			TakeShot(World, TEXT("s06_fish_jump"));
-			bShotTaken = true;
-			if (AActor* J = FrozenJump.Get())
-			{
-				J->Destroy();
-			}
-			FrozenJump.Reset();
-			Fish->NetTest_ForceLandCatch();
-			Advance(EStep::Landed);
-		}
-		break;
-
-	case EStep::Landed:
-		if (ReadyForShot())
-		{
-			TakeShot(World, TEXT("s07_landed"));
-			bShotTaken = true;
-			Fish->NetTest_CancelToIdle();
-			Fish->LastFightResultBanner = NSLOCTEXT("FishingHUD", "FishEscaped", "Fish escaped");
-			// Present escaped banner without full fight.
 			if (UCatchEffectsComponent* Fx = Char->GetCatchEffects())
 			{
+				if (ALure* Lure = Fish->GetActiveLure())
+				{
+					Fx->SpawnBiteMarker(Lure->GetActorLocation());
+					Fx->SpawnSplashBurst(Lure->GetActorLocation(), 2, 8);
+				}
+				Fx->ShowBiteHint(true);
+			}
+			ALure* Lure = Fish->GetActiveLure();
+			UCatchEffectsComponent* Fx = Char->GetCatchEffects();
+			FVector2D Scr = FVector2D::ZeroVector;
+			float Px = 0.f;
+			const bool bMarker = Fx && Fx->HasBiteMarker();
+			const bool bHint = Fx && Fx->IsBiteHintVisible();
+			const bool bOnScreen = Lure && PC && ProjectActorScreen(PC, Lure->GetActorLocation(), Scr, Px);
+			bReadyOk = bMarker && bHint && bOnScreen;
+			ReadyNote = FString::Printf(TEXT("marker=%d hint=%d lureScreen=(%.0f,%.0f)"),
+				bMarker ? 1 : 0, bHint ? 1 : 0, Scr.X, Scr.Y);
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::FightTaut:
+		case EStep::TensionLow:
+		case EStep::TensionHigh:
+		{
+			const float Tension =
+				(Step == EStep::TensionLow) ? 0.35f
+				: (Step == EStep::TensionHigh) ? 0.95f
+				: 0.85f;
+			ShotName =
+				(Step == EStep::TensionLow) ? TEXT("s11_tension_low")
+				: (Step == EStep::TensionHigh) ? TEXT("s12_tension_high_warning")
+				: TEXT("s05_fight_taut");
+
+			Fish->NetTest_StageLureInFront(450.f, 0.f, /*bAir=*/false);
+			Fish->NetTest_ForceBiteNow();
+			Fish->NetTest_ForcePikeSpecies();
+			Fish->NetTest_ForceStartFight();
+			if (Fish->GetState() != EFishingState::Fighting)
+			{
+				Fish->NetTest_StageLureInFront(450.f, 0.f, /*bAir=*/false);
+				Fish->NetTest_ForceBiteNow();
+				Fish->NetTest_ForcePikeSpecies();
+				Fish->NetTest_ForceStartFight();
+			}
+			Fish->NetTest_SetStageFightHold(true, Tension);
+			if (URodBendComponent* Rod = Char->GetFirstPersonRodBend())
+			{
+				Rod->SetBendInputs(Tension, 0.35f, 0.f);
+			}
+
+			UFishingHUDWidget* Hud = Fish->GetFightHUDWidget();
+			const bool bHud = Hud && Hud->IsInViewport();
+			// Tip drop is re-checked after settle (rod spring needs frames).
+			bReadyOk = Fish->GetState() == EFishingState::Fighting && bHud;
+			ReadyNote = FString::Printf(TEXT("state=%s tension=%.2f fightHUD=%d (pre-settle)"),
+				*UEnum::GetValueAsString(Fish->GetState()), Tension, bHud ? 1 : 0);
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::FishJump:
+		{
+			ShotName = TEXT("s06_fish_jump");
+			Fish->NetTest_StageLureInFront(350.f, 0.f, /*bAir=*/false);
+			Fish->NetTest_ForceBiteNow();
+			Fish->NetTest_ForcePikeSpecies();
+			Fish->NetTest_ForceStartFight();
+			Fish->NetTest_SetStageFightHold(true, 0.7f);
+			Fish->NetTest_ForceFishJump();
+			FVector Forward = Char->GetActorForwardVector();
+			if (PC)
+			{
+				Forward = FRotator(0.f, PC->GetControlRotation().Yaw, 0.f).Vector();
+			}
+			float SurfaceZ = Char->GetActorLocation().Z;
+			for (TActorIterator<AFishingWater> Wit(World); Wit; ++Wit)
+			{
+				SurfaceZ = Wit->GetSurfaceWorldZ();
+				break;
+			}
+			// Raise start so peak sits near screen center (pitch −10°).
+			const FVector PeakBase = Char->GetActorLocation() + Forward * 350.f
+				+ FVector(0.f, 0.f, 40.f);
+			SurfaceZ = FMath::Max(SurfaceZ, PeakBase.Z);
+			for (TActorIterator<AFishJumpActor> It(World); It; ++It)
+			{
+				It->SetActorLocation(FVector(PeakBase.X, PeakBase.Y, SurfaceZ), false, nullptr, ETeleportType::TeleportPhysics);
+				It->Configure(FName(TEXT("pike")), 120.f, PC ? PC->GetControlRotation().Yaw : 90.f, 160.f,
+					Char->GetCatchEffects());
+				It->FreezeAtPeak(true);
+				FrozenJump = *It;
+				break;
+			}
+			AFishJumpActor* Jump = Cast<AFishJumpActor>(FrozenJump.Get());
+			FVector2D Scr = FVector2D::ZeroVector;
+			float Px = 0.f;
+			const bool bOnScreen = Jump && PC && ProjectActorScreen(PC, Jump->GetActorLocation(), Scr, Px);
+			bReadyOk = Jump != nullptr && bOnScreen && Jump->GetSpeciesId() == FName(TEXT("pike"));
+			ReadyNote = FString::Printf(TEXT("jump=%d species=%s screen=(%.0f,%.0f) px~%.0f"),
+				Jump ? 1 : 0,
+				Jump ? *Jump->GetSpeciesId().ToString() : TEXT("none"),
+				Scr.X, Scr.Y, Px);
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::Landed:
+		{
+			ShotName = TEXT("s07_landed");
+			FaceLake(Char, -28.f);
+			Fish->NetTest_StageLureInFront(400.f, 0.f, /*bAir=*/false);
+			Fish->NetTest_ForceBiteNow();
+			Fish->NetTest_ForcePikeSpecies();
+			Fish->NetTest_ForceStartFight();
+			Fish->NetTest_SetStageFightHold(true, 0.5f);
+			Fish->NetTest_ForceLandCatch();
+			Fish->NetTest_SetStageFightHold(false);
+			// Catch screen reads LastCatch; force pike display if bite rolled another species.
+			if (const UFishSpeciesCatalog* Cat = UFishSpeciesCatalog::Get())
+			{
+				if (const UFishData* Pike = Cat->Find(FName(TEXT("pike"))))
+				{
+					Fish->LastCatch.SpeciesId = Pike->SpeciesId;
+					Fish->LastCatch.SpeciesName = Pike->SpeciesName;
+					Fish->LastCatch.LengthCm = 85.f;
+					Fish->LastCatch.WeightKg = Pike->WeightCoefficient * FMath::Pow(85.f, 3.f);
+					Fish->LastCatch.Rarity = EFishRarity::Common;
+				}
+			}
+			if (UCatchEffectsComponent* FxClear = Char->GetCatchEffects())
+			{
+				FxClear->ShowBiteHint(false);
+				FxClear->ClearBiteMarker();
+			}
+			if (AFishVisual* CatchFish = Fish->GetActiveCaughtFish())
+			{
+				FVector Forward = Char->GetActorForwardVector();
+				if (PC)
+				{
+					Forward = FRotator(0.f, PC->GetControlRotation().Yaw, 0.f).Vector();
+				}
+				const FVector Place = Char->GetActorLocation() + Forward * 140.f + FVector(0.f, 0.f, 8.f);
+				CatchFish->Configure(FName(TEXT("pike")), 100.f);
+				CatchFish->SetActorLocation(Place, false, nullptr, ETeleportType::TeleportPhysics);
+			}
+			AFishVisual* CatchFish = Fish->GetActiveCaughtFish();
+			UCatchScreenWidget* CatchUI = Fish->GetCatchScreenWidget();
+			UCatchEffectsComponent* Fx = Char->GetCatchEffects();
+			const bool bBanner = Fx && Fx->GetBanner().bVisible;
+			const bool bCatchUI = CatchUI && CatchUI->IsInViewport()
+				&& Fish->GetState() == EFishingState::CatchScreen;
+			FVector2D Scr = FVector2D::ZeroVector;
+			float Px = 0.f;
+			const bool bOnScreen = CatchFish && PC && ProjectActorScreen(PC, CatchFish->GetActorLocation(), Scr, Px);
+			bReadyOk = CatchFish && bCatchUI && bBanner && bOnScreen;
+			ReadyNote = FString::Printf(TEXT("fish=%d catchUI=%d banner=%d screen=(%.0f,%.0f)"),
+				CatchFish ? 1 : 0, bCatchUI ? 1 : 0, bBanner ? 1 : 0, Scr.X, Scr.Y);
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::Escaped:
+		{
+			ShotName = TEXT("s08_escaped");
+			Fish->NetTest_CancelToIdle();
+			if (UCatchEffectsComponent* Fx = Char->GetCatchEffects())
+			{
+				Fx->ClearCatchBanner();
 				Fx->ShowCatchBanner(
 					NSLOCTEXT("FishingHUD", "FishEscaped", "Fish escaped"),
 					FText::GetEmpty(),
 					FLinearColor(0.55f, 0.55f, 0.55f),
 					3.f);
 			}
-			Advance(EStep::Escaped);
+			UCatchEffectsComponent* Fx = Char->GetCatchEffects();
+			bReadyOk = Fx && Fx->GetBanner().bVisible;
+			ReadyNote = bReadyOk ? TEXT("escaped banner once") : TEXT("escaped banner missing");
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			// Extra hold so banner is ~1s old at Fire time (settle already 0.6s + fire).
+			break;
 		}
-		break;
-
-	case EStep::Escaped:
-		// Wait ~1s into the banner then shoot.
-		if (!bShotTaken && (Now - StepStart) >= 1.0 && FramesInStep >= 12)
+		case EStep::MenuPages:
 		{
-			TakeShot(World, TEXT("s08_escaped"));
-			bShotTaken = true;
-			if (UCatchEffectsComponent* Fx = Char->GetCatchEffects())
-			{
-				Fx->ClearCatchBanner();
-			}
+			PendingShotName = FString::Printf(TEXT("s09_menu_p%d"), MenuPageIndex + 1);
+			Fish->NetTest_CancelToIdle();
 			if (UInventoryComponent* Inv = Char->FindComponentByClass<UInventoryComponent>())
 			{
 				if (!Inv->IsMenuOpen())
 				{
 					Inv->ToggleMenu();
 				}
+				for (int32 Guard = 0; Guard < 16 && static_cast<int32>(Inv->GetMenuPage()) != MenuPageIndex; ++Guard)
+				{
+					Inv->CycleMenuPage(+1);
+				}
 			}
-			MenuPageIndex = 0;
-			Advance(EStep::MenuPages);
+			const bool bRodHidden = Char->GetFirstPersonRodBend() && Char->GetFirstPersonRodBend()->IsRodHidden();
+			UInventoryComponent* InvCheck = Char->FindComponentByClass<UInventoryComponent>();
+			const bool bMenu = InvCheck && InvCheck->IsMenuOpen();
+			UE_LOG(LogPikeShots, Log, TEXT("ShotTool: menuOpen=%d rodHidden=%d handsHidden=%d page=%d"),
+				bMenu ? 1 : 0, bRodHidden ? 1 : 0,
+				Char->GetFirstPersonMesh() && Char->GetFirstPersonMesh()->bHiddenInGame ? 1 : 0,
+				MenuPageIndex);
+			bReadyOk = bMenu && bRodHidden;
+			ReadyNote = FString::Printf(TEXT("menu=%d rodHidden=%d page=%d"),
+				bMenu ? 1 : 0, bRodHidden ? 1 : 0, MenuPageIndex);
+			LogReady(*PendingShotName, bReadyOk, ReadyNote);
+			PendingReadyNote = ReadyNote;
+			bPendingReadyOk = bReadyOk;
+			bSetupDone = true;
+			BeginPhase(EPhase::Settle);
+			return;
+		}
+		default:
+			ReadyNote = TEXT("unknown step");
+			bReadyOk = false;
+			break;
+		}
+
+		PendingShotName = ShotName;
+		PendingReadyNote = ReadyNote;
+		bPendingReadyOk = bReadyOk;
+		bSetupDone = true;
+		BeginPhase(EPhase::Settle);
+		break;
+	}
+
+	case EPhase::Settle:
+	{
+		// Keep fight hold / bend pinned while settling.
+		if (Step == EStep::FightTaut || Step == EStep::TensionLow || Step == EStep::TensionHigh
+			|| Step == EStep::FishJump)
+		{
+			const float Tension =
+				(Step == EStep::TensionLow) ? 0.35f
+				: (Step == EStep::TensionHigh) ? 0.95f
+				: (Step == EStep::FishJump) ? 0.7f
+				: 0.85f;
+			Fish->NetTest_SetStageFightHold(true, Tension);
+			if (URodBendComponent* Rod = Char->GetFirstPersonRodBend())
+			{
+				Rod->SetBendInputs(Tension, 0.35f, 0.f);
+			}
+		}
+		// Escaped banner shot after ~1s of visibility.
+		const float MinSettle = (Step == EStep::Escaped) ? 1.0f : 0.6f;
+		const int32 MinFrames = (Step == EStep::Escaped) ? 30 : 20;
+		if (FramesInPhase >= MinFrames && (Now - StepStart) >= MinSettle)
+		{
+			// Re-check tip drop after bend spring has settled.
+			if (Step == EStep::FightTaut || Step == EStep::TensionLow || Step == EStep::TensionHigh)
+			{
+				float TipDropCm = 0.f;
+				if (URodBendComponent* Rod = Char->GetFirstPersonRodBend())
+				{
+					TipDropCm = Rod->GetComponentLocation().Z - Rod->GetTipWorldLocation().Z;
+				}
+				const bool bHud = Fish->GetFightHUDWidget() && Fish->GetFightHUDWidget()->IsInViewport();
+				bPendingReadyOk = Fish->GetState() == EFishingState::Fighting && bHud && TipDropCm > 5.f;
+				PendingReadyNote = FString::Printf(
+					TEXT("state=%s tipDropCm=%.1f fightHUD=%d (settled)"),
+					*UEnum::GetValueAsString(Fish->GetState()), TipDropCm, bHud ? 1 : 0);
+				LogReady(*PendingShotName, bPendingReadyOk, PendingReadyNote);
+			}
+			BeginPhase(EPhase::Fire);
+		}
+		break;
+	}
+
+	case EPhase::Fire:
+		TakeShot(World, *PendingShotName);
+		BeginPhase(EPhase::WaitCapture);
+		break;
+
+	case EPhase::WaitCapture:
+		if (!FScreenshotRequest::IsScreenshotRequested())
+		{
+			BeginPhase(EPhase::WaitExtra);
+		}
+		else if ((Now - StepStart) > 8.0)
+		{
+			UE_LOG(LogPikeShots, Warning, TEXT("ShotTool: WARNING screenshot timeout %s"), *PendingShotName);
+			BeginPhase(EPhase::WaitExtra);
 		}
 		break;
 
-	case EStep::MenuPages:
-		if (UInventoryComponent* Inv = Char->FindComponentByClass<UInventoryComponent>())
+	case EPhase::WaitExtra:
+		if (FramesInPhase >= 3)
 		{
-			if (!Inv->IsMenuOpen())
-			{
-				Inv->ToggleMenu();
-			}
-			// Snap to desired page (CycleMenuPage wraps).
-			for (int32 Guard = 0; Guard < 16 && static_cast<int32>(Inv->GetMenuPage()) != MenuPageIndex; ++Guard)
-			{
-				Inv->CycleMenuPage(+1);
-			}
+			AdvanceAfterShot(Fish, Char, Now);
 		}
-		if (ReadyForShot())
-		{
-			const FString Name = FString::Printf(TEXT("s09_menu_p%d"), MenuPageIndex + 1);
-			TakeShot(World, *Name);
-			bShotTaken = true;
-			++MenuPageIndex;
-			if (MenuPageIndex >= 9)
-			{
-				Advance(EStep::Done);
-			}
-			else
-			{
-				StepStart = Now;
-				FramesInStep = 0;
-				bShotTaken = false;
-			}
-		}
-		break;
-
-	case EStep::Done:
-		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: DONE"));
-		bActive = false;
-		FPlatformMisc::RequestExit(false);
 		break;
 	}
 }
@@ -312,6 +818,7 @@ void PikeTryStartStageShots(UFishingComponent* Fish)
 		GStageShots.Reset();
 		GStageShots.bActive = true;
 		GStageShots.StepStart = Fish->GetWorld() ? Fish->GetWorld()->GetTimeSeconds() : 0.0;
+		IFileManager::Get().MakeDirectory(*StageShotsDir(), true);
 		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: starting staged screenshots"));
 	}
 }

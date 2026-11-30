@@ -55,6 +55,12 @@ public:
 	/** Test helper: clear kick flag after asserting. */
 	void ClearKickFlag() { bKickWasCalled = false; }
 
+	/** Hide/show all rod meshes (e.g. while Tab menu is open). */
+	void SetRodHidden(bool bHidden);
+
+	/** True when SetRodHidden(true) was last applied. */
+	bool IsRodHidden() const { return bRodHidden; }
+
 	/** Degrees of pitch bend per segment at Tension01=1 (tip weight uses WeightCurve). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="RodBend", meta=(ClampMin="0.1", ClampMax="20.0"))
 	float MaxBendDeg = 6.5f;
@@ -104,5 +110,6 @@ protected:
 
 	bool bMeshesLoaded = false;
 	bool bKickWasCalled = false;
+	bool bRodHidden = false;
 	float SwayTime = 0.f;
 };

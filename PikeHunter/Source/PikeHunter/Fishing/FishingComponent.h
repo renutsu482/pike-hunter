@@ -148,6 +148,25 @@ public:
 	void NetTest_CancelToIdle();
 	/** Fire one cosmetic Multicast_FishJump (authority). */
 	void NetTest_ForceFishJump();
+
+	/**
+	 * Stage shots: spawn/move lure DistCm ahead of control-forward.
+	 * bAir → LureInFlight frozen mid-cast; else float on water (jerkbait visual).
+	 */
+	void NetTest_StageLureInFront(float DistCm, float HeightCm, bool bAir);
+
+	/** Pin ActiveFishData to Northern Pike for staged catch / jump shots. */
+	void NetTest_ForcePikeSpecies();
+
+	/** Hold FightSim still and pin FightTension for staged fight screenshots. */
+	void NetTest_SetStageFightHold(bool bHold, float Tension = 0.85f);
+
+	/** Local fight / catch widgets (null on remote pawns / -nullrhi). */
+	UFishingHUDWidget* GetFightHUDWidget() const { return FightHUD; }
+	UCatchScreenWidget* GetCatchScreenWidget() const { return CatchHUD; }
+
+	/** When true, Tick skips FightSim.Step (stage screenshot freeze). */
+	bool bStageShotFreezeFight = false;
 #endif
 
 	/** Replicated fight readouts for HUD / clients (no OnRep). */

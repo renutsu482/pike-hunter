@@ -26,7 +26,9 @@ public class PikeHunter : ModuleRules
 			"JsonUtilities"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[] {
+			"ImageWrapper"
+		});
 
 		PublicIncludePaths.AddRange(new string[] {
 			"PikeHunter",

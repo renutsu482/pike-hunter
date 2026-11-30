@@ -5,6 +5,7 @@
 #include "Fishing/FishingTypes.h"
 #include "Fishing/Lure.h"
 #include "Fishing/RodBendComponent.h"
+#include "Equipment/InventoryComponent.h"
 #include "PikeHunterCharacter.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -138,6 +139,14 @@ bool UFishingLineComponent::ResolveEndpoints(FVector& OutTip, FVector& OutLure, 
 		return false;
 	}
 
+	if (const UInventoryComponent* Inv = Char->FindComponentByClass<UInventoryComponent>())
+	{
+		if (Inv->IsMenuOpen())
+		{
+			return false;
+		}
+	}
+
 	const EFishingState State = Fishing->GetState();
 	if (State == EFishingState::Idle)
 	{
@@ -160,6 +169,16 @@ bool UFishingLineComponent::ResolveEndpoints(FVector& OutTip, FVector& OutLure, 
 		{
 			OutTension *= (1.f - VisualSlack01);
 		}
+	}
+	else if (State == EFishingState::LureInFlight)
+	{
+		// Cast flight: keep the line relatively taut so it reads on screen.
+		OutTension = 0.7f;
+	}
+	else if (State == EFishingState::LureInWater || State == EFishingState::FishBiting)
+	{
+		// Soft sag while waiting / biting.
+		OutTension = 0.12f;
 	}
 	return true;
 }

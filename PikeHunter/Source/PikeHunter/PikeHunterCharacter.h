@@ -284,6 +284,12 @@ public:
 	/** Active rod tip for the local viewer (FP if locally controlled, else TP). */
 	FVector GetActiveRodTipWorldLocation() const;
 
+	/**
+	 * Hide first-person rod and hands while the Tab menu is open so the menu is not drawn under gear.
+	 * Third-person rod stays (other players); line is cleared via Idle-only draw rules when lure gone.
+	 */
+	void SetFishingVisualsHiddenForMenu(bool bHideVisuals);
+
 	/** Client: short tournament reward HUD line (winner / participation). */
 	UFUNCTION(Client, Reliable)
 	void Client_NotifyTournamentReward(ETournamentRewardKind Kind);

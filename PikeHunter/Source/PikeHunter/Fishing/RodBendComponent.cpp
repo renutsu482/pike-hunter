@@ -166,6 +166,26 @@ void URodBendComponent::Kick(float Strength)
 	KickTimeLeft = FMath::Max(KickTimeLeft, 0.45f);
 }
 
+void URodBendComponent::SetRodHidden(bool bHidden)
+{
+	bRodHidden = bHidden;
+	EnsureMeshes();
+	const auto Apply = [bHidden](UStaticMeshComponent* Mesh)
+	{
+		if (!Mesh)
+		{
+			return;
+		}
+		Mesh->SetHiddenInGame(bHidden, true);
+		Mesh->SetVisibility(!bHidden, true);
+	};
+	Apply(HandleMesh);
+	for (int32 i = 0; i < 8; ++i)
+	{
+		Apply(SegmentMeshes[i]);
+	}
+}
+
 UStaticMeshComponent* URodBendComponent::GetSegmentMesh(int32 Index) const
 {
 	if (Index < 0 || Index >= 8)
