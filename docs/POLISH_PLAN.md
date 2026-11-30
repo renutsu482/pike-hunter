@@ -51,3 +51,11 @@ Isırma anında ve mücadelede **su altı görüntüsü**: balık yaklaşır, ye
 - Su altı görünümü: derinlikle mavi-yeşil sis, ışık huzmeleri, kabarcıklar; balık **yaklaşır → yemi inceler → yutar (ağız hareketi) → sarsılır**.
 - Yakalama anında **1.5 sn'lik kısa vurgu** (balık sudan çıkar), atlanabilir.
 - Ayar: Ayarlar menüsünde **Su altı kamerası: Kapalı / Köşe / Tam ekran vurgu** (Faz 13). Çok oyunculuda yalnız yerel görsel (ağ trafiği yok).
+
+## İlerleme günlüğü (Claude)
+- **2026-11-30 Faz 8.1 bitti:** göllerde görünmez bekleme duvarı + taş çarpışması + iskele geçidi, başsız yürüme testi (mod 52, üç harita).
+- **Faz 7 bitti (7.1–7.5):** modern kontroller (sol tık sar, sağ tık misina bırak, A/D yan baskı, otomatik drag), robot oyunculu dengeleme (mod 51), gerçek girdi testi (mod 54), ısırma/sıçrama/yakalama aksiyonu, bükülen bölümlü olta, gerçek minnow/kaşık yem (iğneli), misina ekran kalınlığında çiziliyor, "Fish escaped" başlığı kayboluyor, geliştirici mesajı kalktı.
+- **Gerçekçi olta (Python):** mantar tutamak, baitcaster makara (kırmızı plakalar, makara, tutamaç), tel halkalar ve bağlama ipleri.
+- **Ekran görüntüsü aracı (`Tools\capture_stage_shots.ps1` + `pike.shots 1`):** 20 sahne + `report.txt`; arayüz dahil gerçek oyun görüntüsü. Bundan sonraki tüm görsel işler bununla doğrulanır.
+- **Arayüz malzemeleri hazır:** `Content/UI/Fonts/` (Material Icons ikon fontu Apache-2.0, Kenney Future yazı tipleri CC0); `Saved/UIKit/kenney_ui` (CC0 UI paketi: butonlar, kaydırıcılar, 6 UI sesi) git dışı. 
+- **Bilinen eksikler (ekran görüntülerinden):** balık modeli şişe gibi (Faz 11), yakalama ekranı üst üste yazılar (Faz 9), HUD'lar kaba/küçük (Faz 9), eller/karakter manken (Faz 10), su altı penceresi yok (Faz 11), ses yok (Faz 13).

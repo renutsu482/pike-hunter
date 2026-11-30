@@ -1,7 +1,7 @@
 # STATUS: Pike Hunter
 
 Son güncelleme: 2026-11-24
-**Mevcut faz: Faz 5 (Multiplayer) kod ve başsız testleriyle BİTTİ (2026-11-25). Sırada Faz 5.6 görsel varlıklar (olta, balıklar, karakter), sonra Faz 6. Faz 1-3 "oynayınca eğlenceli mi?" ölçütü Recep'in oynamasını bekliyor.**
+**Mevcut faz: Recep'in ilk oynanış testi sonrası düzeltme programı (Faz 7–13, bkz. `docs/POLISH_PLAN.md`): Faz 7 (balık tutma hissi) ve 8.1 (dünya çarpışma) bitti, sırada Faz 9 (arayüz tasarımı). Faz 0–6 kodu bitti (2026-11-30).**
 
 ## Faz 0 özeti (bitti)
 Bitti ölçütü (GDD): boş sahnede yürüyen/bakan karakter, 60 FPS, repo hazır. Üçü de sağlandı.
