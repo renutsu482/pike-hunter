@@ -44,3 +44,10 @@ Ekran görüntülerinden ek gözlemler (benim): HUD yazıları çok küçük; Ta
 - Her faz sonunda tam regresyon (3, 8–50 + ağ modları), STATUS/GDD güncellemesi, push.
 - Görsel kontrol: `Tools\capture_game_shot.ps1` (oyun içi) ve `capture_lake_review.py` (editör kamerası).
 - Recep'e kalanlar: Fab'dan karakter/animasyon indirme (isterse), gerçek oynanış hissi kararları, Steam hesabı.
+
+## Eklenen fikir: su altı kamerası (Recep, 2026-11-30)
+Isırma anında ve mücadelede **su altı görüntüsü**: balık yaklaşır, yemi yutar, kaçmaya çalışır. Karar: **mantıklı**, şöyle yapılacak (Faz 11, balık modelleri sonrası; bir kısmı Faz 7.3'te):
+- **Köşede küçük pencere (PiP)** olarak ana görüşü kesmeden (ısırma penceresi ve mücadele süresi akıyor, tam ekran sahne oyuncuyu yavaşlatır); `SceneCapture2D` yalnız yem suda ve balık varken aktif, düşük çözünürlük (≈ 480x270).
+- Su altı görünümü: derinlikle mavi-yeşil sis, ışık huzmeleri, kabarcıklar; balık **yaklaşır → yemi inceler → yutar (ağız hareketi) → sarsılır**.
+- Yakalama anında **1.5 sn'lik kısa vurgu** (balık sudan çıkar), atlanabilir.
+- Ayar: Ayarlar menüsünde **Su altı kamerası: Kapalı / Köşe / Tam ekran vurgu** (Faz 13). Çok oyunculuda yalnız yerel görsel (ağ trafiği yok).
