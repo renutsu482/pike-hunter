@@ -72,7 +72,7 @@ class Builder:
         mesh.add_triangles_to_mesh(lists.convert_array_to_triangle_list(self.tris))
         mesh.recompute_normals(unreal.GeometryScriptCalculateNormalsOptions())
         try:
-            colors = lists.convert_array_to_color_list([unreal.LinearColor(c[0], c[1], c[2], 1.0) for c in self.cols])
+            colors = lists.convert_array_to_color_list([unreal.LinearColor(c[0], c[1], c[2], (c[3] if len(c) > 3 else 0.0)) for c in self.cols])
             mesh.set_mesh_per_vertex_colors(colors)
         except Exception as e:
             log("vertex colors FAILED: %s" % e)
@@ -118,8 +118,23 @@ def build_material():
     lib = unreal.MaterialEditingLibrary
     vc = lib.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -600, 0)
     lib.connect_material_property(vc, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    rough = lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -600, 200)
-    rough.set_editor_property("r", 0.62)
+    # vertex ALPHA = metallic mask (0 = matte paint / skin, 1 = polished metal); roughness follows it: 0.62 matte -> 0.22 metal
+    metal = lib.create_material_expression(mat, unreal.MaterialExpressionMultiply, -420, 120)        # scene has no sky reflections: full metal renders black, so cap it
+    lib.connect_material_expressions(vc, "A", metal, "A")
+    metal_k = lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -600, 120)
+    metal_k.set_editor_property("r", 0.5)
+    lib.connect_material_expressions(metal_k, "", metal, "B")
+    lib.connect_material_property(metal, "", unreal.MaterialProperty.MP_METALLIC)
+    rough_base = lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -600, 200)
+    rough_base.set_editor_property("r", 0.62)
+    rough_drop = lib.create_material_expression(mat, unreal.MaterialExpressionMultiply, -420, 300)
+    lib.connect_material_expressions(vc, "A", rough_drop, "A")
+    drop_k = lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -600, 340)
+    drop_k.set_editor_property("r", -0.40)
+    lib.connect_material_expressions(drop_k, "", rough_drop, "B")
+    rough = lib.create_material_expression(mat, unreal.MaterialExpressionAdd, -250, 240)
+    lib.connect_material_expressions(rough_base, "", rough, "A")
+    lib.connect_material_expressions(rough_drop, "", rough, "B")
     lib.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     # vertex alpha is 1; use the red-green-blue only. Slight specular from the default 0.5.
     mat.set_editor_property("two_sided", True)

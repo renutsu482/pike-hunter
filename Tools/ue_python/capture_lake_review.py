@@ -115,10 +115,13 @@ def build_shots():
             add("char_head", (px + 700.0 - 150.0, py + 200.0, gz + 190.0), -6.0, 62.0, 40.0)
         put("/Game/Fishing/Visuals/SM_Rod", (px - 150.0, py + 520.0, gz + 330.0), 0.0, 1.0)
         add("rod", (px + 20.0, py + 280.0, gz + 360.0), -3.0, 90.0, 70.0)
+        put("/Game/Fishing/Visuals/SM_Lure_Jerkbait", (px + 250.0, py + 460.0, gz + 300.0), 0.0, 3.0)
         put("/Game/Fishing/Visuals/SM_Lure_Spoon", (px + 330.0, py + 460.0, gz + 300.0), 0.0, 3.0)
         put("/Game/Fishing/Visuals/SM_Lure_Float", (px + 420.0, py + 460.0, gz + 300.0), 0.0, 3.0)
         put("/Game/Characters/Angler/SM_Angler_Cap", (px + 520.0, py + 460.0, gz + 300.0), 90.0, 3.0)
-        add("lure_cap", (px + 425.0, py + 330.0, gz + 305.0), -1.0, 90.0, 50.0)
+        add("lure_jerk", (px + 250.0, py + 395.0, gz + 303.0), 0.0, 90.0, 40.0)
+        add("lure_spoon", (px + 330.0, py + 395.0, gz + 303.0), 0.0, 90.0, 40.0)
+        add("lure_float", (px + 420.0, py + 395.0, gz + 303.0), 0.0, 90.0, 40.0)
         return shots
     # boat dock (step 4.2): one shot from the land side, one from the water side, one from above
     for act in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
