@@ -11,18 +11,18 @@ param(
     [int]$Port = 7777,
     [switch]$Sessions
 )
-$exe = "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe"
+$exe = "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"   # console build + hidden window: nothing appears on screen
 $proj = "D:\pike-hunter\PikeHunter\PikeHunter.uproject"
 $logDir = "D:\pike-hunter\PikeHunter\Saved\Logs"
-Get-Process UnrealEditor -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process UnrealEditor* -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 2
 $hostLog = Join-Path $logDir "net_host.log"
 Remove-Item (Join-Path $logDir "net_*.log") -Force -ErrorAction SilentlyContinue
-$common = @("-game", "-nullrhi", "-nosound", "-unattended", "-log", "-NoVerifyGC")
+$common = @("-game", "-nullrhi", "-nosplash", "-nosound", "-unattended", "-log", "-NoVerifyGC")
 $mapArg = if ($Sessions) { $Map } else { "$Map`?listen" }
 $hostArgs = @($proj, $mapArg, "-port=$Port", "-abslog=`"$hostLog`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
 $procs = @()
-$hostProc = Start-Process $exe -ArgumentList $hostArgs -PassThru
+$hostProc = Start-Process $exe -ArgumentList $hostArgs -PassThru -WindowStyle Hidden
 $procs += $hostProc
 Start-Sleep 12
 $clientLogs = @()
@@ -31,7 +31,7 @@ for ($i = 1; $i -le $Clients; $i++) {
     $clientLogs += $cl
     $joinArg = if ($Sessions) { $Map } else { "127.0.0.1:$Port" }
     $cArgs = @($proj, $joinArg, "-PikeNetSeed=$Mode", "-PikeNetClient=$i", "-abslog=`"$cl`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
-    $procs += Start-Process $exe -ArgumentList $cArgs -PassThru
+    $procs += Start-Process $exe -ArgumentList $cArgs -PassThru -WindowStyle Hidden
     Start-Sleep 4
 }
 $allLogs = @($hostLog) + $clientLogs
@@ -48,7 +48,7 @@ while (((Get-Date) - $start).TotalSeconds -lt $TimeoutSec) {
                 $idx = [int][regex]::Match($l, 'net_client(\d+)\.log').Groups[1].Value
                 $rArgs = @($proj, "127.0.0.1:$Port", "-PikeNetSeed=$Mode", "-PikeNetClient=$idx", "-PikeNetReconnect=1", "-abslog=`"$rl`"", "-ExecCmds=`"pike.net.autotest $Mode`"") + $common
                 Start-Sleep 2
-                $procs += Start-Process $exe -ArgumentList $rArgs -PassThru
+                $procs += Start-Process $exe -ArgumentList $rArgs -PassThru -WindowStyle Hidden
                 $allLogs += $rl
                 $reconnectStarted = $true
                 break

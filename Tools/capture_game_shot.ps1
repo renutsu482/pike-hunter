@@ -15,7 +15,7 @@ $shotRoot = Join-Path $repo "PikeHunter\Saved\Screenshots"
 $start = Get-Date
 $exec = "HighResShot 1280x720"
 if ($Cmds) { $exec = "$Cmds,$exec" }
-$p = Start-Process -FilePath $editor -ArgumentList "`"$project`"", $maps[$Lake], "-game", "-windowed", "-ResX=1280", "-ResY=720", "-nosound", "-unattended", "-log", "-ExecCmds=`"$exec`"" -PassThru
+$p = Start-Process -FilePath $editor -ArgumentList "`"$project`"", $maps[$Lake], "-game", "-windowed", "-ResX=1280", "-ResY=720", "-nosound", "-unattended", "-nosplash", "-RenderOffScreen", "-log", "-ExecCmds=`"$exec`"" -PassThru -WindowStyle Hidden
 $deadline = (Get-Date).AddSeconds(150)
 $found = @()
 while ((Get-Date) -lt $deadline) {

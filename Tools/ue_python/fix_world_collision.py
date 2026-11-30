@@ -61,10 +61,7 @@ def fix_rocks():
                 unreal.EditorAssetLibrary.save_asset(mesh.get_path_name())
         bi = ft.get_editor_property("body_instance")
         bi.set_editor_property("collision_enabled", unreal.CollisionEnabled.QUERY_AND_PHYSICS)
-        try:
-            bi.set_collision_profile_name("BlockAll")
-        except Exception as e:
-            log("set_collision_profile_name failed: %s" % e)
+        bi.set_editor_property("collision_profile_name", "BlockAll")
         ft.set_editor_property("body_instance", bi)
         unreal.EditorAssetLibrary.save_asset(path)
         log("rock foliage type %s now blocks" % name)
@@ -105,7 +102,7 @@ def build_wall_mesh(terrain, shore_y):
         x1, y1 = pts[(i + 1) % RAYS]
         b = len(verts)
         verts += [unreal.Vector(x0, y0, z0), unreal.Vector(x1, y1, z0), unreal.Vector(x1, y1, z1), unreal.Vector(x0, y0, z1)]
-        tris += [unreal.IntVector(b, b + 1, b + 2), unreal.IntVector(b, b + 2, b + 3), unreal.IntVector(b, b + 2, b + 1), unreal.IntVector(b, b + 3, b + 2)]   # both faces
+        tris += [unreal.IntVector(b, b + 1, b + 2), unreal.IntVector(b, b + 2, b + 3)]   # one sided; the body is flagged double sided below
     lists = unreal.GeometryScript_List
     mesh = unreal.DynamicMesh()
     mesh.add_vertices_to_mesh(lists.convert_array_to_vector_list(verts))
@@ -132,6 +129,7 @@ def make_mesh_asset(mesh, name):
     body = sm.get_editor_property("body_setup")
     if body:
         body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+        body.set_editor_property("double_sided_geometry", True)
     unreal.EditorAssetLibrary.save_asset(path)
     return sm
 

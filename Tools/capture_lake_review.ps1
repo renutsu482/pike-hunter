@@ -11,7 +11,7 @@ $script = (Join-Path $repo "Tools\ue_python\capture_lake_review.py") -replace "\
 $maps = @{ "lake_01" = "/Game/Lake/Lvl_Lake01"; "lake_02" = "/Game/Lake/Lvl_Lake02"; "lake_03" = "/Game/Lake/Lvl_Lake03" }
 $env:PIKE_LAKE = $Lake
 $start = Get-Date
-$p = Start-Process -FilePath $editor -ArgumentList "`"$project`"", $maps[$Lake], "-unattended", "-nosplash", "-ExecCmds=`"py $script`"" -PassThru
+$p = Start-Process -FilePath $editor -ArgumentList "`"$project`"", $maps[$Lake], "-unattended", "-nosplash", "-RenderOffScreen", "-nosplash", "-ExecCmds=`"py $script`"" -PassThru -WindowStyle Hidden
 if (-not $p.WaitForExit(420000)) { Write-Warning "timeout, killing editor"; Stop-Process -Id $p.Id -Force }
 $out = Join-Path $repo "PikeHunter\Saved\LakeReview\$Lake"
 New-Item -ItemType Directory -Force -Path $out | Out-Null

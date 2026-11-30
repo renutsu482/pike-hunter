@@ -18,7 +18,7 @@ if (Test-Path $csvDir) { Get-ChildItem $csvDir -Filter *.csv | ForEach-Object { 
 
 $exec = "t.MaxFPS 0,csvprofile frames=$Frames"
 if ($Cmd) { $exec = "$Cmd,$exec" }
-$p = Start-Process -FilePath $editor -ArgumentList "`"$project`"", $maps[$Lake], "-game", "-windowed", "-ResX=1920", "-ResY=1080", "-nosound", "-unattended", "-log", "-ExecCmds=`"$exec`"" -PassThru
+$p = Start-Process -FilePath $editor -ArgumentList "`"$project`"", $maps[$Lake], "-game", "-windowed", "-ResX=1920", "-ResY=1080", "-nosound", "-unattended", "-nosplash", "-RenderOffScreen", "-log", "-ExecCmds=`"$exec`"" -PassThru -WindowStyle Hidden
 $deadline = (Get-Date).AddSeconds(240)
 $csv = $null
 while ((Get-Date) -lt $deadline) {
