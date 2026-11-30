@@ -15,6 +15,7 @@ class STextBlock;
  * Bottom-center fight readout: tension, stamina, distance, drag, and end-state banners.
  * Built entirely in RebuildWidget with Slate; no Blueprint widget asset required.
  * The UUserWidget stays HitTestInvisible so NativeTick keeps running; only PanelBox collapses.
+ * Also shows cast power while Charging (functional minimum; polish in phase 9).
  */
 UCLASS()
 class UFishingHUDWidget : public UUserWidget
@@ -40,7 +41,12 @@ private:
 	TSharedPtr<SProgressBar> TensionBar;
 	TSharedPtr<SProgressBar> StaminaBar;
 	TSharedPtr<SProgressBar> DistanceBar;
+	TSharedPtr<SProgressBar> CastPowerBar;
 	TSharedPtr<STextBlock> DragText;
+	TSharedPtr<STextBlock> DirectionText;
 	TSharedPtr<STextBlock> HintText;
 	TSharedPtr<STextBlock> ResultText;
+	TSharedPtr<STextBlock> CastPowerText;
+	TSharedPtr<SBox> FightBarsBox;
+	TSharedPtr<SBox> CastPowerBox;
 };

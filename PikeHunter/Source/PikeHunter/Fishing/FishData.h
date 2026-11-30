@@ -92,6 +92,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.0"))
 	float BiteOffRiskPerSec = 0.f;
 
+	/**
+	 * Modern fight mode only: multiplies phase pull. Legacy sim ignores this.
+	 * Tune per species so SmartBot / ReelOnlyBot hit mode-51 bands without changing old numbers.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight|Modern", meta=(ClampMin="0.1"))
+	float ModernPullMultiplier = 1.f;
+
 	/** Display name for the catch screen. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Catch")
 	FText SpeciesName = NSLOCTEXT("FishData", "NorthernPike", "Northern Pike");

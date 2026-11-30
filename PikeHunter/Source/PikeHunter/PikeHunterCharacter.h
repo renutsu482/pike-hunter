@@ -90,6 +90,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category ="Input")
 	TObjectPtr<UInputAction> ReelAction;
 
+	/**
+	 * Pay out line during a modern fight (RMB / LT).
+	 * Empty skips binding; editor assigns IA_LineOut.
+	 */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UInputAction> LineOutAction;
+
 	/** Raise drag one step (assigned in editor later). */
 	UPROPERTY(EditAnywhere, Category="Input")
 	TObjectPtr<UInputAction> DragUpAction;
@@ -239,6 +246,8 @@ protected:
 	void OnCastCompleted();
 	void OnReelStarted();
 	void OnReelCompleted();
+	void OnLineOutStarted();
+	void OnLineOutCompleted();
 	void OnDragUp();
 	void OnDragDown();
 	void OnSellFish();

@@ -37,14 +37,32 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 		.Percent(0.f)
 		.FillColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.85f, 0.2f)));
 
+	CastPowerBar = SNew(SProgressBar)
+		.Percent(0.f)
+		.FillColorAndOpacity(FSlateColor(FLinearColor(0.3f, 0.9f, 0.4f)));
+
 	DragText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Drag: 55%")))
+		.Text(FText::FromString(TEXT("Drag: auto")))
 		.ColorAndOpacity(FSlateColor(FLinearColor::White))
+		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 16))
+		.Justification(ETextJustify::Center);
+
+	DirectionText = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.95f, 0.4f)))
+		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 22))
 		.Justification(ETextJustify::Center);
 
 	HintText = SNew(STextBlock)
-		.Text(FText::FromString(TEXT("Reel: hold R / Face Button Left   Drag: E/Q or Mouse Wheel / D-pad")))
-		.ColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.85f, 0.85f)))
+		.Text(NSLOCTEXT("FishingHUD", "ModernHint", "Hold LMB: reel   RMB: pay out   A/D: counter"))
+		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.9f, 0.9f)))
+		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 14))
+		.Justification(ETextJustify::Center);
+
+	CastPowerText = SNew(STextBlock)
+		.Text(FText::FromString(TEXT("Cast power: 0%")))
+		.ColorAndOpacity(FSlateColor(FLinearColor::White))
+		.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 18))
 		.Justification(ETextJustify::Center);
 
 	ResultText = SNew(STextBlock)
@@ -63,16 +81,64 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 				SNew(STextBlock)
 				.Text(FText::FromString(Label))
 				.ColorAndOpacity(FSlateColor(FLinearColor::White))
+				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 14))
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
 			[
 				SNew(SBox)
-				.HeightOverride(14.f)
+				.HeightOverride(16.f)
 				[
 					Bar.ToSharedRef()
 				]
 			];
 	};
+
+	FightBarsBox = SNew(SBox)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				MakeLabeledBar(TEXT("Tension  [====safe====]"), TensionBar)
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				MakeLabeledBar(TEXT("Stamina"), StaminaBar)
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				MakeLabeledBar(TEXT("Distance (closer = fuller)"), DistanceBar)
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f)
+			[
+				DragText.ToSharedRef()
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f)
+			[
+				DirectionText.ToSharedRef()
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+			[
+				HintText.ToSharedRef()
+			]
+		];
+
+	CastPowerBox = SNew(SBox)
+		.Visibility(EVisibility::Collapsed)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
+			[
+				CastPowerText.ToSharedRef()
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox)
+				.HeightOverride(18.f)
+				[
+					CastPowerBar.ToSharedRef()
+				]
+			]
+		];
 
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
@@ -81,7 +147,7 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 		.Padding(FMargin(0.f, 0.f, 0.f, 48.f))
 		[
 			SAssignNew(PanelBox, SBox)
-			.WidthOverride(420.f)
+			.WidthOverride(460.f)
 			.Visibility(EVisibility::Collapsed)
 			[
 				SNew(SBorder)
@@ -95,23 +161,11 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 					]
 					+ SVerticalBox::Slot().AutoHeight()
 					[
-						MakeLabeledBar(TEXT("Tension"), TensionBar)
+						CastPowerBox.ToSharedRef()
 					]
 					+ SVerticalBox::Slot().AutoHeight()
 					[
-						MakeLabeledBar(TEXT("Stamina"), StaminaBar)
-					]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						MakeLabeledBar(TEXT("Distance (closer = fuller)"), DistanceBar)
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 6.f)
-					[
-						DragText.ToSharedRef()
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)
-					[
-						HintText.ToSharedRef()
+						FightBarsBox.ToSharedRef()
 					]
 				]
 			]
@@ -134,12 +188,12 @@ void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 
 	const EFishingState State = Comp->GetState();
 	const bool bFighting = State == EFishingState::Fighting;
+	const bool bCharging = State == EFishingState::Charging;
 	const bool bResult =
 		State == EFishingState::LineBroken
 		|| State == EFishingState::FishLost;
 
-	// CatchScreen has its own widget; hide fight bars there.
-	if (!bFighting && !bResult)
+	if (!bFighting && !bResult && !bCharging)
 	{
 		PanelBox->SetVisibility(EVisibility::Collapsed);
 		return;
@@ -147,14 +201,45 @@ void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 
 	PanelBox->SetVisibility(EVisibility::HitTestInvisible);
 
+	if (CastPowerBox.IsValid())
+	{
+		CastPowerBox->SetVisibility(bCharging ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	}
+	if (FightBarsBox.IsValid())
+	{
+		FightBarsBox->SetVisibility((bFighting || bResult) ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	}
+
+	if (bCharging && CastPowerBar.IsValid() && CastPowerText.IsValid())
+	{
+		const float Power = Comp->GetCastPower01();
+		CastPowerBar->SetPercent(FMath::Clamp(Power, 0.f, 1.f));
+		CastPowerText->SetText(FText::Format(
+			NSLOCTEXT("FishingHUD", "CastPowerFmt", "Cast power: {0}%"),
+			FText::AsNumber(FMath::RoundToInt(Power * 100.f))));
+	}
+
+	if (!bFighting && !bResult)
+	{
+		if (ResultText.IsValid())
+		{
+			ResultText->SetVisibility(EVisibility::Collapsed);
+		}
+		return;
+	}
+
 	const float Tension = Comp->FightTension;
 	TensionBar->SetPercent(FMath::Clamp(Tension, 0.f, 1.f));
 	FLinearColor TensionColor = FLinearColor::Green;
-	if (Tension > 0.9f)
+	if (Comp->bFightWarning || Tension > 0.9f)
 	{
 		TensionColor = FLinearColor::Red;
 	}
-	else if (Tension > 0.6f)
+	else if (Comp->bFightInSafeZone)
+	{
+		TensionColor = FLinearColor(0.25f, 0.95f, 0.35f);
+	}
+	else if (Tension > 0.75f || Tension < 0.30f)
 	{
 		TensionColor = FLinearColor(1.f, 0.85f, 0.1f);
 	}
@@ -165,7 +250,53 @@ void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 
 	if (DragText.IsValid())
 	{
-		DragText->SetText(FText::FromString(FString::Printf(TEXT("Drag: %.0f%%"), Comp->DragSetting * 100.f)));
+		if (Comp->bFightModern)
+		{
+			FString Status = TEXT("Drag: auto");
+			if (Comp->bLineOutHeld)
+			{
+				Status = TEXT("Paying out line");
+			}
+			else if (Comp->bReelHeld)
+			{
+				Status = TEXT("Reeling");
+			}
+			if (Comp->bFightInSafeZone)
+			{
+				Status += TEXT("  |  SAFE ZONE");
+			}
+			DragText->SetText(FText::FromString(Status));
+		}
+		else
+		{
+			DragText->SetText(FText::FromString(FString::Printf(TEXT("Drag: %.0f%%"), Comp->DragSetting * 100.f)));
+		}
+	}
+
+	if (DirectionText.IsValid())
+	{
+		if (Comp->bFightModern && bFighting)
+		{
+			const TCHAR* Arrow = (Comp->FightFishSide < 0.f) ? TEXT("<  FISH  <") : TEXT(">  FISH  >");
+			DirectionText->SetText(FText::FromString(Arrow));
+			DirectionText->SetVisibility(EVisibility::Visible);
+		}
+		else
+		{
+			DirectionText->SetVisibility(EVisibility::Collapsed);
+		}
+	}
+
+	if (HintText.IsValid())
+	{
+		if (Comp->bFightModern)
+		{
+			HintText->SetText(NSLOCTEXT("FishingHUD", "ModernHint", "Hold LMB: reel   RMB: pay out   A/D: counter"));
+		}
+		else
+		{
+			HintText->SetText(FText::FromString(TEXT("Reel: hold R   Drag: E/Q or Mouse Wheel / D-pad")));
+		}
 	}
 
 	if (ResultText.IsValid())

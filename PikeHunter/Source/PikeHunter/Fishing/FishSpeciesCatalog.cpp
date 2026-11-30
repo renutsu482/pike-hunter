@@ -8,6 +8,7 @@ UFishSpeciesCatalog::UFishSpeciesCatalog()
 	UFishData* Pike = CreateDefaultSubobject<UFishData>(TEXT("Pike"));
 	Pike->SpeciesId = FName(TEXT("pike"));
 	Pike->BaseSpawnWeight = 1.f;
+	Pike->ModernPullMultiplier = 0.88f;
 	// Remaining fields keep UFishData CDO defaults (Northern Pike), including activity.
 	Species.Add(Pike);
 
@@ -33,6 +34,7 @@ UFishSpeciesCatalog::UFishSpeciesCatalog()
 	Perch->StaminaDrainPerTensionPerSec = 0.07f;
 	Perch->PullStaminaFloor = 0.6f;
 	Perch->BiteOffRiskPerSec = 0.f;
+	Perch->ModernPullMultiplier = 1.05f;
 	Perch->ActivityDay = 1.3f;
 	Perch->ActivityTwilight = 1.0f;
 	Perch->ActivityNight = 0.4f;
@@ -64,6 +66,7 @@ UFishSpeciesCatalog::UFishSpeciesCatalog()
 	Zander->HeadShakeChancePerRun = 0.25f;
 	Zander->PullStaminaFloor = 0.7f;
 	Zander->BiteOffRiskPerSec = 0.004f;
+	Zander->ModernPullMultiplier = 0.80f;
 	Zander->ActivityDay = 0.6f;
 	Zander->ActivityTwilight = 1.4f;
 	Zander->ActivityNight = 1.6f;
@@ -99,6 +102,7 @@ UFishSpeciesCatalog::UFishSpeciesCatalog()
 	Carp->StaminaDrainPerTensionPerSec = 0.2f;
 	Carp->PullStaminaFloor = 0.65f;
 	Carp->BiteOffRiskPerSec = 0.f;
+	Carp->ModernPullMultiplier = 0.62f;
 	Carp->ActivityDay = 1.0f;
 	Carp->ActivityTwilight = 1.3f;
 	Carp->ActivityNight = 0.8f;
@@ -134,6 +138,7 @@ UFishSpeciesCatalog::UFishSpeciesCatalog()
 	Catfish->StaminaDrainPerTensionPerSec = 0.25f;
 	Catfish->PullStaminaFloor = 0.6f;
 	Catfish->BiteOffRiskPerSec = 0.f;
+	Catfish->ModernPullMultiplier = 0.55f;
 	Catfish->ActivityDay = 0.3f;
 	Catfish->ActivityTwilight = 1.2f;
 	Catfish->ActivityNight = 1.8f;

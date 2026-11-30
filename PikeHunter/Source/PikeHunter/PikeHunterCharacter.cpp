@@ -232,6 +232,11 @@ void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 			EnhancedInputComponent->BindAction(ReelAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnReelStarted);
 			EnhancedInputComponent->BindAction(ReelAction, ETriggerEvent::Completed, this, &APikeHunterCharacter::OnReelCompleted);
 		}
+		if (LineOutAction)
+		{
+			EnhancedInputComponent->BindAction(LineOutAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnLineOutStarted);
+			EnhancedInputComponent->BindAction(LineOutAction, ETriggerEvent::Completed, this, &APikeHunterCharacter::OnLineOutCompleted);
+		}
 		if (DragUpAction)
 		{
 			EnhancedInputComponent->BindAction(DragUpAction, ETriggerEvent::Started, this, &APikeHunterCharacter::OnDragUp);
@@ -311,6 +316,13 @@ void APikeHunterCharacter::MoveInput(const FInputActionValue& Value)
 
 	// get the Vector2D move axis
 	FVector2D MovementVector = Value.Get<FVector2D>();
+
+	// Modern fight: lock walking; A/D (stick X) is side pressure only.
+	if (FishingComponent && FishingComponent->GetState() == EFishingState::Fighting)
+	{
+		FishingComponent->SetSidePressure(MovementVector.X);
+		return;
+	}
 
 	// pass the axis values to the move input
 	DoMove(MovementVector.X, MovementVector.Y);
@@ -482,9 +494,32 @@ void APikeHunterCharacter::OnReelCompleted()
 	FishingComponent->ReelReleased();
 }
 
+void APikeHunterCharacter::OnLineOutStarted()
+{
+	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	FishingComponent->LineOutPressed();
+}
+
+void APikeHunterCharacter::OnLineOutCompleted()
+{
+	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	FishingComponent->LineOutReleased();
+}
+
 void APikeHunterCharacter::OnDragUp()
 {
 	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	// Modern fight uses auto-drag; E/Q stay as menu page keys only.
+	if (FishingComponent->GetState() == EFishingState::Fighting && FishingComponent->bFightModern)
 	{
 		return;
 	}
@@ -494,6 +529,10 @@ void APikeHunterCharacter::OnDragUp()
 void APikeHunterCharacter::OnDragDown()
 {
 	if (IsInventoryMenuOpen() || !FishingComponent)
+	{
+		return;
+	}
+	if (FishingComponent->GetState() == EFishingState::Fighting && FishingComponent->bFightModern)
 	{
 		return;
 	}

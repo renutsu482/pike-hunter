@@ -58,13 +58,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Fishing")
 	void ReelReleased();
 
-	/** Local API: raise drag one step. */
+	/** Local API: pay out line (modern fight; hold RMB / LT). */
+	UFUNCTION(BlueprintCallable, Category="Fishing")
+	void LineOutPressed();
+
+	/** Local API: stop paying out line. */
+	UFUNCTION(BlueprintCallable, Category="Fishing")
+	void LineOutReleased();
+
+	/** Local API: lateral pressure −1..1 during modern fight (A/D / stick X). */
+	UFUNCTION(BlueprintCallable, Category="Fishing")
+	void SetSidePressure(float Axis);
+
+	/** Local API: raise drag one step (legacy fight; ignored while modern Fighting). */
 	UFUNCTION(BlueprintCallable, Category="Fishing")
 	void DragUp();
 
-	/** Local API: lower drag one step. */
+	/** Local API: lower drag one step (legacy fight; ignored while modern Fighting). */
 	UFUNCTION(BlueprintCallable, Category="Fishing")
 	void DragDown();
+
+	/** Cast charge power 0..1 (HUD). Valid while Charging. */
+	UFUNCTION(BlueprintPure, Category="Fishing")
+	float GetCastPower01() const;
 
 	/** Local API: sell the landed fish (CatchScreen only). */
 	UFUNCTION(BlueprintCallable, Category="Fishing")
@@ -147,6 +163,30 @@ public:
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
 	bool bReelHeld = false;
 
+	/** Modern fight: paying out line. */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	bool bLineOutHeld = false;
+
+	/** Modern fight: fish run direction ±1 for HUD arrow. */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	float FightFishSide = 1.f;
+
+	/** Modern fight: tension is inside the safe stamina band. */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	bool bFightInSafeZone = false;
+
+	/** Modern fight: near auto-drag / break warning. */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	bool bFightWarning = false;
+
+	/** Modern fight: seconds of continuous slack (FishLost at 4.0). */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	float FightSlackSeconds = 0.f;
+
+	/** True when the active fight uses modern physics (live play / mode 51). */
+	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
+	bool bFightModern = true;
+
 	/** Why the last LineBroken / FishLost ended (HUD banner). */
 	UPROPERTY(Replicated, VisibleAnywhere, BlueprintReadOnly, Category="Fight")
 	ELossReason LastLossReason = ELossReason::LineSnapped;
@@ -179,6 +219,15 @@ protected:
 
 	UFUNCTION(Server, Reliable)
 	void Server_ReelRelease();
+
+	UFUNCTION(Server, Reliable)
+	void Server_LineOutHold();
+
+	UFUNCTION(Server, Reliable)
+	void Server_LineOutRelease();
+
+	UFUNCTION(Server, Reliable)
+	void Server_SetSidePressure(float Axis);
 
 	UFUNCTION(Server, Reliable)
 	void Server_DragUp();
@@ -362,6 +411,9 @@ protected:
 	/** Auto-test bot decisions while Fighting (modes 3/4/5/6/7). */
 	void AutoTest_UpdateFightBot(float DeltaTime);
 
+	/** Auto-test mode 51: modern fight balance (pure sim + live SmartBot). */
+	void AutoTest_RunModernFight();
+
 	/** Auto-test mode 8: price/XP math, level-ups, trophy capacity. */
 	void AutoTest_RunEconomy();
 
@@ -492,6 +544,9 @@ protected:
 	bool IsAutoTestActive() const;
 #endif
 
+	/** Whether this cast should use modern fight physics (false for legacy autotests / net). */
+	bool ShouldUseModernFight() const;
+
 	/**
 	 * Server RPC guard: component owner must be an authority-possessed player pawn.
 	 * Unreal already drops cross-owner Server RPCs; this rejects stray direct calls.
@@ -527,6 +582,9 @@ protected:
 
 	/** Server only. Fight params snapshot for the current cast (equipment applied). */
 	FFightTackle ActiveFightTackle;
+
+	/** Server only. Lateral pressure −1..1 for modern fight. */
+	float SidePressureAxis = 0.f;
 
 	/** Server only. Size roll for the current hooked fish (0..1). */
 	float PendingSizeAlpha = 0.f;
@@ -591,8 +649,11 @@ protected:
 	bool bAutoTestTournamentQueued = false;
 	bool bAutoTestEventsQueued = false;
 	bool bAutoTestWalkCollisionQueued = false;
+	bool bAutoTestModernFightQueued = false;
 	/** Mode 46 live section: force timing/rate rules even while autotest is active. */
 	bool bAutoTestEnforceCatchRules = false;
+	/** Mode 51 live: drive SmartBot modern inputs after hook. */
+	bool bAutoTestModernLiveFight = false;
 	bool bAutoTestQuestQueued = false;
 	bool bAutoTestJournalQueued = false;
 	bool bAutoTestLakeWeatherQueued = false;

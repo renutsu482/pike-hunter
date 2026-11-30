@@ -105,13 +105,15 @@ Modlar:
 - `pike.fishing.autotest 48` = savaş yok; `FTournamentScoring` birim (en iyi 3, sıfır/negatif yok, eşitlik, `ComputeRewards` 500/300 ve 50) → `TOURNAMENT OK` (harita gerekmez).
 - `pike.fishing.autotest 49` = savaş yok; haftalık meydan okuma / öne çıkan tür / 4 haftalık sezon (`FEventSchedule`, `UEventCatalog`, `UEventComponent`), `pike.event.utc_override`, SaveVersion **8**, Tab **Events** (9. sayfa), 5.3 yükleme doğrulaması → `EVENTS OK` (`Lvl_Lake01`; slotu **silmeden** bırakır)
 - `pike.fishing.autotest 50` = savaş yok; **ayrı süreçte**, mod 49'un bıraktığı etkinlik kalıcılığı (`pike.event.utc_override` = epoch+3600) → `EVENTS PERSIST OK`
+- `pike.fishing.autotest 51` = modern mücadele dengesi (saf sim): her tür × alfa {0.3,0.6,0.9} × 300 tohum × Idle/ReelOnly/Smart/Panic botları, seviye 1 ve 10 `Assist`; sonra canlı SmartBot (LMB-eşdeğeri Reel / LineOut / SidePressure) → Landed → Sell → `BALANCE OK` + `MODERN LIVE OK`. Eski modlar `bModern=false` (sayılar aynı).
 - `pike.fishing.autotest 52` = savaş yok; yürüme/çarpışma: göle 8 yön × 25 sn, en yakın 12 kaya, iskele çıkışı, Visibility+atış (yem suya + ısırma), tekne hız > 250 → `WALK OK` (üç haritada: `Lvl_Lake01` / `02` / `03`)
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–50 için ~90 sn, mod 52 ~180 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–50 için ~90 sn, mod 51 ~420 sn, mod 52 ~180 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest|LogPikeLeaderboard|LogPikeTournament|LogPikeEvent"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30/38/39/44 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
 - Harita seçimi: `Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02` (mod 39/44 için `Lvl_Lake03`)
 - Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21, 23, 33, 35, 41 ve 50 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
-- Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç). Bite-off autotest'te kapalı (mod 31 hariç). Görevler autotest'te kapalı (mod 34–35 hariç). Açık su bölgeleri autotest'te kapalı (mod 44 hariç). Haftalık etkinlik/sezon autotest'te kapalı (mod 49–50 hariç; öne çıkan satış bonusu yalnız test bayrağıyla). Süre/rate yakalama doğrulaması autotest ve `pike.net.autotest` sırasında kapalı (mod 46 canlı `bEnforce` hariç); tür/boy/ağırlık kuralları her zaman açık.
+- Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç). Bite-off autotest'te kapalı (mod 31 hariç). Görevler autotest'te kapalı (mod 34–35 hariç). Açık su bölgeleri autotest'te kapalı (mod 44 hariç). Haftalık etkinlik/sezon autotest'te kapalı (mod 49–50 hariç; öne çıkan satış bonusu yalnız test bayrağıyla). Süre/rate yakalama doğrulaması autotest ve `pike.net.autotest` sırasında kapalı (mod 46 canlı `bEnforce` hariç); tür/boy/ağırlık kuralları her zaman açık. Modern mücadele (`bModern`) yalnız canlı oyun + mod 51; diğer autotest/net modları legacy fizik.
+- Regresyon: kalıcılık çiftleri + 3/8–50 + net 1–7 + mod 51 + mod 52 üç haritada (`Tools\run_autotests.ps1 -Modes 52 -Map /Game/Lake/Lvl_Lake0N`).
 - Kayıt sürümü: **8** (haftalık etkinlik/sezon; v1–v7 yüklemede `SeasonIndex`/`WeekIndex` = şimdi, puan/ilerleme 0). Zaman/hava/aktivite kayda yazılmaz. `SpeciesRecords` kayda yazılmaz (TMap'lerden yüklemede yeniden üretilir).
 - Ekipman: 6 kategori (Rod/Reel/Line/Lure/Leader/Boat). Mod 11: Rod/Reel/Line/Leader=3, Lure=6, Boat=4. Tab sayfaları: Inventory → Shop → Map → Quests → Journal → Trophies → Online → Boards → Events.
 - Debug CVar (shipping dışı): `pike.time.daylength_min` (varsayılan 24), `pike.time.set_hour`, `pike.time.set_weather`, `pike.quest.day` (>0 ise görev gün numarası), `pike.event.utc_override` (>0 ise etkinlik UTC saati)
@@ -642,6 +644,15 @@ Beklenen (44): `deep_hole` merkezde bulunur, uzakta nullptr; `far_reef` yalnız 
 ```
 
 Beklenen: saf birim — geçerli kayıt `Ok`; bilinmeyen tür; `lake_01` catfish → `SpeciesNotInLake` (lake_03 Ok); boy aralık dışı; ağırlık ±%30 `WeightMismatch`, +%10 Ok; `FightSeconds 2` → `FightTooShort`; önceki +3 sn `CatchTooSoon` / +7 sn Ok; dakikada 8 → `RateLimited` / 7 Ok; bilinmeyen+hızlı → `UnknownSpecies`. Canlı (`bEnforce`): `BuildLastCatch(10)` → `bVerified` + `BestLengthBySpecies` güncellenir; `BuildLastCatch(2)` → `FightTooShort`, rekor değişmez.
+
+## Modern mücadele dengesi (mod 51)
+
+```powershell
+Tools\run_autotests.ps1 -Modes 51 -TimeoutSec 420
+# DONE → BALANCE OK + MODERN LIVE OK
+```
+
+Beklenen (kısa): IdleBot %0; ReelOnlyBot alfa≤0.6 ≥%80; SmartBot alfa≤0.6 ≥%95 / alfa0.9 ≥%80 / kopma <%5; PanicBot %20–85; SmartBot orta boy ort. 20–70 sn; yan baskılı ≤ yan baskısız. Canlı: atış → ısırma → ReelPressed kanca → SmartBot → Landed → Sell.
 
 ## Yürüme / dünya çarpışması (mod 52)
 

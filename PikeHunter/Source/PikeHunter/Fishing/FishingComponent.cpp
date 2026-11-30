@@ -97,6 +97,12 @@ void UFishingComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME_CONDITION(UFishingComponent, DragSetting, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UFishingComponent, FightPhase, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UFishingComponent, bReelHeld, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, bLineOutHeld, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, FightFishSide, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, bFightInSafeZone, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, bFightWarning, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, FightSlackSeconds, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UFishingComponent, bFightModern, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UFishingComponent, LastLossReason, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UFishingComponent, LastFightResultBanner, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UFishingComponent, LastCatch, COND_OwnerOnly);
@@ -197,6 +203,21 @@ void UFishingComponent::ReelReleased()
 	Server_ReelRelease();
 }
 
+void UFishingComponent::LineOutPressed()
+{
+	Server_LineOutHold();
+}
+
+void UFishingComponent::LineOutReleased()
+{
+	Server_LineOutRelease();
+}
+
+void UFishingComponent::SetSidePressure(float Axis)
+{
+	Server_SetSidePressure(Axis);
+}
+
 void UFishingComponent::DragUp()
 {
 	Server_DragUp();
@@ -205,6 +226,15 @@ void UFishingComponent::DragUp()
 void UFishingComponent::DragDown()
 {
 	Server_DragDown();
+}
+
+float UFishingComponent::GetCastPower01() const
+{
+	if (State != EFishingState::Charging)
+	{
+		return 0.f;
+	}
+	return ComputeChargeAlpha();
 }
 
 void UFishingComponent::SellFish()
@@ -399,9 +429,17 @@ void UFishingComponent::Server_ReelHold_Implementation()
 		return;
 	}
 
+	// Shared LMB with Cast: do not cancel a charge / flight.
+	if (State == EFishingState::Charging
+		|| State == EFishingState::LureInFlight)
+	{
+		return;
+	}
+
 	if (State == EFishingState::Fighting)
 	{
 		bReelHeld = true;
+		bLineOutHeld = false;
 		return;
 	}
 
@@ -448,9 +486,51 @@ void UFishingComponent::Server_ReelRelease_Implementation()
 	bReelHeld = false;
 }
 
+void UFishingComponent::Server_LineOutHold_Implementation()
+{
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
+	if (State != EFishingState::Fighting)
+	{
+		return;
+	}
+
+	bLineOutHeld = true;
+	bReelHeld = false;
+}
+
+void UFishingComponent::Server_LineOutRelease_Implementation()
+{
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
+	bLineOutHeld = false;
+}
+
+void UFishingComponent::Server_SetSidePressure_Implementation(float Axis)
+{
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
+	SidePressureAxis = FMath::Clamp(Axis, -1.f, 1.f);
+}
+
 void UFishingComponent::Server_DragUp_Implementation()
 {
 	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
+	// Modern fights use auto-drag; E/Q are menu-only during Fighting.
+	if (State == EFishingState::Fighting && bFightModern)
 	{
 		return;
 	}
@@ -466,6 +546,11 @@ void UFishingComponent::Server_DragUp_Implementation()
 void UFishingComponent::Server_DragDown_Implementation()
 {
 	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
+	if (State == EFishingState::Fighting && bFightModern)
 	{
 		return;
 	}
@@ -656,8 +741,12 @@ void UFishingComponent::Server_SellFish_Implementation()
 	{
 		const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
 		if (AutoTestMode == 3 || AutoTestMode == 6 || AutoTestMode == 7
-			|| AutoTestMode == 18 || AutoTestMode == 19)
+			|| AutoTestMode == 18 || AutoTestMode == 19 || AutoTestMode == 51)
 		{
+			if (AutoTestMode == 51)
+			{
+				UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: MODERN LIVE OK"));
+			}
 			bAutoTestFinished = true;
 			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 		}
@@ -998,16 +1087,35 @@ void UFishingComponent::StartFight()
 	// Live bite-off: species risk when enabled; autotest modes 1–30 force 0.
 	ActiveFightTackle.BiteOffRiskPerSec = IsBiteOffEnabled() ? Fish->BiteOffRiskPerSec : 0.f;
 
+	bFightModern = ShouldUseModernFight();
+	FightSim.bModern = bFightModern;
+	FightSim.AssistScale = 1.f;
+	if (bFightModern)
+	{
+		int32 Level = 1;
+		if (const UPlayerProfileComponent* Profile = ResolveProfile())
+		{
+			Level = Profile->GetLevel();
+		}
+		FightSim.AssistScale = FFishingFightSim::ComputeAssistScale(Level);
+	}
+
 	FightSim.Init(DistanceCm, Seed, *Fish, ActiveFightTackle, PullScale);
 
 	DragSetting = RodData->InitialDrag;
 	bReelHeld = false;
+	bLineOutHeld = false;
+	SidePressureAxis = 0.f;
 	FightTension = 0.f;
 	FightStamina = FightSim.Stamina;
 	FightDistanceAlpha = ActiveFightTackle.MaxLineLengthCm > KINDA_SMALL_NUMBER
 		? FightSim.DistanceCm / ActiveFightTackle.MaxLineLengthCm
 		: 0.f;
 	FightPhase = FightSim.Phase;
+	FightFishSide = FightSim.FishSide;
+	bFightInSafeZone = false;
+	bFightWarning = false;
+	FightSlackSeconds = 0.f;
 	LastLossReason = ELossReason::LineSnapped;
 	LastFightResultBanner = FText::GetEmpty();
 	FightStartServerTime = GetServerNow();
@@ -1021,7 +1129,8 @@ void UFishingComponent::StartFight()
 		ActiveFightTackle.LineBreakKg,
 		ActiveFightTackle.MaxLineLengthCm,
 		ActiveFightTackle.ToothProof * 100.f);
-	UE_LOG(LogPikeFishing, Log, TEXT("Fight started: distance %.0f cm, size alpha %.2f"), FightSim.DistanceCm, PendingSizeAlpha);
+	UE_LOG(LogPikeFishing, Log, TEXT("Fight started: distance %.0f cm, size alpha %.2f, modern %d, assist %.2f"),
+		FightSim.DistanceCm, PendingSizeAlpha, bFightModern ? 1 : 0, FightSim.AssistScale);
 }
 
 void UFishingComponent::FinishFight(EFishingState EndState, bool bLostToSlack, ELossReason LossReason)
@@ -1063,6 +1172,8 @@ void UFishingComponent::FinishFight(EFishingState EndState, bool bLostToSlack, E
 	ClearBiteTimers();
 	DestroyActiveLure();
 	bReelHeld = false;
+	bLineOutHeld = false;
+	SidePressureAxis = 0.f;
 
 	if (EndState == EFishingState::Landed)
 	{
@@ -1415,6 +1526,25 @@ bool UFishingComponent::IsBiteOffEnabled() const
 	return true;
 }
 
+bool UFishingComponent::ShouldUseModernFight() const
+{
+#if !UE_BUILD_SHIPPING
+	if (IsAutoTestActive())
+	{
+		// Mode 51 exercises modern physics; all other autotest modes keep legacy numbers.
+		return CVarFishingAutoTest.GetValueOnGameThread() == 51;
+	}
+	if (const IConsoleVariable* NetCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("pike.net.autotest")))
+	{
+		if (NetCVar->GetInt() > 0)
+		{
+			return false;
+		}
+	}
+#endif
+	return true;
+}
+
 bool UFishingComponent::IsOffshoreZoneEffectEnabled() const
 {
 #if !UE_BUILD_SHIPPING
@@ -1603,7 +1733,7 @@ const UFishData* UFishingComponent::SelectSpeciesForBite()
 
 #if !UE_BUILD_SHIPPING
 	const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
-	if (AutoTestMode >= 2 && AutoTestMode <= 17)
+	if ((AutoTestMode >= 2 && AutoTestMode <= 17) || AutoTestMode == 51)
 	{
 		if (const UFishData* Pike = Catalog->Find(FName(TEXT("pike"))))
 		{
@@ -1945,7 +2075,7 @@ void UFishingComponent::AutoTest_DecideCatch()
 	}
 
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
-	if (Mode == 3 || Mode == 18 || Mode == 19)
+	if (Mode == 3 || Mode == 18 || Mode == 19 || Mode == 51)
 	{
 		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: selling fish"));
 		Server_SellFish_Implementation();
@@ -2957,6 +3087,7 @@ void UFishingComponent::AutoTest_RunTackleSim()
 			const float PullScale = FMath::Lerp(Fish->PullScaleAtMinSize, Fish->PullScaleAtMaxSize, SizeAlpha);
 
 			FFishingFightSim Sim;
+			Sim.bModern = false;
 			Sim.Init(InitialDistanceCm, Seed, *Fish, Tackle, PullScale);
 
 			float Drag01 = InitialDrag;
@@ -4939,6 +5070,7 @@ void UFishingComponent::AutoTest_RunSpecies5FightSim()
 			const float PullScale = FMath::Lerp(Fish.PullScaleAtMinSize, Fish.PullScaleAtMaxSize, SizeAlpha);
 
 			FFishingFightSim Sim;
+			Sim.bModern = false;
 			Sim.Init(InitialDistanceCm, Seed, Fish, Tackle, PullScale);
 
 			float Drag01 = InitialDrag;
@@ -5215,6 +5347,7 @@ void UFishingComponent::AutoTest_RunBiteOffSim()
 			const float PullScale = FMath::Lerp(Fish.PullScaleAtMinSize, Fish.PullScaleAtMaxSize, SizeAlpha);
 
 			FFishingFightSim Sim;
+			Sim.bModern = false;
 			Sim.Init(InitialDistanceCm, Seed, Fish, Tackle, PullScale);
 
 			float Drag01 = InitialDrag;
@@ -10174,11 +10307,431 @@ void UFishingComponent::AutoTest_RunLake03()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunModernFight()
+{
+	const UEquipmentCatalog* Catalog = UEquipmentCatalog::Get();
+	const UFishSpeciesCatalog* SpeciesCatalog = UFishSpeciesCatalog::Get();
+	if (!RodData || !Catalog || !SpeciesCatalog)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BALANCE FAIL missing rod/catalog"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const FEffectiveTackle StarterEff = UInventoryComponent::MergeStats(
+		Catalog,
+		FName(TEXT("rod_starter")),
+		FName(TEXT("reel_starter")),
+		FName(TEXT("line_mono")),
+		FName(TEXT("lure_spoon")),
+		FName(TEXT("leader_mono")));
+	const FFightTackle Tackle = MakeFightTackle(*RodData, StarterEff);
+
+	enum class EModernBot : uint8 { Idle, ReelOnly, Smart, Panic };
+	struct FBotRow
+	{
+		const TCHAR* Name;
+		EModernBot Bot;
+	};
+	const FBotRow Bots[] = {
+		{ TEXT("IdleBot"), EModernBot::Idle },
+		{ TEXT("ReelOnlyBot"), EModernBot::ReelOnly },
+		{ TEXT("SmartBot"), EModernBot::Smart },
+		{ TEXT("PanicBot"), EModernBot::Panic },
+	};
+
+	constexpr int32 SeedsPerCell = 300;
+	constexpr float SimDt = 1.f / 30.f;
+	constexpr float MaxFightSeconds = 240.f;
+	constexpr float InitialDistanceCm = 3200.f;
+	const float Alphas[3] = { 0.3f, 0.6f, 0.9f };
+	const int32 AssistLevels[2] = { 1, 10 };
+
+	bool bOk = true;
+	FString FailReason;
+	float SmartMidAvgTimeWithSide = 0.f;
+	float SmartMidAvgTimeNoSide = 0.f;
+	int32 SmartMidLandedWithSide = 0;
+	int32 SmartMidLandedNoSide = 0;
+	float PanicLandSum = 0.f;
+	int32 PanicLandSamples = 0;
+
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: modern params AutoDrag=0.78 Break=0.95@1.6s Slack@4.0s Safe=0.30-0.75 LineOut=90cm/s"));
+
+	for (const TObjectPtr<UFishData>& SpeciesPtr : SpeciesCatalog->Species)
+	{
+		const UFishData* Fish = SpeciesPtr.Get();
+		if (!Fish)
+		{
+			continue;
+		}
+
+		for (int32 AssistLevel : AssistLevels)
+		{
+			const float Assist = FFishingFightSim::ComputeAssistScale(AssistLevel);
+
+			for (int32 AlphaIndex = 0; AlphaIndex < 3; ++AlphaIndex)
+			{
+				const float SizeAlpha = Alphas[AlphaIndex];
+				const float PullScale = FMath::Lerp(Fish->PullScaleAtMinSize, Fish->PullScaleAtMaxSize, SizeAlpha);
+
+				for (const FBotRow& BotRow : Bots)
+				{
+					int32 Landed = 0;
+					int32 Broke = 0;
+					int32 Lost = 0;
+					int32 LostSlack = 0;
+					int32 LostLine = 0;
+					int32 LostTimeout = 0;
+					float TotalTime = 0.f;
+
+					for (int32 SeedIndex = 0; SeedIndex < SeedsPerCell; ++SeedIndex)
+					{
+						const int32 Seed = 51000 + SeedIndex * 17 + AlphaIndex * 91 + AssistLevel * 7;
+						FFishingFightSim Sim;
+						Sim.bModern = true;
+						Sim.AssistScale = Assist;
+						Sim.Init(InitialDistanceCm, Seed, *Fish, Tackle, PullScale);
+
+						bool bReeling = (BotRow.Bot == EModernBot::Panic);
+						bool bLineOut = false;
+						float Side = 0.f;
+						float PanicTimer = 0.f;
+						FRandomStream PanicRng(Seed + 999);
+						FFishingFightResult StepResult;
+
+						while (!Sim.bFinished && Sim.FightTimeSeconds < MaxFightSeconds)
+						{
+							switch (BotRow.Bot)
+							{
+							case EModernBot::Idle:
+								bReeling = false;
+								bLineOut = false;
+								Side = 0.f;
+								break;
+							case EModernBot::ReelOnly:
+								bReeling = true;
+								bLineOut = false;
+								Side = 0.f;
+								break;
+							case EModernBot::Smart:
+								if (Sim.Tension < 0.72f)
+								{
+									bReeling = true;
+									bLineOut = false;
+								}
+								else if (Sim.Tension <= 0.85f)
+								{
+									bReeling = false;
+									bLineOut = false;
+								}
+								else
+								{
+									bReeling = false;
+									bLineOut = true;
+								}
+								Side = -Sim.FishSide;
+								break;
+							case EModernBot::Panic:
+								PanicTimer += SimDt;
+								if (PanicTimer >= 0.3f)
+								{
+									PanicTimer = 0.f;
+									// Random among reel / hold / line-out (task: random toggles).
+									const float Roll = PanicRng.FRand();
+									if (Roll < 0.45f)
+									{
+										bReeling = true;
+										bLineOut = false;
+									}
+									else if (Roll < 0.82f)
+									{
+										bReeling = false;
+										bLineOut = false;
+									}
+									else
+									{
+										bReeling = false;
+										bLineOut = true;
+									}
+									Side = (PanicRng.FRand() < 0.5f) ? -1.f : 1.f;
+								}
+								break;
+							}
+
+							FFishingFightInput Input;
+							Input.bReeling = bReeling;
+							Input.bLineOut = bLineOut;
+							Input.SidePressure = Side;
+							Input.Drag01 = 0.f;
+							StepResult = Sim.Step(SimDt, Input, Tackle, *Fish);
+						}
+
+						if (!Sim.bFinished)
+						{
+							Lost++;
+							LostTimeout++;
+						}
+						else if (StepResult.EndState == EFishingState::Landed)
+						{
+							Landed++;
+							TotalTime += Sim.FightTimeSeconds;
+						}
+						else if (StepResult.EndState == EFishingState::LineBroken)
+						{
+							Broke++;
+						}
+						else
+						{
+							Lost++;
+							if (StepResult.bLostToSlack)
+							{
+								LostSlack++;
+							}
+							else
+							{
+								LostLine++;
+							}
+						}
+					}
+
+					const float LandPct = 100.f * static_cast<float>(Landed) / static_cast<float>(SeedsPerCell);
+					const float BrokePct = 100.f * static_cast<float>(Broke) / static_cast<float>(SeedsPerCell);
+					const float AvgTime = Landed > 0 ? (TotalTime / static_cast<float>(Landed)) : 0.f;
+
+					UE_LOG(LogPikeFishing, Log,
+						TEXT("AutoTest: modern %s a=%.1f lv%d %s land=%.0f%% broke=%.0f%% avgT=%.1f (slack=%d line=%d timeout=%d)"),
+						*Fish->SpeciesId.ToString(),
+						SizeAlpha,
+						AssistLevel,
+						BotRow.Name,
+						LandPct,
+						BrokePct,
+						AvgTime,
+						LostSlack,
+						LostLine,
+						LostTimeout);
+
+					auto Fail = [&](const FString& Why)
+					{
+						if (bOk)
+						{
+							bOk = false;
+							FailReason = FString::Printf(TEXT("%s a=%.1f lv%d %s: %s"),
+								*Fish->SpeciesId.ToString(), SizeAlpha, AssistLevel, BotRow.Name, *Why);
+						}
+					};
+
+					if (BotRow.Bot == EModernBot::Idle && LandPct > 0.5f)
+					{
+						Fail(FString::Printf(TEXT("IdleBot land %.0f%% > 0"), LandPct));
+					}
+					if (BotRow.Bot == EModernBot::ReelOnly && SizeAlpha <= 0.6f + KINDA_SMALL_NUMBER && LandPct < 80.f)
+					{
+						Fail(FString::Printf(TEXT("ReelOnly land %.0f%% < 80"), LandPct));
+					}
+					if (BotRow.Bot == EModernBot::Smart)
+					{
+						if (SizeAlpha <= 0.6f + KINDA_SMALL_NUMBER && LandPct < 95.f)
+						{
+							Fail(FString::Printf(TEXT("Smart land %.0f%% < 95"), LandPct));
+						}
+						if (SizeAlpha >= 0.9f - KINDA_SMALL_NUMBER && LandPct < 80.f)
+						{
+							Fail(FString::Printf(TEXT("Smart land %.0f%% < 80"), LandPct));
+						}
+						if (BrokePct >= 5.f)
+						{
+							Fail(FString::Printf(TEXT("Smart broke %.0f%% >= 5"), BrokePct));
+						}
+					}
+					// Panic: mid fish (alfa 0.6) level-1 — random play neither free nor doomed.
+					if (BotRow.Bot == EModernBot::Panic
+						&& AssistLevel == 1
+						&& FMath::IsNearlyEqual(SizeAlpha, 0.6f, 0.01f))
+					{
+						PanicLandSum += LandPct;
+						PanicLandSamples++;
+					}
+				}
+			}
+		}
+	}
+
+	if (PanicLandSamples > 0)
+	{
+		const float PanicMean = PanicLandSum / static_cast<float>(PanicLandSamples);
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: modern PanicBot mean land=%.0f%% (n=%d, a=0.6 lv1)"),
+			PanicMean, PanicLandSamples);
+		if (PanicMean < 20.f || PanicMean > 85.f)
+		{
+			bOk = false;
+			FailReason = FString::Printf(TEXT("Panic mean land %.0f%% out of 20-85"), PanicMean);
+		}
+	}
+
+	// SmartBot mid size (alpha 0.5) duration + side-pressure benefit (pike, level 1).
+	{
+		const UFishData* Pike = SpeciesCatalog->Find(FName(TEXT("pike")));
+		if (!Pike)
+		{
+			bOk = false;
+			FailReason = TEXT("missing pike");
+		}
+		else
+		{
+			constexpr int32 MidSeeds = 120;
+			const float PullScale = FMath::Lerp(Pike->PullScaleAtMinSize, Pike->PullScaleAtMaxSize, 0.5f);
+			const float Assist = FFishingFightSim::ComputeAssistScale(1);
+
+			auto RunSmartBatch = [&](bool bUseSide, float& OutAvg, int32& OutLanded)
+			{
+				float Total = 0.f;
+				int32 Landed = 0;
+				for (int32 i = 0; i < MidSeeds; ++i)
+				{
+					FFishingFightSim Sim;
+					Sim.bModern = true;
+					Sim.AssistScale = Assist;
+					Sim.Init(InitialDistanceCm, 52000 + i, *Pike, Tackle, PullScale);
+					bool bReeling = false;
+					bool bLineOut = false;
+					FFishingFightResult StepResult;
+					while (!Sim.bFinished && Sim.FightTimeSeconds < MaxFightSeconds)
+					{
+						if (Sim.Tension < 0.72f)
+						{
+							bReeling = true;
+							bLineOut = false;
+						}
+						else if (Sim.Tension <= 0.85f)
+						{
+							bReeling = false;
+							bLineOut = false;
+						}
+						else
+						{
+							bReeling = false;
+							bLineOut = true;
+						}
+						FFishingFightInput Input;
+						Input.bReeling = bReeling;
+						Input.bLineOut = bLineOut;
+						Input.SidePressure = bUseSide ? -Sim.FishSide : 0.f;
+						StepResult = Sim.Step(SimDt, Input, Tackle, *Pike);
+					}
+					if (Sim.bFinished && StepResult.EndState == EFishingState::Landed)
+					{
+						Landed++;
+						Total += Sim.FightTimeSeconds;
+					}
+				}
+				OutLanded = Landed;
+				OutAvg = Landed > 0 ? Total / static_cast<float>(Landed) : 0.f;
+			};
+
+			RunSmartBatch(true, SmartMidAvgTimeWithSide, SmartMidLandedWithSide);
+			RunSmartBatch(false, SmartMidAvgTimeNoSide, SmartMidLandedNoSide);
+
+			UE_LOG(LogPikeFishing, Log,
+				TEXT("AutoTest: modern SmartBot mid a=0.5 withSide avgT=%.1f (n=%d) noSide avgT=%.1f (n=%d)"),
+				SmartMidAvgTimeWithSide, SmartMidLandedWithSide,
+				SmartMidAvgTimeNoSide, SmartMidLandedNoSide);
+
+			if (bOk && SmartMidLandedWithSide < MidSeeds / 2)
+			{
+				bOk = false;
+				FailReason = TEXT("SmartBot mid landed too few");
+			}
+			else if (bOk && (SmartMidAvgTimeWithSide < 20.f || SmartMidAvgTimeWithSide > 70.f))
+			{
+				bOk = false;
+				FailReason = FString::Printf(TEXT("SmartBot mid avgT %.1f out of 20-70"), SmartMidAvgTimeWithSide);
+			}
+			else if (bOk && SmartMidLandedNoSide > 0
+				&& SmartMidAvgTimeWithSide > SmartMidAvgTimeNoSide + 0.25f)
+			{
+				// Side pressure must not make fights longer (tiny float noise allowed).
+				bOk = false;
+				FailReason = FString::Printf(TEXT("side pressure slower %.1f > %.1f"),
+					SmartMidAvgTimeWithSide, SmartMidAvgTimeNoSide);
+			}
+		}
+	}
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: BALANCE OK"));
+		// Continue into live SmartBot fight on this map.
+		bAutoTestModernLiveFight = true;
+		bAutoTestCastQueued = false;
+		bAutoTestHookQueued = false;
+		bAutoTestCatchQueued = false;
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BALANCE FAIL %s"), *FailReason);
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	}
+}
+
 void UFishingComponent::AutoTest_UpdateFightBot(float DeltaTime)
 {
 	const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
 	if (State != EFishingState::Fighting || !RodData)
 	{
+		return;
+	}
+
+	if (Mode == 51 && bAutoTestModernLiveFight)
+	{
+		// SmartBot: reel below 0.72, hold 0.72–0.85, line-out above 0.85; counter fish side.
+		if (FightTension < 0.72f)
+		{
+			if (!bReelHeld)
+			{
+				Server_ReelHold_Implementation();
+			}
+			if (bLineOutHeld)
+			{
+				Server_LineOutRelease_Implementation();
+			}
+		}
+		else if (FightTension <= 0.85f)
+		{
+			if (bReelHeld)
+			{
+				Server_ReelRelease_Implementation();
+			}
+			if (bLineOutHeld)
+			{
+				Server_LineOutRelease_Implementation();
+			}
+		}
+		else
+		{
+			if (bReelHeld)
+			{
+				Server_ReelRelease_Implementation();
+			}
+			if (!bLineOutHeld)
+			{
+				Server_LineOutHold_Implementation();
+			}
+		}
+		Server_SetSidePressure_Implementation(-FightFishSide);
+
+		AutoTestLogAccumulator += DeltaTime;
+		if (AutoTestLogAccumulator >= 1.f)
+		{
+			AutoTestLogAccumulator = 0.f;
+			UE_LOG(LogPikeFishing, Log,
+				TEXT("AutoTest: modern tension %.2f stamina %.2f distAlpha %.2f reel %d lineOut %d side %.0f"),
+				FightTension, FightStamina, FightDistanceAlpha,
+				bReelHeld ? 1 : 0, bLineOutHeld ? 1 : 0, FightFishSide);
+		}
 		return;
 	}
 
@@ -10275,6 +10828,8 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 			FFishingFightInput Input;
 			Input.bReeling = bReelHeld;
 			Input.Drag01 = DragSetting;
+			Input.bLineOut = bLineOutHeld;
+			Input.SidePressure = SidePressureAxis;
 
 			const FFishingFightResult StepResult = FightSim.Step(DeltaTime, Input, ActiveFightTackle, *Fish);
 
@@ -10284,6 +10839,11 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 			FightDistanceAlpha = ActiveFightTackle.MaxLineLengthCm > KINDA_SMALL_NUMBER
 				? FightSim.DistanceCm / ActiveFightTackle.MaxLineLengthCm
 				: 0.f;
+			FightFishSide = FightSim.FishSide;
+			bFightInSafeZone = FightSim.bInSafeZone;
+			bFightWarning = FightSim.bWarning;
+			FightSlackSeconds = FightSim.SlackTimer;
+			bLineOutHeld = FightSim.bLineOutHeld;
 
 			if (StepResult.bFinished)
 			{
@@ -10659,6 +11219,47 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestEventsQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running events persist checks"));
 					AutoTest_RunEventsPersist();
+				}
+			}
+			else if (AutoTestMode == 51)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestModernFightQueued)
+				{
+					bAutoTestModernFightQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running modern fight balance"));
+					AutoTest_RunModernFight();
+				}
+
+				if (bAutoTestModernLiveFight && !bAutoTestFinished)
+				{
+					if (State == EFishingState::Idle && WorldTime >= 2.0 && !bAutoTestCastQueued)
+					{
+						bAutoTestCastQueued = true;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: modern live starting charge"));
+						Server_StartCharge_Implementation();
+						const float ReleaseDelay = (RodData ? RodData->ChargeTimeSeconds : 1.5f) + 0.1f;
+						if (World)
+						{
+							World->GetTimerManager().SetTimer(AutoTestReleaseTimerHandle, this, &UFishingComponent::AutoTest_ReleaseCast, ReleaseDelay, false);
+						}
+					}
+
+					if (State == EFishingState::FishBiting && !bAutoTestHookQueued)
+					{
+						bAutoTestHookQueued = true;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: modern live bite, hooking via ReelPressed"));
+						ReelPressed();
+					}
+
+					if (State == EFishingState::CatchScreen && !bAutoTestCatchQueued)
+					{
+						bAutoTestCatchQueued = true;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: modern live catch screen, selling"));
+						if (World)
+						{
+							World->GetTimerManager().SetTimer(AutoTestCatchTimerHandle, this, &UFishingComponent::AutoTest_DecideCatch, 0.5f, false);
+						}
+					}
 				}
 			}
 			else if (AutoTestMode == 52)
