@@ -1,0 +1,46 @@
+# Oynanış testi sonrası düzeltme planı (Recep'in geri bildirimi, 2026-11-30)
+
+Recep ilk kez oynadı (2 ekran görüntüsü). 12 madde geldi; **onun maddeleri öncelikli**. Bu dosya fazlara bölünmüş planı tutar. Eski "Faz 7 (cila ve Steam)" **Faz 13**'e kayar.
+
+## Recep'in maddeleri ve nereye düştükleri
+| # | Geri bildirim | Faz |
+|---|---|---|
+| 1, 7 | Olta tutuşu gerçekçi değil | 10 |
+| 8 | Olta modeli gerçekçi olmalı | 10 |
+| 2 | Balık yakalanınca yalnız kırmızı yazı, aksiyon yok | 7 |
+| 3 | Drag / stamina / tension çok kötü, balık sürekli kaçıyor | 7 |
+| 4 | Kullanım zor (E/Q), modern oyunlardan örnek al | 7 |
+| 5 | Tab menüsü, ödül, stamina/tension tasarımı kötü; GitHub'daki popüler tasarım reposunu kullan | 9 |
+| 6 | Karakter hâlâ UE karakteri | 10 |
+| 9 | Balık modelleri gerçekçi olmalı | 11 |
+| 10 | Suyun altına iniliyor, taşların içine giriliyor | 8 |
+| 11 | Balık gelince olta esnemeli | 7 |
+| 12 | Oyuna lobi/giriş ekranı | 12 |
+
+Ekran görüntülerinden ek gözlemler (benim): HUD yazıları çok küçük; Tab menüsü başlığı taşıp kesiliyor (`p map quests journal trophies online board`), menü yarı saydam ve okunmuyor; **menü açıkken olta menünün üstünde çiziliyor**; kollar/olta çok büyük görünüyor.
+
+## Fazlar (sıra)
+### Faz 7: Balık tutma hissi (kontrol, mücadele, aksiyon, olta esnemesi)  ← önce bu
+- **7.1 Yeni kontrol şeması (modern):** Sol tık basılı = **atış gücü** barı dolar, bırak = at. Sol tık basılı = **makara sar**; Sağ tık basılı = **misina bırak** (gerilimi düşürür, balık koşar); balığın yönü ekranda ok olarak gösterilir, **ters yöne fare/A-D** ile baskı = bonus (zorunlu değil); kanca için ısırmada **tek tık**. E/Q sürükleme **kalkar**: drag **otomatik** (makara/misina verisine göre). Gamepad: RT atış/sar, LT bırak, sol çubuk baskı. Referans: Fishing Planet, Call of the Wild, Ultimate Fishing Simulator.
+- **7.2 Mücadele dengesi:** gerilim çubuğu (yeşil bölge), misina kopma ve kaçış **yalnızca sürekli hatada** (1.5–3 sn), balık yorulur, düşük seviyede yardım; farklı oyuncu stratejileriyle başsız dengeleme testi (yalnız sar: başlangıç olta ≥ %80 yakalar, boş durma: kaybeder, vb.).
+- **7.3 Yakalama aksiyonu:** ısırma (şamandıra dalar, su sıçraması), kanca atma (olta sarsılır, kamera sarsıntısı), mücadelede balık **sudan sıçrar** (yay hareketi + sıçrama), kıyıya çekilince çırpınır, "CATCH!" vurgusu.
+- **7.4 Olta esnemesi:** olta bölümlü (8 parça) ve gerilime/balık yönüne göre **bükülür**, misina gergin/gevşek görseli.
+### Faz 8: Dünya düzeltmeleri ve kontrol turu
+- Taş çarpışması (foliage türlerine blok profili), gölde **görünmez bekleme duvarı** (diz derinliği, iskele aralığı açık), ağaç gövdesi çarpışması, kıyı/su kenarı gezinti testi (başsız: karakteri suya doğru yürüt, Z sınırı), benim ekran görüntülü QA turum (tüm haritalar, UI sayfaları).
+- **Hazır:** `Tools/ue_python/fix_world_collision.py` yazıldı (editör kapalıyken çalıştırılacak).
+### Faz 9: Arayüz tasarımı (UI kiti)
+- Tek tema (renk, font, panel çerçeveleri) ve **CC0 UI kiti** (Kenney UI Pack, ücretsiz/CC0; Recep'in kastettiği repo belirsiz, o seçildi, farklı bir repo kastettiyse söylesin). Tab menüsü, HUD, mücadele HUD'u (dikey gerilim ölçeri, balık yorgunluk çubuğu, mesafe), yakalama ekranı (balık kartı), ödül ekranı; 1080p'de okunur boyutlar (DPI ölçeği); menü açıkken olta/kol gizlenir.
+### Faz 10: Karakter ve olta gerçekçiliği
+- Elde olta: iki elle tutuş (kodla IK), atış ve makara animasyonu (prosedürel); gerçekçi olta modeli (detaylı sap, makara, halka, PBR malzeme); balıkçı karakteri (UE manken yerine: Recep Fab'dan karakter ekleyebilir; yedek: manken üstüne balıkçı kıyafeti).
+### Faz 11: Balık modelleri
+- Daha gerçekçi gövde (daha çok kesit, ağız, solungaç, göz), kabuk/pul malzemesi (prosedürel), tür desenleri, yüzme hareketi (WPO).
+### Faz 12: Lobi ve giriş ekranı
+- Ana menü (arka planda göl, kamera süzülür): Oyna, Çok oyunculu (oda kur/katıl), Ayarlar, Çıkış; çok oyunculu lobi (oyuncu listesi, hazır, göl seçimi), tekil oyuncu girişi.
+### Faz 13: Cila ve Steam (eski Faz 7)
+- Grafik/performans ayarları, gamepad cilası, ses ve müzik (şu an ses yok), Türkçe + İngilizce, Steamworks, mağaza sayfası, kapalı test.
+
+## Çalışma kuralı
+- **Unreal Editor açıkken** ne Cursor'un derleme/testleri ne benim Python betiklerim çalışabilir (testler editör süreçlerini kapatır). Recep oynarken beklenir; Recep editörü kapatıp "devam" der.
+- Her faz sonunda tam regresyon (3, 8–50 + ağ modları), STATUS/GDD güncellemesi, push.
+- Görsel kontrol: `Tools\capture_game_shot.ps1` (oyun içi) ve `capture_lake_review.py` (editör kamerası).
+- Recep'e kalanlar: Fab'dan karakter/animasyon indirme (isterse), gerçek oynanış hissi kararları, Steam hesabı.
