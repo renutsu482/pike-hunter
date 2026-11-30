@@ -113,6 +113,15 @@ def build_shots():
                 log("TUNE %s: rel location %s rel rotation %s" % (sock, need.translation, need.rotation.rotator()))
             add("char_full", (px + 700.0, py - 40.0, gz + 130.0), -2.0, 90.0, 40.0)
             add("char_head", (px + 700.0 - 150.0, py + 200.0, gz + 190.0), -6.0, 62.0, 40.0)
+        # rod + gloved hands as the first person view builds them: handle + first segments chained along +X, hands at the same transform
+        bx, by, bz = px - 40.0, py + 260.0, gz + 150.0
+        put("/Game/Fishing/Visuals/SM_Rod_Handle", (bx, by, bz), 90.0, 1.0)
+        for si in range(4):
+            put("/Game/Fishing/Visuals/SM_Rod_Seg_%d" % si, (bx, by + 45.0 + si * 24.4, bz), 90.0, 1.0)
+        put("/Game/Fishing/Visuals/SM_FP_Hand_R", (bx, by, bz), 90.0, 1.0)
+        put("/Game/Fishing/Visuals/SM_FP_Hand_L", (bx, by, bz), 90.0, 1.0)
+        add("hands_fp", (bx + 22.0, by - 55.0, bz + 34.0), -22.0, 90.0, 70.0)
+        add("hands_side", (bx + 60.0, by + 30.0, bz + 6.0), 0.0, 180.0, 55.0)
         put("/Game/Fishing/Visuals/SM_Rod", (px - 150.0, py + 520.0, gz + 330.0), 0.0, 1.0)
         add("rod", (px + 20.0, py + 280.0, gz + 360.0), -3.0, 90.0, 70.0)
         put("/Game/Fishing/Visuals/SM_Lure_Jerkbait", (px + 250.0, py + 460.0, gz + 300.0), 0.0, 3.0)
