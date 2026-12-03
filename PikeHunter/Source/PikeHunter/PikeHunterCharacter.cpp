@@ -21,8 +21,10 @@
 #include "Fishing/FishingLineComponent.h"
 #include "Fishing/FishingTypes.h"
 #include "Fishing/RodBendComponent.h"
+#include "Menu/MainMenuWidget.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Quests/QuestComponent.h"
+#include "Audio/PikeAudioSubsystem.h"
 
 APikeHunterCharacter::APikeHunterCharacter()
 {
@@ -208,9 +210,32 @@ void APikeHunterCharacter::SetFishingVisualsHiddenForMenu(bool bHideVisuals)
 	// FishingLineComponent hides itself while the inventory menu is open.
 }
 
+void APikeHunterCharacter::ClosePauseCard()
+{
+	if (PauseCard)
+	{
+		PauseCard->RemoveFromParent();
+		PauseCard = nullptr;
+	}
+	SetFishingVisualsHiddenForMenu(InventoryComponent && InventoryComponent->IsMenuOpen());
+	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+	{
+		Audio->SetMenuOpen(InventoryComponent && InventoryComponent->IsMenuOpen());
+	}
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (!(InventoryComponent && InventoryComponent->IsMenuOpen()))
+		{
+			PC->bShowMouseCursor = false;
+			FInputModeGameOnly Mode;
+			PC->SetInputMode(Mode);
+		}
+	}
+}
+
 bool APikeHunterCharacter::IsInventoryMenuOpen() const
 {
-	return InventoryComponent && InventoryComponent->IsMenuOpen();
+	return (InventoryComponent && InventoryComponent->IsMenuOpen()) || PauseCard != nullptr;
 }
 
 void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -468,9 +493,23 @@ void APikeHunterCharacter::OnMenuConfirm()
 
 void APikeHunterCharacter::OnMenuBack()
 {
-	if (InventoryComponent)
+	if (InventoryComponent && InventoryComponent->IsMenuOpen())
 	{
 		InventoryComponent->MenuBack();
+		return;
+	}
+	if (PauseCard)
+	{
+		ClosePauseCard();
+		return;
+	}
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PauseCard = UMainMenuWidget::ShowPause(PC);
+		if (PauseCard)
+		{
+			SetFishingVisualsHiddenForMenu(true);
+		}
 	}
 }
 

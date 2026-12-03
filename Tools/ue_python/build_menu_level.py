@@ -43,8 +43,14 @@ def main():
     cam.set_actor_label("MenuCamera")
     comp = cam.get_editor_property("camera_component")
     comp.set_editor_property("field_of_view", 62.0)
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    ws = world.get_world_settings()
+    gm_cls = unreal.load_class(None, "/Script/PikeHunter.MainMenuGameMode")
+    if gm_cls is None:
+        raise RuntimeError("MainMenuGameMode class missing")
+    ws.set_editor_property("default_game_mode", gm_cls)
     lvl_sub.save_current_level()
-    log("main menu level saved (removed %d actors, camera at %s)" % (removed, loc))
+    log("main menu level saved (removed %d actors, camera at %s, gamemode=%s)" % (removed, loc, gm_cls))
 
 
 try:

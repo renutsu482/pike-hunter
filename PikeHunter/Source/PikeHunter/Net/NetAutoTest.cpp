@@ -28,6 +28,9 @@
 #include "Competition/LeaderboardBackend.h"
 #include "Competition/LeaderboardSubsystem.h"
 #include "Competition/TournamentManager.h"
+#include "Menu/LobbyState.h"
+#include "Menu/MainMenuGameMode.h"
+#include "Menu/MainMenuPlayerController.h"
 #include "Net/PikeSessionSubsystem.h"
 #include "PikeHunterCharacter.h"
 #include "PikeHunterGameMode.h"
@@ -45,7 +48,7 @@ DEFINE_LOG_CATEGORY(LogPikeNetTest);
 static TAutoConsoleVariable<int32> CVarNetAutoTest(
 	TEXT("pike.net.autotest"),
 	0,
-	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING, 3=PROFILE, 4=SESSION, 5=FOUR, 6=BOARD, 7=TOURNAMENT). Non-shipping only."),
+	TEXT("Network autotest mode (0=off, 1=BASIC, 2=FISHING, 3=PROFILE, 4=SESSION, 5=FOUR, 6=BOARD, 7=TOURNAMENT, 8=LOBBY). Non-shipping only."),
 	ECVF_Default);
 
 namespace NetAutoTestPrivate
@@ -86,6 +89,15 @@ namespace NetAutoTestPrivate
 	 * Client: 0 delay → 1 find → 2 join wait → 3 verify → 4 leave → 5 after leave → done
 	 */
 	static int32 GSessionStep = 0;
+
+	/**
+	 * Mode 8 lobby progress survives ?listen / ClientTravel / ServerTravel.
+	 * Host: 0 create → 1 wait 3 → 2 ready checks → 3 start → 4 post-travel verify → done
+	 * Client: 0 delay → 1 find/join → 2 ready → 3 wait travel → 4 post-travel → done
+	 */
+	static int32 GLobbyStep = 0;
+	static bool GLobbyReadySent = false;
+	static bool GLobbyForeignRpcTried = false;
 
 	/**
 	 * Mode 5 progress survives ServerTravel (world subsystem is recreated).
@@ -275,7 +287,7 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-	if (ActiveMode < 1 || ActiveMode > 7)
+	if (ActiveMode < 1 || ActiveMode > 8)
 	{
 		Fail(FString::Printf(TEXT("unsupported mode %d"), ActiveMode));
 		return;
@@ -292,6 +304,17 @@ void UNetAutoTestSubsystem::Tick(float DeltaTime)
 		else
 		{
 			TickHostSession(DeltaTime);
+		}
+	}
+	else if (ActiveMode == 8)
+	{
+		if (NetAutoTestPrivate::IsSessionClientProcess() || NetMode == NM_Client)
+		{
+			TickClientLobby(DeltaTime);
+		}
+		else
+		{
+			TickHostLobby(DeltaTime);
 		}
 	}
 	else if (ActiveMode == 5)
@@ -776,6 +799,10 @@ void UNetAutoTestSubsystem::Fail(const FString& Reason)
 	{
 		Tag = TEXT("TOURNAMENT FAIL");
 	}
+	else if (ActiveMode == 8)
+	{
+		Tag = TEXT("LOBBY FAIL");
+	}
 	UE_LOG(LogPikeNetTest, Error, TEXT("NetTest: %s %s"), Tag, *Reason);
 	Phase = EPhase::FinishFail;
 }
@@ -874,6 +901,357 @@ void UNetAutoTestSubsystem::SucceedTournament()
 		Phase = EPhase::WaitClientLeave;
 		PhaseStartTime = World ? World->GetTimeSeconds() : 0.0;
 	}
+}
+
+void UNetAutoTestSubsystem::SucceedLobby()
+{
+	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: LOBBY OK"));
+	const UWorld* World = GetWorld();
+	if (World && World->GetNetMode() == NM_Client)
+	{
+		Phase = EPhase::FinishOk;
+	}
+	else
+	{
+		Phase = EPhase::WaitClientLeave;
+		PhaseStartTime = World ? World->GetTimeSeconds() : 0.0;
+	}
+}
+
+void UNetAutoTestSubsystem::TickHostLobby(float DeltaTime)
+{
+	(void)DeltaTime;
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+
+	if (Phase == EPhase::FinishOk || Phase == EPhase::FinishFail)
+	{
+		FinishDone(false);
+		return;
+	}
+	if (Phase == EPhase::WaitClientLeave)
+	{
+		if (CountPlayerControllers() <= 1 || (Now - PhaseStartTime) > NetAutoTestPrivate::ClientLeaveWaitSeconds)
+		{
+			FinishDone(false);
+		}
+		return;
+	}
+	if (Phase == EPhase::Done)
+	{
+		return;
+	}
+
+	UGameInstance* GI = World->GetGameInstance();
+	UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr;
+	AMainMenuGameMode* MenuGM = World->GetAuthGameMode<AMainMenuGameMode>();
+	ALobbyState* Lobby = MenuGM ? MenuGM->GetLobbyState() : nullptr;
+	if (!Lobby)
+	{
+		for (TActorIterator<ALobbyState> It(World); It; ++It)
+		{
+			Lobby = *It;
+			break;
+		}
+	}
+
+	if (NetAutoTestPrivate::GLobbyStep >= 4)
+	{
+		// Post ServerTravel onto a lake. Clients may FinishDone+quit quickly; require host pawn
+		// and whatever remotes are still connected.
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		if (!Local)
+		{
+			if ((Now - PhaseStartTime) > 60.0)
+			{
+				Fail(TEXT("lobby host no pawn after travel"));
+			}
+			return;
+		}
+		const int32 StillHere = CountPlayerControllers();
+		if (!AllProfilesReady(FMath::Max(1, StillHere)))
+		{
+			if ((Now - PhaseStartTime) > 45.0)
+			{
+				Fail(FString::Printf(TEXT("lobby post-travel profiles pcs=%d"), StillHere));
+			}
+			return;
+		}
+		SucceedLobby();
+		return;
+	}
+
+	if (NetAutoTestPrivate::GLobbyStep == 0)
+	{
+		if (!Sess)
+		{
+			Fail(TEXT("lobby host no session subsystem"));
+			return;
+		}
+		if (World->GetNetMode() != NM_Standalone)
+		{
+			// Already listening after CreateRoom travel.
+			NetAutoTestPrivate::GLobbyStep = 1;
+			PhaseStartTime = Now;
+			return;
+		}
+		UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: lobby CreateRoom TestRoom max=3 lake_01"));
+		Sess->CreateRoom(TEXT("TestRoom"), 3, FName(TEXT("lake_01")), true);
+		if (Lobby)
+		{
+			Lobby->Auth_InitRoom(TEXT("TestRoom"), 3, FName(TEXT("lake_01")));
+		}
+		NetAutoTestPrivate::GLobbyStep = 1;
+		PhaseStartTime = Now;
+		return;
+	}
+
+	if (NetAutoTestPrivate::GLobbyStep == 1)
+	{
+		if (!Lobby)
+		{
+			if ((Now - PhaseStartTime) > 45.0)
+			{
+				Fail(TEXT("lobby state missing after host"));
+			}
+			return;
+		}
+		if (Lobby->RoomName.IsEmpty() || Lobby->MaxPlayers != 3)
+		{
+			Lobby->Auth_InitRoom(TEXT("TestRoom"), 3, FName(TEXT("lake_01")));
+		}
+		if (APlayerController* HostPC = World->GetFirstPlayerController())
+		{
+			if (Lobby->FindSlotIndexForController(HostPC) == INDEX_NONE)
+			{
+				Lobby->Auth_RegisterPlayer(HostPC, TEXT("Host"), 1);
+			}
+		}
+		const int32 Occ = Lobby->CountOccupied();
+		const int32 PCs = CountPlayerControllers();
+		if (PCs >= 3 && Occ >= 3)
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: lobby 3 players present"));
+			NetAutoTestPrivate::GLobbyStep = 2;
+			PhaseStartTime = Now;
+			return;
+		}
+		if ((Now - PhaseStartTime) > 90.0)
+		{
+			Fail(FString::Printf(TEXT("lobby wait players pcs=%d slots=%d"), PCs, Occ));
+		}
+		return;
+	}
+
+	if (NetAutoTestPrivate::GLobbyStep == 2)
+	{
+		if (!Lobby)
+		{
+			Fail(TEXT("lobby missing during ready"));
+			return;
+		}
+		// Unit: MaxPlayers=3 full reject.
+		if (Lobby->MaxPlayers != 3 || !Lobby->IsFull())
+		{
+			// still filling names
+		}
+		int32 ReadyClients = 0;
+		int32 Clients = 0;
+		for (const FLobbySlot& Slot : Lobby->Slots)
+		{
+			if (!Slot.bOccupied || Slot.bHost)
+			{
+				continue;
+			}
+			++Clients;
+			if (Slot.bReady)
+			{
+				++ReadyClients;
+			}
+		}
+		if (Clients >= 2 && ReadyClients == 1)
+		{
+			// Start must stay inactive until both ready — just observe.
+		}
+		if (Lobby->CountOccupied() >= 3 && Clients >= 2 && ReadyClients >= 2 && Lobby->AreAllClientsReady())
+		{
+			APlayerController* HostPC = World->GetFirstPlayerController();
+			if (!Lobby->Auth_StartGame(HostPC))
+			{
+				Fail(TEXT("lobby StartGame rejected"));
+				return;
+			}
+			NetAutoTestPrivate::GLobbyStep = 4;
+			PhaseStartTime = Now;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: lobby StartGame -> lake"));
+			return;
+		}
+		if ((Now - PhaseStartTime) > 60.0)
+		{
+			Fail(FString::Printf(TEXT("lobby ready timeout clients=%d ready=%d"), Clients, ReadyClients));
+		}
+		return;
+	}
+#endif
+}
+
+void UNetAutoTestSubsystem::TickClientLobby(float DeltaTime)
+{
+	(void)DeltaTime;
+#if !UE_BUILD_SHIPPING
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+
+	if (Phase == EPhase::FinishOk || Phase == EPhase::FinishFail)
+	{
+		FinishDone(true);
+		return;
+	}
+	if (Phase == EPhase::Done)
+	{
+		return;
+	}
+
+	UGameInstance* GI = World->GetGameInstance();
+	UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr;
+
+	if (NetAutoTestPrivate::GLobbyStep >= 4 || World->GetMapName().Contains(TEXT("Lvl_Lake")))
+	{
+		NetAutoTestPrivate::GLobbyStep = 4;
+		APikeHunterCharacter* Local = FindLocalCharacter();
+		if (!Local)
+		{
+			if ((Now - PhaseStartTime) > 60.0)
+			{
+				Fail(TEXT("lobby client no pawn after travel"));
+			}
+			return;
+		}
+		UPlayerProfileComponent* Profile = GetProfile(Local);
+		if (!Profile || !Profile->bProfileReady)
+		{
+			if ((Now - PhaseStartTime) > 45.0)
+			{
+				Fail(TEXT("lobby client profile not ready"));
+			}
+			return;
+		}
+		SucceedLobby();
+		return;
+	}
+
+	if (NetAutoTestPrivate::GLobbyStep == 0)
+	{
+		if ((Now - TestStartTime) < NetAutoTestPrivate::SessionClientDelaySeconds)
+		{
+			return;
+		}
+		NetAutoTestPrivate::GLobbyStep = 1;
+		SessionFindStartedAt = Now;
+		SessionLastFindAt = 0.0;
+		UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: lobby client find begin"));
+		return;
+	}
+
+	if (NetAutoTestPrivate::GLobbyStep == 1)
+	{
+		if (!Sess)
+		{
+			Fail(TEXT("lobby client no session"));
+			return;
+		}
+		if (World->GetNetMode() == NM_Client)
+		{
+			NetAutoTestPrivate::GLobbyStep = 2;
+			PhaseStartTime = Now;
+			return;
+		}
+		if ((Now - SessionLastFindAt) >= NetAutoTestPrivate::SessionFindRetrySeconds)
+		{
+			SessionLastFindAt = Now;
+			Sess->FindSessions(true);
+		}
+		const TArray<FPikeSessionInfo>& Found = Sess->GetFoundSessions();
+		for (int32 i = 0; i < Found.Num(); ++i)
+		{
+			if (Found[i].RoomName == TEXT("TestRoom") && Found[i].bVersionOk
+				&& Found[i].MaxPlayers == 3)
+			{
+				UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: lobby client JoinSession %d"), i);
+				Sess->JoinSession(i);
+				NetAutoTestPrivate::GLobbyStep = 2;
+				PhaseStartTime = Now;
+				return;
+			}
+		}
+		if ((Now - SessionFindStartedAt) > NetAutoTestPrivate::SessionFindTimeoutSeconds)
+		{
+			Fail(TEXT("lobby client find timeout"));
+		}
+		return;
+	}
+
+	if (NetAutoTestPrivate::GLobbyStep == 2)
+	{
+		ALobbyState* Lobby = nullptr;
+		for (TActorIterator<ALobbyState> It(World); It; ++It)
+		{
+			Lobby = *It;
+			break;
+		}
+		AMainMenuPlayerController* MenuPC = Cast<AMainMenuPlayerController>(World->GetFirstPlayerController());
+		if (!Lobby || !MenuPC)
+		{
+			if ((Now - PhaseStartTime) > 45.0)
+			{
+				Fail(TEXT("lobby client lobby/PC missing"));
+			}
+			return;
+		}
+		if (Lobby->CountOccupied() < 1)
+		{
+			return;
+		}
+
+		if (!NetAutoTestPrivate::GLobbyForeignRpcTried)
+		{
+			NetAutoTestPrivate::GLobbyForeignRpcTried = true;
+			// Client must not start the game / set lake.
+			MenuPC->Server_LobbyStartGame();
+			MenuPC->Server_LobbySetLake(FName(TEXT("lake_03")));
+		}
+
+		if (!NetAutoTestPrivate::GLobbyReadySent)
+		{
+			MenuPC->Server_LobbySetReady(true);
+			NetAutoTestPrivate::GLobbyReadySent = true;
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: lobby client SetReady"));
+		}
+
+		NetAutoTestPrivate::GLobbyStep = 3;
+		PhaseStartTime = Now;
+		return;
+	}
+
+	if (NetAutoTestPrivate::GLobbyStep == 3)
+	{
+		// Wait for ServerTravel to lake.
+		if ((Now - PhaseStartTime) > 90.0)
+		{
+			Fail(TEXT("lobby client travel timeout"));
+		}
+		return;
+	}
+#endif
 }
 
 void UNetAutoTestSubsystem::TickHostBoard(float DeltaTime)

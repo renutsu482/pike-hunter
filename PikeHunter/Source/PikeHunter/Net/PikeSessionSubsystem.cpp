@@ -179,6 +179,14 @@ FString UPikeSessionSubsystem::ResolveCurrentMapPath() const
 
 FString UPikeSessionSubsystem::ResolveCurrentLakeId() const
 {
+	if (!CurrentLakeId.IsNone())
+	{
+		return CurrentLakeId.ToString();
+	}
+	if (!PendingLakeId.IsNone())
+	{
+		return PendingLakeId.ToString();
+	}
 	if (const UWorld* World = GetWorld())
 	{
 		if (const FLakeDef* Lake = ULakeCatalog::GetCurrent(World))
@@ -187,6 +195,11 @@ FString UPikeSessionSubsystem::ResolveCurrentLakeId() const
 		}
 	}
 	return TEXT("lake_01");
+}
+
+FString UPikeSessionSubsystem::GetMainMenuMapPath()
+{
+	return TEXT("/Game/Menu/Lvl_MainMenu");
 }
 
 FString UPikeSessionSubsystem::GetLocalLanBeaconPath()
@@ -300,7 +313,8 @@ void UPikeSessionSubsystem::TravelToMapAsListen()
 	{
 		return;
 	}
-	const FString MapPath = ResolveCurrentMapPath();
+	const FString MapPath = PendingTravelMap.IsEmpty() ? ResolveCurrentMapPath() : PendingTravelMap;
+	PendingTravelMap.Reset();
 	UE_LOG(LogPikeSession, Log, TEXT("Session: OpenLevel listen %s"), *MapPath);
 	UGameplayStatics::OpenLevel(World, FName(*MapPath), true, TEXT("listen"));
 }
@@ -312,7 +326,11 @@ void UPikeSessionSubsystem::TravelToMapSolo()
 	{
 		return;
 	}
-	const FString MapPath = ResolveCurrentMapPath();
+	const FString MapPath = bTravelToMenuOnLeave
+		? GetMainMenuMapPath()
+		: (PendingTravelMap.IsEmpty() ? ResolveCurrentMapPath() : PendingTravelMap);
+	bTravelToMenuOnLeave = false;
+	PendingTravelMap.Reset();
 	UE_LOG(LogPikeSession, Log, TEXT("Session: OpenLevel solo %s"), *MapPath);
 	UGameplayStatics::OpenLevel(World, FName(*MapPath), true, TEXT(""));
 }
@@ -332,7 +350,20 @@ void UPikeSessionSubsystem::HostSession(const FString& RoomName, int32 MaxPlayer
 	PendingRoomName = Name;
 	PendingMaxPlayers = Clamped;
 	bPendingLan = bLan;
+	// CreateRoom may pre-set PendingLakeId / PendingTravelMap; only fill defaults here.
+	if (PendingLakeId.IsNone())
+	{
+		PendingLakeId = FName(TEXT("lake_01"));
+		if (const UWorld* World = GetWorld())
+		{
+			if (const FLakeDef* Lake = ULakeCatalog::GetCurrent(World))
+			{
+				PendingLakeId = Lake->LakeId;
+			}
+		}
+	}
 	bDestroyForLeave = false;
+	bTravelToMenuOnLeave = false;
 
 	if (Sessions->GetNamedSession(NAME_GameSession))
 	{
@@ -348,6 +379,38 @@ void UPikeSessionSubsystem::HostSession(const FString& RoomName, int32 MaxPlayer
 	}
 
 	BeginCreateSession(Name, Clamped, bLan);
+}
+
+void UPikeSessionSubsystem::CreateRoom(const FString& RoomName, int32 MaxPlayers, FName LakeId, bool bLan)
+{
+	const FName RequestedLake = LakeId.IsNone() ? FName(TEXT("lake_01")) : LakeId;
+	CurrentLakeId = RequestedLake;
+	HostSession(RoomName, MaxPlayers, bLan);
+	// HostSession intentionally defaults to the current lake for its legacy in-game path.
+	// Restore menu-lobby intent before the asynchronous create callback performs travel.
+	PendingLakeId = RequestedLake;
+	CurrentLakeId = RequestedLake;
+	PendingTravelMap = GetMainMenuMapPath();
+}
+
+void UPikeSessionSubsystem::ConnectByAddress(const FString& Address)
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	if (!PC || Address.IsEmpty())
+	{
+		UE_LOG(LogPikeSession, Warning, TEXT("ConnectByAddress: missing PC or address"));
+		return;
+	}
+	State = EPikeSessionState::Joining;
+	UE_LOG(LogPikeSession, Log, TEXT("ConnectByAddress: ClientTravel %s"), *Address);
+	PC->ClientTravel(Address, TRAVEL_Absolute);
+}
+
+void UPikeSessionSubsystem::LeaveSessionToMenu()
+{
+	bTravelToMenuOnLeave = true;
+	LeaveSession();
 }
 
 void UPikeSessionSubsystem::BeginCreateSession(const FString& RoomName, int32 MaxPlayers, bool bLan)
@@ -377,8 +440,11 @@ void UPikeSessionSubsystem::BeginCreateSession(const FString& RoomName, int32 Ma
 	Settings.bIsDedicated = false;
 	Settings.BuildUniqueId = 1;
 
+	CurrentLakeId = PendingLakeId.IsNone() ? FName(*ResolveCurrentLakeId()) : PendingLakeId;
+	const FString LakeStr = CurrentLakeId.ToString();
+
 	Settings.Set(SettingKeyRoomName, RoomName, EOnlineDataAdvertisementType::ViaOnlineService);
-	Settings.Set(SettingKeyLakeId, ResolveCurrentLakeId(), EOnlineDataAdvertisementType::ViaOnlineService);
+	Settings.Set(SettingKeyLakeId, LakeStr, EOnlineDataAdvertisementType::ViaOnlineService);
 	Settings.Set(SettingKeyGameVersion, FString(PikeGameVersion), EOnlineDataAdvertisementType::ViaOnlineService);
 
 	CreateCompleteHandle = Sessions->AddOnCreateSessionCompleteDelegate_Handle(CreateCompleteDelegate);
@@ -386,7 +452,7 @@ void UPikeSessionSubsystem::BeginCreateSession(const FString& RoomName, int32 Ma
 	CurrentMaxPlayers = MaxPlayers;
 
 	UE_LOG(LogPikeSession, Log, TEXT("HostSession: creating '%s' max=%d lan=%d ver=%s lake=%s"),
-		*RoomName, MaxPlayers, bLan ? 1 : 0, PikeGameVersion, *ResolveCurrentLakeId());
+		*RoomName, MaxPlayers, bLan ? 1 : 0, PikeGameVersion, *LakeStr);
 
 	if (!Sessions->CreateSession(*NetId, NAME_GameSession, Settings))
 	{

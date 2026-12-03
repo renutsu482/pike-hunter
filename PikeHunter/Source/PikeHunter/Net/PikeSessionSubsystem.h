@@ -77,14 +77,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Pike|Session")
 	void HostSession(const FString& RoomName, int32 MaxPlayers = 4, bool bLan = true);
 
+	/**
+	 * Menu lobby host: advertise LakeId, then ?listen travel to the main menu map
+	 * (does not open a lake until ALobbyState::Auth_StartGame).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Pike|Session")
+	void CreateRoom(const FString& RoomName, int32 MaxPlayers, FName LakeId, bool bLan = true);
+
 	UFUNCTION(BlueprintCallable, Category = "Pike|Session")
 	void FindSessions(bool bLan = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Pike|Session")
 	bool JoinSession(int32 ResultIndex);
 
+	/** Direct ClientTravel join (e.g. "127.0.0.1:7777"). */
+	UFUNCTION(BlueprintCallable, Category = "Pike|Session")
+	void ConnectByAddress(const FString& Address);
+
 	UFUNCTION(BlueprintCallable, Category = "Pike|Session")
 	void LeaveSession();
+
+	/** After leaving a lobby, open the main menu instead of the current lake. */
+	UFUNCTION(BlueprintCallable, Category = "Pike|Session")
+	void LeaveSessionToMenu();
 
 	UFUNCTION(BlueprintPure, Category = "Pike|Session")
 	EPikeSessionState GetState() const { return State; }
@@ -94,6 +109,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Pike|Session")
 	int32 GetMaxPlayers() const { return CurrentMaxPlayers; }
+
+	UFUNCTION(BlueprintPure, Category = "Pike|Session")
+	FName GetAdvertisedLakeId() const { return CurrentLakeId; }
 
 	UFUNCTION(BlueprintPure, Category = "Pike|Session")
 	const TArray<FPikeSessionInfo>& GetFoundSessions() const { return FoundSessions; }
@@ -115,6 +133,8 @@ private:
 	void TravelToMapAsListen();
 	void TravelToMapSolo();
 	void BeginCreateSession(const FString& RoomName, int32 MaxPlayers, bool bLan);
+
+	static FString GetMainMenuMapPath();
 	void FillSessionInfoFromResult(const FOnlineSessionSearchResult& Result, FPikeSessionInfo& Out) const;
 	void WriteLocalLanBeaconFile() const;
 	void ClearLocalLanBeaconFile() const;
@@ -131,9 +151,13 @@ private:
 	EPikeSessionState State = EPikeSessionState::Offline;
 	FString CurrentRoomName;
 	int32 CurrentMaxPlayers = 4;
+	FName CurrentLakeId = FName(TEXT("lake_01"));
 	bool bPendingLan = true;
 	FString PendingRoomName;
 	int32 PendingMaxPlayers = 4;
+	FName PendingLakeId = FName(TEXT("lake_01"));
+	FString PendingTravelMap;
+	bool bTravelToMenuOnLeave = false;
 	bool bDestroyThenCreate = false;
 	bool bDestroyForLeave = false;
 

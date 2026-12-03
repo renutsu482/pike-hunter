@@ -466,7 +466,7 @@ void UPlayerProfileComponent::MaybeSeedNetClientSaveFromCommandLine()
 	}
 	const FString Slot = UPikeSaveGame::MakeAutoTestNetClientSlotName(ClientIdx);
 
-	const bool bSeedProfile = bHasSeed && (Seed == 3 || Seed == 5);
+	const bool bSeedProfile = bHasSeed && (Seed == 3 || Seed == 5 || Seed == 8);
 
 	// Modes 1/2/4 must start without leftover client slots (shared SaveGames folder).
 	if ((NetMode > 0 || bHasSeed) && !bSeedProfile)

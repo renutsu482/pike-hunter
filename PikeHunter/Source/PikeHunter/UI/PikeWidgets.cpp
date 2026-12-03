@@ -8,6 +8,8 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SSlider.h"
 #include "Widgets/Text/STextBlock.h"
 
 // ---- SPikePanel ----
@@ -1204,5 +1206,267 @@ void SPikeStatCompareRow::SetRow(const FText& Label, const FText& ValueText, flo
 			DeltaText->SetColorAndOpacity(FSlateColor(bBetter ? FPikeUITheme::Success() : FPikeUITheme::Danger()));
 		}
 	}
+}
+
+// ---- SPikeSlider ----
+
+void SPikeSlider::Construct(const FArguments& InArgs)
+{
+	FPikeUITheme::EnsureInitialized();
+	OnValueChanged = InArgs._OnValueChanged;
+	Value = FMath::Clamp(InArgs._Value, 0.f, 100.f);
+
+	ChildSlot
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+		[
+			SAssignNew(Slider, SSlider)
+			.Value(Value / 100.f)
+			.OnValueChanged(this, &SPikeSlider::HandleValueChanged)
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FPikeUITheme::Scaled(12.f), 0.f, 0.f, 0.f)
+		[
+			SNew(SBox)
+			.WidthOverride(FPikeUITheme::Scaled(48.f))
+			[
+				SAssignNew(ValueText, STextBlock)
+				.Text(FText::AsNumber(FMath::RoundToInt(Value)))
+				.Font(FPikeUITheme::FontNumber(FPikeUITheme::SecondaryPx))
+				.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+				.Justification(ETextJustify::Right)
+			]
+		]
+	];
+}
+
+void SPikeSlider::SetValue(float InValue)
+{
+	Value = FMath::Clamp(InValue, 0.f, 100.f);
+	bUpdating = true;
+	if (Slider.IsValid())
+	{
+		Slider->SetValue(Value / 100.f);
+	}
+	bUpdating = false;
+	if (ValueText.IsValid())
+	{
+		ValueText->SetText(FText::AsNumber(FMath::RoundToInt(Value)));
+	}
+}
+
+void SPikeSlider::HandleValueChanged(float NormalizedValue)
+{
+	Value = FMath::Clamp(NormalizedValue * 100.f, 0.f, 100.f);
+	if (ValueText.IsValid())
+	{
+		ValueText->SetText(FText::AsNumber(FMath::RoundToInt(Value)));
+	}
+	if (!bUpdating)
+	{
+		OnValueChanged.ExecuteIfBound(Value);
+	}
+}
+
+// ---- SPikeStepper ----
+
+void SPikeStepper::Construct(const FArguments& InArgs)
+{
+	FPikeUITheme::EnsureInitialized();
+	MinValue = FMath::Min(InArgs._MinValue, InArgs._MaxValue);
+	MaxValue = FMath::Max(InArgs._MinValue, InArgs._MaxValue);
+	Value = FMath::Clamp(InArgs._Value, MinValue, MaxValue);
+	OnValueChanged = InArgs._OnValueChanged;
+
+	auto MakeStepButton = [this](const FText& Label, int32 Delta)
+	{
+		return SNew(SButton)
+			.ButtonColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.08f))
+			.ContentPadding(FMargin(FPikeUITheme::Scaled(10.f), FPikeUITheme::Scaled(4.f)))
+			.OnClicked_Lambda([this, Delta]() { return ChangeBy(Delta); })
+			[
+				SNew(STextBlock)
+				.Text(Label)
+				.Font(FPikeUITheme::FontNumber(FPikeUITheme::EmphasisPx))
+				.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+			];
+	};
+
+	ChildSlot
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			MakeStepButton(NSLOCTEXT("PikeUI", "StepperMinus", "−"), -1)
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FPikeUITheme::Scaled(16.f), 0.f)
+		[
+			SNew(SBox)
+			.WidthOverride(FPikeUITheme::Scaled(30.f))
+			[
+				SAssignNew(ValueText, STextBlock)
+				.Text(FText::AsNumber(Value))
+				.Font(FPikeUITheme::FontNumber(FPikeUITheme::EmphasisPx))
+				.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+				.Justification(ETextJustify::Center)
+			]
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			MakeStepButton(NSLOCTEXT("PikeUI", "StepperPlus", "+"), 1)
+		]
+	];
+}
+
+void SPikeStepper::SetValue(int32 InValue)
+{
+	Value = FMath::Clamp(InValue, MinValue, MaxValue);
+	if (ValueText.IsValid())
+	{
+		ValueText->SetText(FText::AsNumber(Value));
+	}
+}
+
+FReply SPikeStepper::ChangeBy(int32 Delta)
+{
+	const int32 OldValue = Value;
+	SetValue(Value + Delta);
+	if (Value != OldValue)
+	{
+		OnValueChanged.ExecuteIfBound(Value);
+	}
+	return FReply::Handled();
+}
+
+// ---- SPikeMenuButton ----
+
+void SPikeMenuButton::Construct(const FArguments& InArgs)
+{
+	FPikeUITheme::EnsureInitialized();
+	bSelected = InArgs._bSelected;
+	bEnabled = InArgs._bEnabled;
+	OnClicked = InArgs._OnClicked;
+	OnHovered = InArgs._OnHovered;
+
+	ChildSlot
+	[
+		SNew(SBox)
+		.WidthOverride(FPikeUITheme::Scaled(340.f))
+		.HeightOverride(FPikeUITheme::Scaled(58.f))
+		[
+			SAssignNew(Root, SBorder)
+			.BorderImage(&FPikeUITheme::PanelFillBrush())
+			.Padding(FMargin(FPikeUITheme::Scaled(16.f), FPikeUITheme::Scaled(8.f)))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(14.f), 0.f)
+				[
+					SAssignNew(IconText, STextBlock)
+					.Text(FPikeUITheme::IconGlyph(InArgs._Icon))
+					.Font(FPikeUITheme::FontIcon(25.f))
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SAssignNew(LabelText, STextBlock)
+						.Text(InArgs._Label)
+						.Font(FPikeUITheme::FontBody(FPikeUITheme::EmphasisPx))
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SAssignNew(SubtitleText, STextBlock)
+						.Text(InArgs._Subtitle)
+						.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+						.Visibility(InArgs._Subtitle.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible)
+					]
+				]
+			]
+		]
+	];
+	RefreshChrome();
+}
+
+void SPikeMenuButton::SetSelected(bool bInSelected)
+{
+	bSelected = bInSelected;
+	RefreshChrome();
+}
+
+void SPikeMenuButton::SetEnabled(bool bInEnabled)
+{
+	bEnabled = bInEnabled;
+	RefreshChrome();
+}
+
+void SPikeMenuButton::SetLabel(const FText& InLabel)
+{
+	if (LabelText.IsValid())
+	{
+		LabelText->SetText(InLabel);
+	}
+}
+
+void SPikeMenuButton::SetSubtitle(const FText& InSubtitle)
+{
+	if (SubtitleText.IsValid())
+	{
+		SubtitleText->SetText(InSubtitle);
+		SubtitleText->SetVisibility(InSubtitle.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+	}
+}
+
+void SPikeMenuButton::RefreshChrome()
+{
+	const bool bHot = bEnabled && (bHovered || bSelected);
+	const FLinearColor Bg = bHot
+		? FLinearColor(FPikeUITheme::Accent().R, FPikeUITheme::Accent().G, FPikeUITheme::Accent().B, 0.30f)
+		: FLinearColor(0.03f, 0.06f, 0.08f, bEnabled ? 0.82f : 0.45f);
+	const FLinearColor Primary = bEnabled ? FPikeUITheme::TextPrimary() : FPikeUITheme::TextSecondary();
+	const FLinearColor Accent = bHot ? FPikeUITheme::Accent() : Primary;
+	if (Root.IsValid())
+	{
+		Root->SetBorderBackgroundColor(FSlateColor(Bg));
+	}
+	if (IconText.IsValid())
+	{
+		IconText->SetColorAndOpacity(FSlateColor(Accent));
+	}
+	if (LabelText.IsValid())
+	{
+		LabelText->SetColorAndOpacity(FSlateColor(Primary));
+	}
+	if (SubtitleText.IsValid())
+	{
+		SubtitleText->SetColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()));
+	}
+	SetRenderTransform(FSlateRenderTransform(bHot ? 1.015f : 1.f));
+	SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+}
+
+FReply SPikeMenuButton::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (bEnabled && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		OnClicked.ExecuteIfBound();
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+void SPikeMenuButton::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	SCompoundWidget::OnMouseEnter(MyGeometry, MouseEvent);
+	bHovered = true;
+	OnHovered.ExecuteIfBound();
+	RefreshChrome();
+}
+
+void SPikeMenuButton::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	SCompoundWidget::OnMouseLeave(MouseEvent);
+	bHovered = false;
+	RefreshChrome();
 }
 

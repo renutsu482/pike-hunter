@@ -18,6 +18,7 @@ class UEventComponent;
 class UFishingComponent;
 class UFishingLineComponent;
 class UInventoryComponent;
+class UMainMenuWidget;
 class UPlayerProfileComponent;
 class UQuestComponent;
 class URodBendComponent;
@@ -293,5 +294,15 @@ public:
 	/** Client: short tournament reward HUD line (winner / participation). */
 	UFUNCTION(Client, Reliable)
 	void Client_NotifyTournamentReward(ETournamentRewardKind Kind);
+
+	/** True while the Esc pause card is open (does not pause simulation). */
+	bool IsPauseCardOpen() const { return PauseCard != nullptr; }
+
+	void ClosePauseCard();
+
+private:
+
+	UPROPERTY()
+	TObjectPtr<UMainMenuWidget> PauseCard;
 
 };

@@ -27,6 +27,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogPikeNetTest, Log, All);
  *          host lake travel, full-room PreLogin reject. Statics survive ServerTravel.
  * Mode 6: BOARD — host submits verified catch for client; client RPC fetch + local write reject.
  * Mode 7: TOURNAMENT — host + 2 clients: start reject, countdown/running sync, scores, rewards.
+ * Mode 8: LOBBY — host + 2 clients on Lvl_MainMenu: CreateRoom/Find/Join, ALobbyState sync, ready/start.
  */
 UCLASS()
 class UNetAutoTestSubsystem : public UTickableWorldSubsystem
@@ -167,10 +168,13 @@ private:
 	void TickClientBoard(float DeltaTime);
 	void TickHostTournament(float DeltaTime);
 	void TickClientTournament(float DeltaTime);
+	void TickHostLobby(float DeltaTime);
+	void TickClientLobby(float DeltaTime);
 	void SucceedSession();
 	void SucceedFour();
 	void SucceedBoard();
 	void SucceedTournament();
+	void SucceedLobby();
 	void FinishDoneReconnect();
 	void RunSessionUnitChecks();
 	void RunFullRoomUnitCheck();

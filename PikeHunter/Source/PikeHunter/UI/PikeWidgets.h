@@ -9,6 +9,7 @@
 
 class STextBlock;
 class SBorder;
+class SSlider;
 
 /** Rounded translucent panel with thin border and padding. */
 class SPikePanel : public SCompoundWidget
@@ -424,4 +425,109 @@ private:
 	TSharedPtr<STextBlock> ValueTextBlock;
 	TSharedPtr<STextBlock> DeltaText;
 	TSharedPtr<SPikeBar> Bar;
+};
+
+/** Audio/settings slider exposing a friendly 0..100 value. */
+class SPikeSlider : public SCompoundWidget
+{
+public:
+	DECLARE_DELEGATE_OneParam(FOnValueChanged, float);
+
+	SLATE_BEGIN_ARGS(SPikeSlider)
+		: _Value(100.f)
+	{}
+		SLATE_ARGUMENT(float, Value)
+		SLATE_EVENT(FOnValueChanged, OnValueChanged)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	void SetValue(float InValue);
+	float GetValue() const { return Value; }
+
+private:
+	void HandleValueChanged(float NormalizedValue);
+
+	TSharedPtr<SSlider> Slider;
+	TSharedPtr<STextBlock> ValueText;
+	FOnValueChanged OnValueChanged;
+	float Value = 100.f;
+	bool bUpdating = false;
+};
+
+/** Integer minus/value/plus stepper with clamped bounds. */
+class SPikeStepper : public SCompoundWidget
+{
+public:
+	DECLARE_DELEGATE_OneParam(FOnValueChanged, int32);
+
+	SLATE_BEGIN_ARGS(SPikeStepper)
+		: _Value(4)
+		, _MinValue(2)
+		, _MaxValue(4)
+	{}
+		SLATE_ARGUMENT(int32, Value)
+		SLATE_ARGUMENT(int32, MinValue)
+		SLATE_ARGUMENT(int32, MaxValue)
+		SLATE_EVENT(FOnValueChanged, OnValueChanged)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	void SetValue(int32 InValue);
+	int32 GetValue() const { return Value; }
+
+private:
+	FReply ChangeBy(int32 Delta);
+
+	TSharedPtr<STextBlock> ValueText;
+	FOnValueChanged OnValueChanged;
+	int32 Value = 4;
+	int32 MinValue = 2;
+	int32 MaxValue = 4;
+};
+
+/** Main-menu row: icon, title, optional subtitle and selected/hover chrome. */
+class SPikeMenuButton : public SCompoundWidget
+{
+public:
+	DECLARE_DELEGATE(FOnClicked);
+	DECLARE_DELEGATE(FOnHovered);
+
+	SLATE_BEGIN_ARGS(SPikeMenuButton)
+		: _Icon(NAME_None)
+		, _Label()
+		, _Subtitle()
+		, _bSelected(false)
+		, _bEnabled(true)
+	{}
+		SLATE_ARGUMENT(FName, Icon)
+		SLATE_ARGUMENT(FText, Label)
+		SLATE_ARGUMENT(FText, Subtitle)
+		SLATE_ARGUMENT(bool, bSelected)
+		SLATE_ARGUMENT(bool, bEnabled)
+		SLATE_EVENT(FOnClicked, OnClicked)
+		SLATE_EVENT(FOnHovered, OnHovered)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	void SetSelected(bool bInSelected);
+	void SetEnabled(bool bInEnabled);
+	void SetLabel(const FText& InLabel);
+	void SetSubtitle(const FText& InSubtitle);
+
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+
+private:
+	void RefreshChrome();
+
+	TSharedPtr<SBorder> Root;
+	TSharedPtr<STextBlock> IconText;
+	TSharedPtr<STextBlock> LabelText;
+	TSharedPtr<STextBlock> SubtitleText;
+	FOnClicked OnClicked;
+	FOnHovered OnHovered;
+	bool bSelected = false;
+	bool bEnabled = true;
+	bool bHovered = false;
 };
