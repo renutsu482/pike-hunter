@@ -4,6 +4,10 @@
 #include "Fishing/FishingTypes.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/Controller.h"
 
 namespace RodBendPrivate
 {
@@ -18,6 +22,8 @@ namespace RodBendPrivate
 		TEXT("/Game/Fishing/Visuals/SM_Rod_Seg_6.SM_Rod_Seg_6"),
 		TEXT("/Game/Fishing/Visuals/SM_Rod_Seg_7.SM_Rod_Seg_7"),
 	};
+	static const TCHAR* HandRPath = TEXT("/Game/Fishing/Visuals/SM_FP_Hand_R.SM_FP_Hand_R");
+	static const TCHAR* HandLPath = TEXT("/Game/Fishing/Visuals/SM_FP_Hand_L.SM_FP_Hand_L");
 }
 
 URodBendComponent::URodBendComponent()
@@ -30,7 +36,22 @@ URodBendComponent::URodBendComponent()
 void URodBendComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	if (!bHasBaseTransform)
+	{
+		BaseRelativeLocation = GetRelativeLocation();
+		BaseRelativeRotation = GetRelativeRotation();
+		bHasBaseTransform = true;
+	}
 	EnsureMeshes();
+	EnsureHands();
+}
+
+void URodBendComponent::SetBaseRelativeTransform(const FVector& Loc, const FRotator& Rot)
+{
+	BaseRelativeLocation = Loc;
+	BaseRelativeRotation = Rot;
+	bHasBaseTransform = true;
+	ApplyRootTransform();
 }
 
 void URodBendComponent::ConfigureMeshVisibility(UStaticMeshComponent* Mesh) const
@@ -144,6 +165,55 @@ void URodBendComponent::EnsureMeshes()
 	bMeshesLoaded = true;
 }
 
+void URodBendComponent::EnsureHands()
+{
+	if (bHandsLoaded || !bFirstPersonView)
+	{
+		return;
+	}
+
+	AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return;
+	}
+
+	auto MakeHand = [this, Owner](const TCHAR* CompName, const TCHAR* MeshPath) -> UStaticMeshComponent*
+	{
+		UStaticMeshComponent* Hand = NewObject<UStaticMeshComponent>(Owner, CompName);
+		if (!Hand)
+		{
+			return nullptr;
+		}
+		// Same component frame as the rod root / handle (authored in rod space).
+		Hand->SetupAttachment(this);
+		Hand->SetRelativeLocation(FVector::ZeroVector);
+		Hand->SetRelativeRotation(FRotator::ZeroRotator);
+		Hand->SetMobility(EComponentMobility::Movable);
+		Hand->RegisterComponent();
+		ConfigureMeshVisibility(Hand);
+		if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, MeshPath))
+		{
+			Hand->SetStaticMesh(Mesh);
+			Hand->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Warning, TEXT("URodBendComponent: failed to load %s"), MeshPath);
+		}
+		if (bRodHidden)
+		{
+			Hand->SetHiddenInGame(true, true);
+			Hand->SetVisibility(false, true);
+		}
+		return Hand;
+	};
+
+	HandMeshR = MakeHand(TEXT("FPRod_HandR"), RodBendPrivate::HandRPath);
+	HandMeshL = MakeHand(TEXT("FPRod_HandL"), RodBendPrivate::HandLPath);
+	bHandsLoaded = true;
+}
+
 float URodBendComponent::SegmentWeight(int32 SegmentIndex) const
 {
 	// Bend weight only ramps on the outer ~60% (segments 2..7). Base stays nearly straight.
@@ -173,6 +243,7 @@ void URodBendComponent::SetRodHidden(bool bHidden)
 {
 	bRodHidden = bHidden;
 	EnsureMeshes();
+	EnsureHands();
 	const auto Apply = [bHidden](UStaticMeshComponent* Mesh)
 	{
 		if (!Mesh)
@@ -187,6 +258,8 @@ void URodBendComponent::SetRodHidden(bool bHidden)
 	{
 		Apply(SegmentMeshes[i]);
 	}
+	Apply(HandMeshR);
+	Apply(HandMeshL);
 }
 
 UStaticMeshComponent* URodBendComponent::GetSegmentMesh(int32 Index) const
@@ -228,6 +301,113 @@ FVector URodBendComponent::GetTipWorldLocation() const
 	return GetComponentLocation();
 }
 
+void URodBendComponent::ApplyRootTransform()
+{
+	if (!bHasBaseTransform)
+	{
+		return;
+	}
+	SetRelativeLocation(BaseRelativeLocation + ViewBobLocOffset);
+	SetRelativeRotation(BaseRelativeRotation + ViewBobRotOffset);
+}
+
+void URodBendComponent::UpdateViewBob(float DeltaTime)
+{
+	ViewBobLocOffset = FVector::ZeroVector;
+	ViewBobRotOffset = FRotator::ZeroRotator;
+
+	if (!bFirstPersonView || ViewBobScale <= KINDA_SMALL_NUMBER || DeltaTime <= 0.f)
+	{
+		WalkBobAmount = 0.f;
+		LookSwayYaw = 0.f;
+		LookSwayPitch = 0.f;
+		ApplyRootTransform();
+		return;
+	}
+
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	if (!Pawn || !Pawn->IsLocallyControlled())
+	{
+		ApplyRootTransform();
+		return;
+	}
+
+	const float Scale = FMath::Clamp(ViewBobScale, 0.f, 2.f);
+	// SwayTime is advanced by TickComponent before this call.
+
+	// (a) Breathing: two incommensurate sines (broken period).
+	const float BreathWave =
+		FMath::Sin(2.f * PI * BreathHzA * SwayTime)
+		+ 0.5f * FMath::Sin(2.f * PI * BreathHzB * SwayTime);
+	const float BreathZ = BreathAmpCm * BreathWave;
+	const float BreathPitch = BreathPitchDeg * BreathWave;
+
+	// (b) Walk bob: proportional to horizontal speed; ease out when stopped.
+	float Speed2D = 0.f;
+	float MaxSpeed = 600.f;
+	if (const ACharacter* Char = Cast<ACharacter>(Pawn))
+	{
+		Speed2D = Char->GetVelocity().Size2D();
+		if (const UCharacterMovementComponent* Move = Char->GetCharacterMovement())
+		{
+			MaxSpeed = FMath::Max(Move->GetMaxSpeed(), 1.f);
+		}
+	}
+	else
+	{
+		Speed2D = Pawn->GetVelocity().Size2D();
+	}
+	const float SpeedRatio = FMath::Clamp(Speed2D / MaxSpeed, 0.f, 1.f);
+	const float TargetWalk = SpeedRatio;
+	const float WalkEase = (WalkBobStopSeconds > KINDA_SMALL_NUMBER)
+		? (1.f / WalkBobStopSeconds)
+		: 20.f;
+	WalkBobAmount = FMath::FInterpTo(WalkBobAmount, TargetWalk, DeltaTime, WalkEase);
+	const float StepHz = FMath::Lerp(WalkStepHzMin, WalkStepHzMax, SpeedRatio) * FMath::Max(WalkBobAmount, 0.f);
+	WalkPhase += StepHz * DeltaTime;
+	const float WalkWave = FMath::Sin(2.f * PI * WalkPhase);
+	const float WalkZ = WalkBobZCm * WalkBobAmount * WalkWave;
+	const float WalkY = WalkBobYCm * WalkBobAmount * FMath::Sin(2.f * PI * WalkPhase + 0.5f * PI);
+
+	// (c) Look sway: rod lags camera by up to LookSwayMaxDeg, damped in LookSwayDampSeconds.
+	float LookYawRate = 0.f;
+	float LookPitchRate = 0.f;
+	if (const AController* C = Pawn->GetController())
+	{
+		const FRotator Now = C->GetControlRotation();
+		if (bHavePrevControlRot)
+		{
+			const FRotator Delta = (Now - PrevControlRot).GetNormalized();
+			LookYawRate = Delta.Yaw / DeltaTime;
+			LookPitchRate = Delta.Pitch / DeltaTime;
+		}
+		PrevControlRot = Now;
+		bHavePrevControlRot = true;
+	}
+	// Negative so the rod lags behind the camera turn.
+	const float TargetSwayYaw = FMath::Clamp(-LookYawRate * 0.02f, -LookSwayMaxDeg, LookSwayMaxDeg);
+	const float TargetSwayPitch = FMath::Clamp(-LookPitchRate * 0.02f, -LookSwayMaxDeg, LookSwayMaxDeg);
+	const float SwayEase = (LookSwayDampSeconds > KINDA_SMALL_NUMBER)
+		? (1.f / LookSwayDampSeconds)
+		: 20.f;
+	LookSwayYaw = FMath::FInterpTo(LookSwayYaw, TargetSwayYaw, DeltaTime, SwayEase);
+	LookSwayPitch = FMath::FInterpTo(LookSwayPitch, TargetSwayPitch, DeltaTime, SwayEase);
+
+	// (d) Fight jitter at high tension + (e) kick residual on the root so hands shake with the rod.
+	const float Jitter =
+		FightJitterCm * Tension01 * FMath::Sin(SwayTime * 38.f)
+		+ KickPitch * 0.08f;
+	const float JitterY = KickYaw * 0.08f;
+
+	ViewBobLocOffset = FVector(0.f, (WalkY + JitterY) * Scale, (BreathZ + WalkZ + Jitter) * Scale);
+	ViewBobRotOffset = FRotator(
+		(BreathPitch + LookSwayPitch) * Scale,
+		LookSwayYaw * Scale,
+		0.f);
+
+	ApplyRootTransform();
+}
+
 void URodBendComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -235,6 +415,10 @@ void URodBendComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	if (!bMeshesLoaded)
 	{
 		EnsureMeshes();
+	}
+	if (bFirstPersonView && !bHandsLoaded)
+	{
+		EnsureHands();
 	}
 	if (!HandleMesh)
 	{
@@ -292,4 +476,7 @@ void URodBendComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 			SegmentMeshes[i]->SetRelativeRotation(FRotator(CurrentPitchDeg[i], CurrentYawDeg[i], 0.f));
 		}
 	}
+
+	// FP view motion on the root (rod + hands move together).
+	UpdateViewBob(DeltaTime);
 }

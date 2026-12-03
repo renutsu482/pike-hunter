@@ -111,6 +111,15 @@ void APikeHunterCharacter::BeginPlay()
 	LoadVisualMeshes();
 	ApplyVisualAttachTransforms();
 
+	// Hide template Manny arms in first person; camera stays on the head socket.
+	// Hands (SM_FP_Hand_*) on the rod replace the arms visually.
+	// Do NOT propagate: camera + FP rod are children of FirstPersonMesh.
+	if (FirstPersonMesh)
+	{
+		FirstPersonMesh->SetHiddenInGame(true, /*bPropagateToChildren=*/false);
+		FirstPersonMesh->SetVisibility(false, /*bPropagateToChildren=*/false);
+	}
+
 	if (HasAuthority())
 	{
 		ATournamentManager::GetOrSpawn(GetWorld());
@@ -160,8 +169,8 @@ void APikeHunterCharacter::ApplyVisualAttachTransforms()
 {
 	if (FirstPersonRodBend)
 	{
-		FirstPersonRodBend->SetRelativeLocation(RodFPLocation);
-		FirstPersonRodBend->SetRelativeRotation(RodFPRotation);
+		// Base attach; view bob applies offsets on top each tick.
+		FirstPersonRodBend->SetBaseRelativeTransform(RodFPLocation, RodFPRotation);
 	}
 	if (ThirdPersonRodBend)
 	{
@@ -192,13 +201,10 @@ void APikeHunterCharacter::SetFishingVisualsHiddenForMenu(bool bHideVisuals)
 {
 	if (FirstPersonRodBend)
 	{
+		// Hides rod segments and FP hands together.
 		FirstPersonRodBend->SetRodHidden(bHideVisuals);
 	}
-	if (FirstPersonMesh)
-	{
-		FirstPersonMesh->SetHiddenInGame(bHideVisuals, true);
-		FirstPersonMesh->SetVisibility(!bHideVisuals, true);
-	}
+	// FirstPersonMesh stays render-hidden (Manny arms); camera socket still updates.
 	// FishingLineComponent hides itself while the inventory menu is open.
 }
 

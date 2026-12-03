@@ -286,7 +286,7 @@ public:
 
 	/**
 	 * Hide first-person rod and hands while the Tab menu is open so the menu is not drawn under gear.
-	 * Third-person rod stays (other players); line is cleared via Idle-only draw rules when lure gone.
+	 * Template FirstPersonMesh arms stay render-hidden always; third-person rod stays visible to others.
 	 */
 	void SetFishingVisualsHiddenForMenu(bool bHideVisuals);
 

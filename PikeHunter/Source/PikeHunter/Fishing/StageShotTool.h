@@ -48,6 +48,10 @@ struct FStageShotTool
 		InventoryEquipped,
 		MenuScale720,
 		MenuScale1440,
+		HandsIdle,
+		HandsFight,
+		LookDown,
+		Hands720,
 		WriteReport,
 		Done
 	};

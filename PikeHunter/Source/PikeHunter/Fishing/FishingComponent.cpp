@@ -32,6 +32,7 @@
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerInput.h"
 #include "InputKeyEventArgs.h"
+#include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -8431,6 +8432,185 @@ void UFishingComponent::AutoTest_RunMenuUI()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunHands()
+{
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	UWorld* World = GetWorld();
+	UInventoryComponent* Inventory = ResolveInventory();
+	if (!Char || !World)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: HANDS FAIL missing character/world"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: HANDS FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	URodBendComponent* FP = Char->GetFirstPersonRodBend();
+	URodBendComponent* TP = Char->GetThirdPersonRodBend();
+	USkeletalMeshComponent* Arms = Char->GetFirstPersonMesh();
+	if (!FP || !TP || !Arms)
+	{
+		Fail(TEXT("missing FP/TP rod or FirstPersonMesh"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	// Force mesh/hand ensure via a tick.
+	FP->TickComponent(0.016f, LEVELTICK_All, nullptr);
+	TP->TickComponent(0.016f, LEVELTICK_All, nullptr);
+
+	UStaticMeshComponent* HandR = FP->GetHandMeshR();
+	UStaticMeshComponent* HandL = FP->GetHandMeshL();
+	if (!HandR || !HandR->GetStaticMesh() || !HandL || !HandL->GetStaticMesh())
+	{
+		Fail(TEXT("HandR/HandL mesh missing on FirstPersonRodBend"));
+	}
+	else
+	{
+		const FVector RodLoc = FP->GetComponentLocation();
+		const float DistR = FVector::Dist(HandR->GetComponentLocation(), RodLoc);
+		const float DistL = FVector::Dist(HandL->GetComponentLocation(), RodLoc);
+		if (DistR > 0.1f || DistL > 0.1f)
+		{
+			Fail(*FString::Printf(TEXT("hand world offset R=%.3f L=%.3f cm (want <=0.1)"), DistR, DistL));
+		}
+		if (!HandR->bOnlyOwnerSee || !HandL->bOnlyOwnerSee)
+		{
+			Fail(TEXT("hands bOnlyOwnerSee false"));
+		}
+	}
+
+	// Third-person rod must not grow hands.
+	if (TP->GetHandMeshR() || TP->GetHandMeshL())
+	{
+		Fail(TEXT("ThirdPersonRodBend must not have hands"));
+	}
+
+	// Template arms: render off, component still active, head socket valid.
+	if (Arms->IsVisible())
+	{
+		Fail(TEXT("FirstPersonMesh still visible"));
+	}
+	if (!Arms->bHiddenInGame)
+	{
+		Fail(TEXT("FirstPersonMesh bHiddenInGame false"));
+	}
+	if (!Arms->IsRegistered())
+	{
+		Fail(TEXT("FirstPersonMesh unregistered"));
+	}
+	const FVector HeadLoc = Arms->GetSocketLocation(FName(TEXT("head")));
+	if (HeadLoc.IsNearlyZero())
+	{
+		Fail(TEXT("GetSocketLocation(head) invalid"));
+	}
+	if (UCameraComponent* Cam = Char->GetFirstPersonCameraComponent())
+	{
+		if (Cam->GetAttachParent() != Arms)
+		{
+			Fail(TEXT("camera not attached to FirstPersonMesh"));
+		}
+	}
+
+	// Menu open → hands/rod hidden; close → visible again.
+	if (Inventory)
+	{
+		Char->SetFishingVisualsHiddenForMenu(true);
+		if (HandR && (!HandR->bHiddenInGame || HandR->IsVisible()))
+		{
+			if (HandR->IsVisible())
+			{
+				Fail(TEXT("HandR visible while menu hide"));
+			}
+		}
+		if (!FP->IsRodHidden())
+		{
+			Fail(TEXT("rod not hidden while menu hide"));
+		}
+		Char->SetFishingVisualsHiddenForMenu(false);
+		if (FP->IsRodHidden())
+		{
+			Fail(TEXT("rod still hidden after menu show"));
+		}
+		if (HandR && HandR->bHiddenInGame)
+		{
+			Fail(TEXT("HandR still HiddenInGame after menu show"));
+		}
+	}
+
+	// Breath / view bob amplitude and ViewBobScale=0.
+	const float SavedScale = FP->ViewBobScale;
+	FP->ViewBobScale = 1.f;
+	FP->SetBendInputs(0.f, 0.f, 0.f);
+	float MaxBreathAbsZ = 0.f;
+	float MaxBreathAbsPitch = 0.f;
+	for (int32 i = 0; i < 120; ++i)
+	{
+		FP->TickComponent(0.05f, LEVELTICK_All, nullptr);
+		MaxBreathAbsZ = FMath::Max(MaxBreathAbsZ, FMath::Abs(FP->GetViewBobLocationOffset().Z));
+		MaxBreathAbsPitch = FMath::Max(MaxBreathAbsPitch, FMath::Abs(FP->GetViewBobRotationOffset().Pitch));
+	}
+	const float BreathZCap = FP->BreathAmpCm * 1.5f + 0.05f;
+	const float BreathPitchCap = FP->BreathPitchDeg * 1.5f + 0.05f;
+	if (MaxBreathAbsZ > BreathZCap)
+	{
+		Fail(*FString::Printf(TEXT("breath Z amp %.3f > cap %.3f"), MaxBreathAbsZ, BreathZCap));
+	}
+	if (MaxBreathAbsPitch > BreathPitchCap)
+	{
+		Fail(*FString::Printf(TEXT("breath pitch amp %.3f > cap %.3f"), MaxBreathAbsPitch, BreathPitchCap));
+	}
+
+	FP->ViewBobScale = 0.f;
+	for (int32 i = 0; i < 10; ++i)
+	{
+		FP->TickComponent(0.05f, LEVELTICK_All, nullptr);
+	}
+	if (!FP->GetViewBobLocationOffset().IsNearlyZero(0.01f)
+		|| FMath::Abs(FP->GetViewBobRotationOffset().Pitch) > 0.01f
+		|| FMath::Abs(FP->GetViewBobRotationOffset().Yaw) > 0.01f)
+	{
+		Fail(*FString::Printf(TEXT("ViewBobScale=0 still offset loc=%s rot=%s"),
+			*FP->GetViewBobLocationOffset().ToString(),
+			*FP->GetViewBobRotationOffset().ToCompactString()));
+	}
+
+	// Walk bob eases to 0 when speed is 0 (character standing).
+	FP->ViewBobScale = 1.f;
+	for (int32 i = 0; i < 20; ++i)
+	{
+		FP->TickComponent(0.05f, LEVELTICK_All, nullptr);
+	}
+	// Standing: only breath+look remain; walk Y contribution should be ~0 (speed 0).
+	// After stop ease, |Y| from walk should be under a small epsilon (breath has no Y).
+	const float AbsY = FMath::Abs(FP->GetViewBobLocationOffset().Y);
+	if (AbsY > 0.05f)
+	{
+		Fail(*FString::Printf(TEXT("walk Y bob %.3f at speed 0 (want ~0)"), AbsY));
+	}
+
+	FP->ViewBobScale = SavedScale;
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: HANDS OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: HANDS FAIL"));
+	}
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_RunUIKit()
 {
 	bool bOk = true;
@@ -13192,6 +13372,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestMenuUIQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running menu UI checks"));
 					AutoTest_RunMenuUI();
+				}
+			}
+			else if (AutoTestMode == 58)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestHandsQueued)
+				{
+					bAutoTestHandsQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running FP hands / view bob checks"));
+					AutoTest_RunHands();
 				}
 			}
 			else

@@ -26,6 +26,8 @@
 #include "UI/PikeUITheme.h"
 #include "PikeHunterCharacter.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -998,7 +1000,8 @@ bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharac
 		bReadyLogged = false;
 		PendingShotName.Reset();
 		if (Next != EStep::UiScale720 && Next != EStep::UiScale1440
-			&& Next != EStep::MenuScale720 && Next != EStep::MenuScale1440)
+			&& Next != EStep::MenuScale720 && Next != EStep::MenuScale1440
+			&& Next != EStep::Hands720)
 		{
 			FPikeUITheme::SetForcedViewportHeight(0.f);
 		}
@@ -1058,7 +1061,11 @@ bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharac
 	case EStep::ShopNotEnough: Go(EStep::InventoryEquipped); break;
 	case EStep::InventoryEquipped: Go(EStep::MenuScale720); break;
 	case EStep::MenuScale720: Go(EStep::MenuScale1440); break;
-	case EStep::MenuScale1440: Go(EStep::WriteReport); break;
+	case EStep::MenuScale1440: Go(EStep::HandsIdle); break;
+	case EStep::HandsIdle: Go(EStep::HandsFight); break;
+	case EStep::HandsFight: Go(EStep::LookDown); break;
+	case EStep::LookDown: Go(EStep::Hands720); break;
+	case EStep::Hands720: Go(EStep::WriteReport); break;
 	default:
 		Go(EStep::WriteReport);
 		break;
@@ -1116,13 +1123,15 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 	}
 
 	// Keep camera locked toward the lake for most scenes.
-		const float Pitch =
-		(Step == EStep::Landed) ? -25.f
+	const float Pitch =
+		(Step == EStep::LookDown) ? -60.f
+		: (Step == EStep::Landed) ? -25.f
 		: (Step == EStep::HudIdleClose) ? -5.f
 		: (Step == EStep::LureWater || Step == EStep::Bite || Step == EStep::FightTaut
 			|| Step == EStep::TensionLow || Step == EStep::TensionHigh
 			|| Step == EStep::FightHudFull || Step == EStep::FightWarning
-			|| Step == EStep::UiScale720 || Step == EStep::UiScale1440) ? -16.f
+			|| Step == EStep::UiScale720 || Step == EStep::UiScale1440
+			|| Step == EStep::HandsFight) ? -16.f
 		: -10.f;
 	if (!IsMenuStep(Step))
 	{
@@ -1141,14 +1150,16 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 	case EPhase::Cleanup:
 		ClearSceneResidue(Fish, Char); // also closes the menu and clears HUD overlays
 		if (Step != EStep::UiScale720 && Step != EStep::UiScale1440
-			&& Step != EStep::MenuScale720 && Step != EStep::MenuScale1440)
+			&& Step != EStep::MenuScale720 && Step != EStep::MenuScale1440
+			&& Step != EStep::Hands720)
 		{
 			FPikeUITheme::SetForcedViewportHeight(0.f);
 		}
 		if (Step == EStep::Idle || Step == EStep::HudIdleClose || Step == EStep::Escaped
 			|| IsMenuStep(Step) || Step == EStep::TensionLow || Step == EStep::TensionHigh
 			|| Step == EStep::HudPromptIdle || Step == EStep::CastPower || Step == EStep::HudCoinGain
-			|| Step == EStep::LevelUp || Step == EStep::RewardToast || Step == EStep::QuestToast)
+			|| Step == EStep::LevelUp || Step == EStep::RewardToast || Step == EStep::QuestToast
+			|| Step == EStep::HandsIdle || Step == EStep::LookDown || Step == EStep::Hands720)
 		{
 			Fish->NetTest_CancelToIdle();
 		}
@@ -1698,6 +1709,72 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			LogReady(ShotName, bReadyOk, ReadyNote);
 			break;
 		}
+		case EStep::HandsIdle:
+		case EStep::Hands720:
+		{
+			ShotName = (Step == EStep::Hands720) ? TEXT("s33_hands_720p") : TEXT("s30_hands_idle");
+			if (Step == EStep::Hands720)
+			{
+				FPikeUITheme::SetForcedViewportHeight(720.f);
+			}
+			Fish->NetTest_CancelToIdle();
+			FaceLake(Char, -10.f);
+			{
+				URodBendComponent* Rod = Char->GetFirstPersonRodBend();
+				UStaticMeshComponent* HandR = Rod ? Rod->GetHandMeshR() : nullptr;
+				UStaticMeshComponent* HandL = Rod ? Rod->GetHandMeshL() : nullptr;
+				const bool bHands =
+					HandR && HandR->GetStaticMesh() && !HandR->bHiddenInGame
+					&& HandL && HandL->GetStaticMesh() && !HandL->bHiddenInGame;
+				const bool bArmsHidden = Char->GetFirstPersonMesh()
+					&& Char->GetFirstPersonMesh()->bHiddenInGame
+					&& !Char->GetFirstPersonMesh()->IsVisible();
+				bReadyOk = Rod && !Rod->IsRodHidden() && bHands && bArmsHidden;
+				ReadyNote = FString::Printf(TEXT("hands=%d armsHidden=%d rodHidden=%d"),
+					bHands ? 1 : 0, bArmsHidden ? 1 : 0, Rod && Rod->IsRodHidden() ? 1 : 0);
+			}
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::HandsFight:
+		{
+			ShotName = TEXT("s31_hands_fight");
+			StageFightScene(Fish, Char, 0.85f, 0.f);
+			FaceLake(Char, -16.f);
+			{
+				URodBendComponent* Rod = Char->GetFirstPersonRodBend();
+				if (Rod)
+				{
+					Rod->SetBendInputs(0.85f, 0.35f, 0.f);
+				}
+				UStaticMeshComponent* HandR = Rod ? Rod->GetHandMeshR() : nullptr;
+				const bool bHands = HandR && HandR->GetStaticMesh() && !HandR->bHiddenInGame;
+				bReadyOk = Fish->GetState() == EFishingState::Fighting && bHands;
+				ReadyNote = FString::Printf(TEXT("state=%s hands=%d"),
+					*UEnum::GetValueAsString(Fish->GetState()), bHands ? 1 : 0);
+			}
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::LookDown:
+		{
+			ShotName = TEXT("s32_look_down");
+			Fish->NetTest_CancelToIdle();
+			FaceLake(Char, -60.f);
+			{
+				URodBendComponent* Rod = Char->GetFirstPersonRodBend();
+				UStaticMeshComponent* HandR = Rod ? Rod->GetHandMeshR() : nullptr;
+				USkeletalMeshComponent* Arms = Char->GetFirstPersonMesh();
+				const bool bHands = HandR && HandR->GetStaticMesh() && !HandR->bHiddenInGame
+					&& Rod && !Rod->IsRodHidden();
+				const bool bArmsHidden = Arms && Arms->bHiddenInGame && !Arms->IsVisible();
+				bReadyOk = bHands && bArmsHidden;
+				ReadyNote = FString::Printf(TEXT("pitch=-60 hands=%d armsHidden=%d (no Manny arms)"),
+					bHands ? 1 : 0, bArmsHidden ? 1 : 0);
+			}
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
 		default:
 			ReadyNote = TEXT("unknown step");
 			bReadyOk = false;
@@ -1717,7 +1794,8 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 		// Keep fight hold / bend pinned while settling.
 		if (Step == EStep::FightTaut || Step == EStep::TensionLow || Step == EStep::TensionHigh
 			|| Step == EStep::FishJump || Step == EStep::FightHudFull || Step == EStep::FightWarning
-			|| Step == EStep::UiScale720 || Step == EStep::UiScale1440)
+			|| Step == EStep::UiScale720 || Step == EStep::UiScale1440
+			|| Step == EStep::HandsFight)
 		{
 			const float Tension =
 				(Step == EStep::TensionLow) ? 0.35f

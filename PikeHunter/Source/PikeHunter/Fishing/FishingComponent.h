@@ -593,6 +593,9 @@ protected:
 	/** Auto-test mode 57: redesigned Tab menu open/pages/categories/badges/stat compare. */
 	void AutoTest_RunMenuUI();
 
+	/** Auto-test mode 58: FP gloved hands, hidden Manny arms, view bob (Lvl_Lake01). */
+	void AutoTest_RunHands();
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -748,6 +751,7 @@ protected:
 	bool bAutoTestUIKitQueued = false;
 	bool bAutoTestCatchCardQueued = false;
 	bool bAutoTestMenuUIQueued = false;
+	bool bAutoTestHandsQueued = false;
 	bool bAutoTestModernFightQueued = false;
 	/** Mode 54 phase machine. */
 	int32 AutoTestRealInputPhase = 0;

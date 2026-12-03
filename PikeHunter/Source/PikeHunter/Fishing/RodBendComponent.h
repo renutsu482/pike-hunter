@@ -11,6 +11,8 @@ class UStaticMeshComponent;
 /**
  * Nine-mesh rod (handle + 8 segments) that bends from Tension01 / FishSide / Slack01.
  * Local cosmetic; Kick is a short impulse. Tip comes from segment 7 End socket.
+ * First-person also attaches gloved hands (authored in rod space) and applies
+ * owner-only view motion (breath / walk / look sway / fight jitter) on the root.
  */
 UCLASS(ClassGroup=(Fishing), meta=(BlueprintSpawnableComponent))
 class URodBendComponent : public USceneComponent
@@ -44,6 +46,12 @@ public:
 	UStaticMeshComponent* GetSegmentMesh(int32 Index) const;
 
 	UFUNCTION(BlueprintPure, Category="Visuals")
+	UStaticMeshComponent* GetHandMeshR() const { return HandMeshR; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	UStaticMeshComponent* GetHandMeshL() const { return HandMeshL; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
 	float GetTension01() const { return Tension01; }
 
 	UFUNCTION(BlueprintPure, Category="Visuals")
@@ -55,11 +63,24 @@ public:
 	/** Test helper: clear kick flag after asserting. */
 	void ClearKickFlag() { bKickWasCalled = false; }
 
-	/** Hide/show all rod meshes (e.g. while Tab menu is open). */
+	/** Hide/show all rod meshes (e.g. while Tab menu is open). Hands follow. */
 	void SetRodHidden(bool bHidden);
 
 	/** True when SetRodHidden(true) was last applied. */
 	bool IsRodHidden() const { return bRodHidden; }
+
+	/**
+	 * Base attach transform (camera-relative for FP). View bob is applied on top.
+	 * Call when RodFPLocation/Rotation changes (BeginPlay / BP defaults).
+	 */
+	void SetBaseRelativeTransform(const FVector& Loc, const FRotator& Rot);
+
+	/** Current cosmetic root offset after view bob (cm / degrees). Autotest helper. */
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	FVector GetViewBobLocationOffset() const { return ViewBobLocOffset; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	FRotator GetViewBobRotationOffset() const { return ViewBobRotOffset; }
 
 	/** Degrees of pitch bend per segment at Tension01=1 (tip weight uses WeightCurve). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="RodBend", meta=(ClampMin="0.1", ClampMax="20.0"))
@@ -81,17 +102,70 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="RodBend")
 	bool bFirstPersonView = true;
 
+	/** Master scale for FP view bob (0 = off). Owner view only; no replication. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.0", ClampMax="2.0"))
+	float ViewBobScale = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.0", ClampMax="2.0"))
+	float BreathAmpCm = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.0", ClampMax="2.0"))
+	float BreathPitchDeg = 0.25f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.05", ClampMax="2.0"))
+	float BreathHzA = 0.22f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.05", ClampMax="2.0"))
+	float BreathHzB = 0.37f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.0", ClampMax="3.0"))
+	float WalkBobZCm = 0.9f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.0", ClampMax="3.0"))
+	float WalkBobYCm = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.5", ClampMax="4.0"))
+	float WalkStepHzMin = 1.7f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.5", ClampMax="4.0"))
+	float WalkStepHzMax = 2.0f;
+
+	/** Seconds to ease walk bob to zero when stopped. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.05", ClampMax="1.0"))
+	float WalkBobStopSeconds = 0.3f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.0", ClampMax="5.0"))
+	float LookSwayMaxDeg = 1.8f;
+
+	/** Look-sway settle time (seconds). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.02", ClampMax="0.5"))
+	float LookSwayDampSeconds = 0.12f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ViewBob", meta=(ClampMin="0.0", ClampMax="2.0"))
+	float FightJitterCm = 0.6f;
+
 protected:
 
 	void EnsureMeshes();
+	void EnsureHands();
 	void ConfigureMeshVisibility(UStaticMeshComponent* Mesh) const;
 	float SegmentWeight(int32 SegmentIndex) const;
+	void UpdateViewBob(float DeltaTime);
+	void ApplyRootTransform();
 
 	UPROPERTY(VisibleAnywhere, Category="RodBend")
 	TObjectPtr<UStaticMeshComponent> HandleMesh;
 
 	UPROPERTY(VisibleAnywhere, Category="RodBend")
 	TObjectPtr<UStaticMeshComponent> SegmentMeshes[8];
+
+	/** FP only: right gloved hand (rod-space mesh). */
+	UPROPERTY(VisibleAnywhere, Category="RodBend")
+	TObjectPtr<UStaticMeshComponent> HandMeshR;
+
+	/** FP only: left gloved hand (rod-space mesh). */
+	UPROPERTY(VisibleAnywhere, Category="RodBend")
+	TObjectPtr<UStaticMeshComponent> HandMeshL;
 
 	float Tension01 = 0.f;
 	float FishSide = 0.f;
@@ -109,7 +183,22 @@ protected:
 	float KickTimeLeft = 0.f;
 
 	bool bMeshesLoaded = false;
+	bool bHandsLoaded = false;
 	bool bKickWasCalled = false;
 	bool bRodHidden = false;
 	float SwayTime = 0.f;
+
+	FVector BaseRelativeLocation = FVector::ZeroVector;
+	FRotator BaseRelativeRotation = FRotator::ZeroRotator;
+	bool bHasBaseTransform = false;
+
+	FVector ViewBobLocOffset = FVector::ZeroVector;
+	FRotator ViewBobRotOffset = FRotator::ZeroRotator;
+
+	float WalkBobAmount = 0.f;
+	float WalkPhase = 0.f;
+	FRotator PrevControlRot = FRotator::ZeroRotator;
+	bool bHavePrevControlRot = false;
+	float LookSwayYaw = 0.f;
+	float LookSwayPitch = 0.f;
 };
