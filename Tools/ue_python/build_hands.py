@@ -86,12 +86,12 @@ def build_right():
     for k, (ln, th) in enumerate(((238, 1.0), (246, 1.05), (236, 0.98), (214, 0.88))):
         wrap_finger(b, x0 + 1.5 + k * 2.1, r_rod, ln, -35.0, th, GLOVE, side=1.0)
     # palm / back of hand lying on the right-top of the grip, knuckle bar
-    palm(b, x0 + 5.6, 2.4, 1.6, 8.0, 3.9, 2.9, GLOVE_HI)
-    swept_tube(b, [(x0 - 0.5, 3.4, 3.1), (x0 + 11.5, 3.4, 3.1)], 1.7, GLOVE_HI, n=8)
+    palm(b, x0 + 5.6, 2.4, 1.6, 6.6, 3.1, 2.4, GLOVE_HI)
+    swept_tube(b, [(x0 - 0.5, 3.2, 2.9), (x0 + 10.5, 3.2, 2.9)], 1.35, GLOVE_HI, n=8)
     # thumb along the top-left of the grip towards the reel
     swept_tube(b, [(x0 + 3.0, 1.0, 2.9), (x0 + 6.0, -0.4, 3.3), (x0 + 10.5, -1.0, 3.2), (x0 + 13.0, -1.0, 3.0)], 1.05, GLOVE, n=8, taper_end=True)
     # wrist + forearm + sleeve (goes back and down to the right, out of the view)
-    path = [(x0 + 1.0, 3.2, 2.6), (x0 - 4.0, 4.0, 1.8), (x0 - 12.0, 5.6, -0.5), (x0 - 24.0, 8.5, -4.5), (x0 - 40.0, 12.5, -10.0)]
+    path = [(x0 + 1.0, 3.2, 2.6), (x0 - 4.0, 4.6, 1.8), (x0 - 12.0, 8.0, -0.5), (x0 - 24.0, 14.0, -4.5), (x0 - 40.0, 24.0, -10.0)]
     sleeve(b, path, 2.9, 4.0, SLEEVE, cuff_len=0.16)
     return b, []
 
@@ -105,7 +105,7 @@ def build_left():
     palm(b, x0 + 5.2, -1.9, 1.3, 7.6, 3.5, 2.7, GLOVE_HI)
     swept_tube(b, [(x0 + 0.5, -2.4, 2.2), (x0 + 9.0, -2.4, 2.2)], 1.25, GLOVE_HI, n=8)
     swept_tube(b, [(x0 + 9.0, 0.6, 1.8), (x0 + 5.0, 1.3, 2.4), (x0 + 1.5, 1.0, 1.9), (x0 - 1.5, 0.5, 1.2)], 1.0, GLOVE, n=8, taper_end=True)
-    path = [(x0 + 1.0, -2.8, 1.6), (x0 - 5.0, -4.2, 0.0), (x0 - 16.0, -8.5, -3.5), (x0 - 30.0, -15.0, -9.5), (x0 - 46.0, -22.0, -17.0)]
+    path = [(x0 + 1.0, -2.8, 1.6), (x0 - 5.0, -6.0, 0.0), (x0 - 14.0, -14.0, -3.0), (x0 - 26.0, -28.0, -8.0), (x0 - 40.0, -48.0, -15.0)]
     sleeve(b, path, 2.8, 3.9, SLEEVE, cuff_len=0.16)
     return b, []
 
