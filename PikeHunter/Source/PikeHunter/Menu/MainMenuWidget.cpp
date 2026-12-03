@@ -165,6 +165,28 @@ void UMainMenuWidget::ForceLobbySlots(const TArray<FLobbySlot>& InSlots, bool bL
 	SetScreen(EMainMenuScreen::Lobby);
 }
 
+void UMainMenuWidget::ClearShotStaging()
+{
+	bUseFakeSessions = false;
+	bUseFakeLobby = false;
+	FakeSessions.Reset();
+	FakeLobbySlots.Reset();
+	bFakeLocalHost = true;
+}
+
+void UMainMenuWidget::RequestQuit()
+{
+	if (MenuPC && MenuPC->bAutoTestBlockTravel)
+	{
+		MenuPC->bAutoTestQuitRequested = true;
+		return;
+	}
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
+	}
+}
+
 void UMainMenuWidget::SetScreen(EMainMenuScreen InScreen)
 {
 	CurrentScreen = InScreen;
@@ -332,13 +354,7 @@ TSharedRef<SWidget> UMainMenuWidget::BuildMainScreen()
 	AddBtn(MakeButton(FName(TEXT("settings")), NSLOCTEXT("PikeUI", "Settings", "Settings"),
 		[this]() { SetScreen(EMainMenuScreen::Settings); PlayUiSound(static_cast<uint8>(EPikeSound::UiOpen)); }));
 	AddBtn(MakeButton(FName(TEXT("logout")), NSLOCTEXT("PikeUI", "Quit", "Quit"),
-		[this]()
-		{
-			if (APlayerController* PC = GetOwningPlayer())
-			{
-				UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
-			}
-		}));
+		[this]() { RequestQuit(); }));
 
 	TSharedRef<SVerticalBox> Left = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
@@ -897,13 +913,7 @@ TSharedRef<SWidget> UMainMenuWidget::BuildPauseScreen()
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			MakeButton(FName(TEXT("logout")), NSLOCTEXT("PikeUI", "Quit", "Quit"),
-				[this]()
-				{
-					if (APlayerController* PC = GetOwningPlayer())
-					{
-						UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
-					}
-				})
+				[this]() { RequestQuit(); })
 		];
 
 	return SNew(SOverlay)
@@ -1263,6 +1273,20 @@ void UMainMenuWidget::AutoTest_RunMainMenu()
 		}
 	}
 
+	if (MenuPC)
+	{
+		MenuPC->bAutoTestBlockTravel = true;
+		MenuPC->AutoTestPendingTravelMap.Reset();
+		MenuPC->bAutoTestQuitRequested = false;
+		SelectedIndex = 0;
+		ConfirmSelection(); // Play → Lvl_Lake01 (blocked travel)
+		if (!MenuPC->AutoTestPendingTravelMap.Contains(TEXT("Lvl_Lake01")))
+		{
+			Fail(TEXT("play lake_01"));
+			return;
+		}
+	}
+
 	ForceSimulatedSave(true, 4, 1250, FName(TEXT("lake_01")));
 	ShowMain();
 	{
@@ -1278,6 +1302,7 @@ void UMainMenuWidget::AutoTest_RunMainMenu()
 	{
 		MenuPC->bAutoTestBlockTravel = true;
 		ForceSimulatedSave(true, 5, 100, FName(TEXT("lake_02")));
+		MenuPC->AutoTestPendingTravelMap.Reset();
 		OpenSelectedLake();
 		if (!MenuPC->AutoTestPendingTravelMap.Contains(TEXT("Lvl_Lake02")))
 		{
@@ -1297,10 +1322,21 @@ void UMainMenuWidget::AutoTest_RunMainMenu()
 	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(World))
 	{
 		Audio->SetPersistVolumesToDisk(false);
-		SetAudioVolume(2, 42.f);
-		if (!FMath::IsNearlyEqual(Audio->GetSfxVolume(), 0.42f, 0.02f))
+		SetAudioVolume(0, 55.f); // master
+		SetAudioVolume(2, 42.f); // sfx
+		if (!FMath::IsNearlyEqual(Audio->GetMasterVolume(), 0.55f, 0.02f)
+			|| !FMath::IsNearlyEqual(Audio->GetSfxVolume(), 0.42f, 0.02f))
 		{
 			Fail(TEXT("sfx volume"));
+			return;
+		}
+		// In-memory "persist" round-trip: rewrite + re-read without touching ini.
+		const float SavedSfx = Audio->GetSfxVolume();
+		SetAudioVolume(2, 10.f);
+		SetAudioVolume(2, SavedSfx * 100.f);
+		if (!FMath::IsNearlyEqual(Audio->GetSfxVolume(), SavedSfx, 0.02f))
+		{
+			Fail(TEXT("volume persist memory"));
 			return;
 		}
 	}
@@ -1310,12 +1346,18 @@ void UMainMenuWidget::AutoTest_RunMainMenu()
 		const FVector A = MenuPC->GetMenuCameraLocation();
 		for (int32 i = 0; i < 20; ++i)
 		{
-			MenuPC->Tick(0.5f);
+			MenuPC->AdvanceMenuCameraSway(0.5f);
 		}
 		const FVector B = MenuPC->GetMenuCameraLocation();
 		if (A.Equals(B, 0.1f))
 		{
 			Fail(TEXT("camera sway"));
+			return;
+		}
+		const float Dist = FVector::Dist(A, B);
+		if (Dist > 200.f)
+		{
+			Fail(TEXT("camera sway bounds"));
 			return;
 		}
 	}
@@ -1348,6 +1390,20 @@ void UMainMenuWidget::AutoTest_RunMainMenu()
 	{
 		Fail(TEXT("esc on main"));
 		return;
+	}
+
+	if (MenuPC)
+	{
+		MenuPC->bAutoTestQuitRequested = false;
+		ShowMain();
+		SelectedIndex = SelectableCount - 1; // Quit
+		RefreshSelection();
+		ConfirmSelection();
+		if (!MenuPC->bAutoTestQuitRequested)
+		{
+			Fail(TEXT("quit request"));
+			return;
+		}
 	}
 
 	UE_LOG(LogTemp, Log, TEXT("AutoTest: MAINMENU OK"));

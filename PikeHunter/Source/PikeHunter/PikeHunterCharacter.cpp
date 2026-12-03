@@ -210,6 +210,22 @@ void APikeHunterCharacter::SetFishingVisualsHiddenForMenu(bool bHideVisuals)
 	// FishingLineComponent hides itself while the inventory menu is open.
 }
 
+void APikeHunterCharacter::OpenPauseCard()
+{
+	if (PauseCard)
+	{
+		return;
+	}
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PauseCard = UMainMenuWidget::ShowPause(PC);
+		if (PauseCard)
+		{
+			SetFishingVisualsHiddenForMenu(true);
+		}
+	}
+}
+
 void APikeHunterCharacter::ClosePauseCard()
 {
 	if (PauseCard)
@@ -503,14 +519,7 @@ void APikeHunterCharacter::OnMenuBack()
 		ClosePauseCard();
 		return;
 	}
-	if (APlayerController* PC = Cast<APlayerController>(GetController()))
-	{
-		PauseCard = UMainMenuWidget::ShowPause(PC);
-		if (PauseCard)
-		{
-			SetFishingVisualsHiddenForMenu(true);
-		}
-	}
+	OpenPauseCard();
 }
 
 void APikeHunterCharacter::OnMenuPagePrev()

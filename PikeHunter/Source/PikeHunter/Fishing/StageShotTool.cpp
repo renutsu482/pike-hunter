@@ -1,9 +1,13 @@
-// Pike Hunter - staged screenshot tool (pike.shots 1).
+// Pike Hunter - staged screenshot tool (pike.shots 1 = lake, 2 = main menu).
 
 #include "Fishing/StageShotTool.h"
 
 #if !UE_BUILD_SHIPPING
 
+#include "Menu/MainMenuPlayerController.h"
+#include "Menu/MainMenuWidget.h"
+#include "Menu/LobbyState.h"
+#include "Net/PikeSessionSubsystem.h"
 #include "Fishing/CatchEffects.h"
 #include "Fishing/CatchScreenWidget.h"
 #include "Fishing/FishData.h"
@@ -43,16 +47,18 @@
 #include "UnrealClient.h"
 #include "Blueprint/UserWidget.h"
 #include "Kismet/GameplayStatics.h"
+#include "Widgets/SWindow.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogPikeShots, Log, All);
 
 static TAutoConsoleVariable<int32> CVarPikeShots(
 	TEXT("pike.shots"),
 	0,
-	TEXT("Non-shipping: 1 = run staged screenshot sequence then quit. Requires real render (not -nullrhi)."),
+	TEXT("Non-shipping: 1 = lake stage shots (Lvl_Lake01), 2 = main-menu stage shots (Lvl_MainMenu). Requires real render (not -nullrhi)."),
 	ECVF_Default);
 
 static FStageShotTool GStageShots;
+static FMenuStageShotTool GMenuStageShots;
 
 static FString StageShotsDir()
 {
@@ -1065,7 +1071,14 @@ bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharac
 	case EStep::HandsIdle: Go(EStep::HandsFight); break;
 	case EStep::HandsFight: Go(EStep::LookDown); break;
 	case EStep::LookDown: Go(EStep::Hands720); break;
-	case EStep::Hands720: Go(EStep::WriteReport); break;
+	case EStep::Hands720: Go(EStep::PauseCard); break;
+	case EStep::PauseCard:
+		if (Char)
+		{
+			Char->ClosePauseCard();
+		}
+		Go(EStep::WriteReport);
+		break;
 	default:
 		Go(EStep::WriteReport);
 		break;
@@ -1159,9 +1172,14 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			|| IsMenuStep(Step) || Step == EStep::TensionLow || Step == EStep::TensionHigh
 			|| Step == EStep::HudPromptIdle || Step == EStep::CastPower || Step == EStep::HudCoinGain
 			|| Step == EStep::LevelUp || Step == EStep::RewardToast || Step == EStep::QuestToast
-			|| Step == EStep::HandsIdle || Step == EStep::LookDown || Step == EStep::Hands720)
+			|| Step == EStep::HandsIdle || Step == EStep::LookDown || Step == EStep::Hands720
+			|| Step == EStep::PauseCard)
 		{
 			Fish->NetTest_CancelToIdle();
+		}
+		if (Step == EStep::PauseCard && Char)
+		{
+			Char->ClosePauseCard();
 		}
 		BeginPhase(EPhase::WaitCleanup);
 		break;
@@ -1775,6 +1793,23 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			LogReady(ShotName, bReadyOk, ReadyNote);
 			break;
 		}
+		case EStep::PauseCard:
+		{
+			ShotName = TEXT("s34_pause_card");
+			Fish->NetTest_CancelToIdle();
+			FaceLake(Char, -10.f);
+			if (Char->IsPauseCardOpen())
+			{
+				Char->ClosePauseCard();
+			}
+			Char->OpenPauseCard();
+			bReadyOk = Char->IsPauseCardOpen();
+			ReadyNote = bReadyOk
+				? TEXT("pause card open (Resume / Main menu / Quit)")
+				: TEXT("pause card missing");
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
 		default:
 			ReadyNote = TEXT("unknown step");
 			bReadyOk = false;
@@ -1885,7 +1920,7 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 
 void PikeRegisterStageShotCVar()
 {
-	// CVar is constructed statically; tick is driven from FishingComponent.
+	// CVar is constructed statically; mode 1 ticks from FishingComponent, mode 2 from MainMenuPC.
 }
 
 FStageShotTool& PikeGetStageShotTool()
@@ -1895,6 +1930,9 @@ FStageShotTool& PikeGetStageShotTool()
 
 void PikeTryStartStageShots(UFishingComponent* Fish)
 {
+	// Root cause of "pike.shots 2 produces nothing": this entry point only accepts mode 1,
+	// and it is only called from UFishingComponent (absent on Lvl_MainMenu). Mode 2 uses
+	// PikeTryStartMenuStageShots from AMainMenuPlayerController instead.
 	if (CVarPikeShots.GetValueOnGameThread() != 1)
 	{
 		return;
@@ -1905,7 +1943,517 @@ void PikeTryStartStageShots(UFishingComponent* Fish)
 		GStageShots.bActive = true;
 		GStageShots.StepStart = Fish->GetWorld() ? Fish->GetWorld()->GetTimeSeconds() : 0.0;
 		IFileManager::Get().MakeDirectory(*StageShotsDir(), true);
-		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: starting staged screenshots"));
+		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: starting staged screenshots (mode 1)"));
+	}
+}
+
+// ---------------------------------------------------------------------------
+// pike.shots 2 — main menu
+// ---------------------------------------------------------------------------
+
+void FMenuStageShotTool::Reset()
+{
+	Step = EStep::Boot;
+	Phase = EPhase::Cleanup;
+	StepStart = 0.0;
+	FramesInPhase = 0;
+	bActive = false;
+	bSetupDone = false;
+	Records.Reset();
+	LastShotPath.Reset();
+	PendingShotName.Reset();
+	PendingReadyNote.Reset();
+	bPendingReadyOk = false;
+	PrevViewportSize = FVector2D::ZeroVector;
+	bResizedForWide = false;
+	FPikeUITheme::SetForcedViewportHeight(0.f);
+}
+
+void FMenuStageShotTool::RestoreViewportSize()
+{
+	if (!bResizedForWide || !GEngine || !GEngine->GameViewport)
+	{
+		return;
+	}
+	if (TSharedPtr<SWindow> Win = GEngine->GameViewport->GetWindow())
+	{
+		if (PrevViewportSize.X > 1.f && PrevViewportSize.Y > 1.f)
+		{
+			Win->Resize(PrevViewportSize);
+		}
+	}
+	bResizedForWide = false;
+}
+
+void FMenuStageShotTool::LogReady(const TCHAR* Scene, bool bOk, const FString& Detail)
+{
+	if (bOk)
+	{
+		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: ready %s %s"), Scene, *Detail);
+	}
+	else
+	{
+		UE_LOG(LogPikeShots, Warning, TEXT("ShotTool: WARNING %s %s"), Scene, *Detail);
+	}
+}
+
+void FMenuStageShotTool::CollectMenuUiNotes(UMainMenuWidget* Menu, FString& OutNote, bool& bWarn) const
+{
+	OutNote.Reset();
+	bWarn = false;
+	FPikeUITheme::BeginPaintStatsFrame();
+	FPikeUITheme::ReportFontSizePx(FPikeUITheme::Scaled(FPikeUITheme::SecondaryPx));
+
+	float VW = 1280.f;
+	float VH = 720.f;
+	if (GEngine && GEngine->GameViewport)
+	{
+		FVector2D Size = FVector2D::ZeroVector;
+		GEngine->GameViewport->GetViewportSize(Size);
+		if (Size.X > 1.f)
+		{
+			VW = Size.X;
+			VH = Size.Y;
+		}
+	}
+
+	const int32 Buttons = Menu ? Menu->GetSelectableCount() : 0;
+	FString Warn;
+	if (!FPikeUITheme::CheckPaintStatsAgainstViewport(VW, VH, Warn))
+	{
+		bWarn = true;
+		OutNote = FString::Printf(TEXT("%s buttons=%d"), *Warn, Buttons);
+	}
+	else
+	{
+		float MinFont = 0.f;
+		TArray<FBox2D> Bounds;
+		FPikeUITheme::GetPaintStats(Bounds, MinFont);
+		OutNote = FString::Printf(TEXT("uiOK bounds=%d minFont=%.1f buttons=%d"), Bounds.Num(), MinFont, Buttons);
+	}
+}
+
+void FMenuStageShotTool::AppendRecord(const TCHAR* Name, bool bOk, const FString& Note, UMainMenuWidget* Menu)
+{
+	FStageShotTool::FShotRecord Rec;
+	Rec.Name = Name;
+	Rec.bReadyOk = bOk;
+	Rec.ReadyNote = Note;
+	const FString Path = StageShotsDir() / FString::Printf(TEXT("%s.png"), Name);
+	if (IFileManager::Get().FileExists(*Path))
+	{
+		Rec.FileBytes = IFileManager::Get().FileSize(*Path);
+		if (!LastShotPath.IsEmpty())
+		{
+			Rec.DiffPct = PikeGetStageShotTool().ComputePngDiffPct(LastShotPath, Path);
+			Rec.bIdenticalWarn = Rec.DiffPct >= 0.f && Rec.DiffPct < 0.05f;
+		}
+		LastShotPath = Path;
+	}
+	FString UiNote;
+	bool bUiWarn = false;
+	CollectMenuUiNotes(Menu, UiNote, bUiWarn);
+	Rec.UiNote = UiNote;
+	Rec.bUiWarn = bUiWarn;
+	if (bUiWarn)
+	{
+		UE_LOG(LogPikeShots, Warning, TEXT("ShotTool: WARNING ui %s %s"), Name, *UiNote);
+	}
+	Records.Add(Rec);
+}
+
+void FMenuStageShotTool::WriteReportFile() const
+{
+	const FString Path = StageShotsDir() / TEXT("report.txt");
+	FString Out;
+	Out += TEXT("Pike Hunter menu stage shots report (pike.shots 2)\n");
+	Out += FString::Printf(TEXT("shots=%d\n"), Records.Num());
+	for (const FStageShotTool::FShotRecord& Rec : Records)
+	{
+		Out += FString::Printf(
+			TEXT("%s ready=%s bytes=%lld diffPct=%.3f%s%s note=%s ui=%s\n"),
+			*Rec.Name,
+			Rec.bReadyOk ? TEXT("ok") : TEXT("WARN"),
+			static_cast<long long>(Rec.FileBytes),
+			Rec.DiffPct,
+			Rec.bIdenticalWarn ? TEXT(" IDENTICAL") : TEXT(""),
+			Rec.bUiWarn ? TEXT(" WARNING") : TEXT(""),
+			*Rec.ReadyNote,
+			*Rec.UiNote);
+	}
+	FFileHelper::SaveStringToFile(Out, *Path);
+	UE_LOG(LogPikeShots, Log, TEXT("ShotTool: wrote %s"), *Path);
+}
+
+bool FMenuStageShotTool::TakeShot(UWorld* World, const TCHAR* Name)
+{
+	if (!World || !GEngine)
+	{
+		return false;
+	}
+	const FString Dir = StageShotsDir();
+	IFileManager::Get().MakeDirectory(*Dir, true);
+	const FString AbsPath = Dir / FString::Printf(TEXT("%s.png"), Name);
+	if (UGameViewportClient* VPC = GEngine->GameViewport)
+	{
+		VPC->bDisableWorldRendering = false;
+	}
+	FScreenshotRequest::RequestScreenshot(AbsPath, /*bInShowUI=*/true, /*bAddFilenameSuffix=*/false);
+	UE_LOG(LogPikeShots, Log, TEXT("ShotTool: requested %s (showUI=1)"), *AbsPath);
+	return true;
+}
+
+bool FMenuStageShotTool::AdvanceAfterShot(double Now)
+{
+	auto Go = [&](EStep Next)
+	{
+		Step = Next;
+		Phase = EPhase::Cleanup;
+		StepStart = Now;
+		FramesInPhase = 0;
+		bSetupDone = false;
+		PendingShotName.Reset();
+		if (Next != EStep::M10_MainWide)
+		{
+			RestoreViewportSize();
+		}
+	};
+
+	switch (Step)
+	{
+	case EStep::M01_Main: Go(EStep::M02_Continue); break;
+	case EStep::M02_Continue: Go(EStep::M03_Settings); break;
+	case EStep::M03_Settings: Go(EStep::M04_Multiplayer); break;
+	case EStep::M04_Multiplayer: Go(EStep::M05_HostForm); break;
+	case EStep::M05_HostForm: Go(EStep::M06_RoomList); break;
+	case EStep::M06_RoomList: Go(EStep::M07_LobbyHost); break;
+	case EStep::M07_LobbyHost: Go(EStep::M08_LobbyReady); break;
+	case EStep::M08_LobbyReady: Go(EStep::M09_LobbyClient); break;
+	case EStep::M09_LobbyClient: Go(EStep::M10_MainWide); break;
+	case EStep::M10_MainWide: Go(EStep::WriteReport); break;
+	default: Go(EStep::WriteReport); break;
+	}
+	return true;
+}
+
+void FMenuStageShotTool::StageScene(AMainMenuPlayerController* PC, UMainMenuWidget* Menu, FString& OutNote, bool& bOutOk)
+{
+	bOutOk = false;
+	OutNote.Reset();
+	if (!PC || !Menu)
+	{
+		OutNote = TEXT("no PC/menu");
+		return;
+	}
+
+	Menu->ClearShotStaging();
+
+	auto MakeSlot = [](const TCHAR* Name, int32 Level, bool bReady, bool bHost, bool bOcc) -> FLobbySlot
+	{
+		FLobbySlot S;
+		S.PlayerName = Name;
+		S.Level = Level;
+		S.bReady = bReady;
+		S.bHost = bHost;
+		S.bOccupied = bOcc;
+		return S;
+	};
+
+	switch (Step)
+	{
+	case EStep::M01_Main:
+		Menu->ForceSimulatedSave(false);
+		Menu->ShowMain();
+		bOutOk = Menu->GetSelectableCount() == 4;
+		OutNote = FString::Printf(TEXT("no-save Play buttons=%d"), Menu->GetSelectableCount());
+		break;
+	case EStep::M02_Continue:
+		Menu->ForceSimulatedSave(true, 4, 1250, FName(TEXT("lake_01")));
+		Menu->ShowMain();
+		bOutOk = Menu->GetSelectableCount() == 4;
+		OutNote = FString::Printf(TEXT("save Lv4 Continue buttons=%d"), Menu->GetSelectableCount());
+		break;
+	case EStep::M03_Settings:
+		Menu->ForceSimulatedSave(false);
+		Menu->ForceScreen(EMainMenuScreen::Settings);
+		bOutOk = true;
+		OutNote = TEXT("settings");
+		break;
+	case EStep::M04_Multiplayer:
+		Menu->ForceScreen(EMainMenuScreen::Multiplayer);
+		bOutOk = true;
+		OutNote = TEXT("multiplayer");
+		break;
+	case EStep::M05_HostForm:
+		// Level 1 → Misty/Deep locked (one+ locked lake cards).
+		Menu->ForceSimulatedSave(true, 1, 50, FName(TEXT("lake_01")));
+		Menu->ForceScreen(EMainMenuScreen::HostForm);
+		bOutOk = true;
+		OutNote = TEXT("host form lakes locked");
+		break;
+	case EStep::M06_RoomList:
+	{
+		TArray<FPikeSessionInfo> Sessions;
+		{
+			FPikeSessionInfo Full;
+			Full.SessionId = TEXT("s1");
+			Full.RoomName = TEXT("Crowded Dock");
+			Full.HostName = TEXT("HostA");
+			Full.LakeId = TEXT("lake_01");
+			Full.CurPlayers = 4;
+			Full.MaxPlayers = 4;
+			Full.PingMs = 30;
+			Full.bVersionOk = true;
+			Sessions.Add(Full);
+		}
+		{
+			FPikeSessionInfo Bad;
+			Bad.SessionId = TEXT("s2");
+			Bad.RoomName = TEXT("Old Build");
+			Bad.HostName = TEXT("HostB");
+			Bad.LakeId = TEXT("lake_02");
+			Bad.CurPlayers = 1;
+			Bad.MaxPlayers = 4;
+			Bad.PingMs = 40;
+			Bad.bVersionOk = false;
+			Sessions.Add(Bad);
+		}
+		{
+			FPikeSessionInfo Ok;
+			Ok.SessionId = TEXT("s3");
+			Ok.RoomName = TEXT("Quiet Bay");
+			Ok.HostName = TEXT("HostC");
+			Ok.LakeId = TEXT("lake_01");
+			Ok.CurPlayers = 2;
+			Ok.MaxPlayers = 4;
+			Ok.PingMs = 25;
+			Ok.bVersionOk = true;
+			Sessions.Add(Ok);
+		}
+		Menu->ForceFakeSessions(Sessions);
+		bOutOk = Sessions.Num() == 3;
+		OutNote = TEXT("3 fake rooms (Full / Version mismatch / ok)");
+		break;
+	}
+	case EStep::M07_LobbyHost:
+	{
+		TArray<FLobbySlot> Slots;
+		Slots.Add(MakeSlot(TEXT("You"), 4, true, true, true));
+		Slots.Add(MakeSlot(TEXT("ReadyFriend"), 3, true, false, true));
+		Slots.Add(MakeSlot(TEXT("Waiting"), 2, false, false, true));
+		Slots.Add(MakeSlot(TEXT(""), 1, false, false, false));
+		Menu->ForceLobbySlots(Slots, /*bLocalHost=*/true, TEXT("Nordic Room"), FName(TEXT("lake_01")));
+		bOutOk = true;
+		OutNote = TEXT("lobby host Start disabled (1 not ready)");
+		break;
+	}
+	case EStep::M08_LobbyReady:
+	{
+		TArray<FLobbySlot> Slots;
+		Slots.Add(MakeSlot(TEXT("You"), 4, true, true, true));
+		Slots.Add(MakeSlot(TEXT("ReadyFriend"), 3, true, false, true));
+		Slots.Add(MakeSlot(TEXT("AlsoReady"), 2, true, false, true));
+		Slots.Add(MakeSlot(TEXT(""), 1, false, false, false));
+		Menu->ForceLobbySlots(Slots, /*bLocalHost=*/true, TEXT("Nordic Room"), FName(TEXT("lake_01")));
+		bOutOk = true;
+		OutNote = TEXT("lobby host Start enabled (all ready)");
+		break;
+	}
+	case EStep::M09_LobbyClient:
+	{
+		TArray<FLobbySlot> Slots;
+		Slots.Add(MakeSlot(TEXT("Host"), 5, true, true, true));
+		Slots.Add(MakeSlot(TEXT("You"), 3, false, false, true));
+		Slots.Add(MakeSlot(TEXT("Other"), 2, true, false, true));
+		Slots.Add(MakeSlot(TEXT(""), 1, false, false, false));
+		Menu->ForceLobbySlots(Slots, /*bLocalHost=*/false, TEXT("Nordic Room"), FName(TEXT("lake_01")));
+		bOutOk = true;
+		OutNote = TEXT("lobby client Ready");
+		break;
+	}
+	case EStep::M10_MainWide:
+	{
+		Menu->ForceSimulatedSave(false);
+		Menu->ShowMain();
+		if (GEngine && GEngine->GameViewport)
+		{
+			if (TSharedPtr<SWindow> Win = GEngine->GameViewport->GetWindow())
+			{
+				if (!bResizedForWide)
+				{
+					FVector2D Cur = FVector2D::ZeroVector;
+					GEngine->GameViewport->GetViewportSize(Cur);
+					PrevViewportSize = Cur.X > 1.f ? Cur : FVector2D(1280.f, 720.f);
+					Win->Resize(FVector2D(1600.f, 900.f));
+					bResizedForWide = true;
+				}
+			}
+		}
+		// Advance camera sway to a different pose than early shots (no full Tick re-entry).
+		for (int32 i = 0; i < 24; ++i)
+		{
+			PC->AdvanceMenuCameraSway(0.5f);
+		}
+		bOutOk = true;
+		OutNote = TEXT("1600x900 main + sway");
+		break;
+	}
+	default:
+		OutNote = TEXT("unknown menu step");
+		break;
+	}
+}
+
+void FMenuStageShotTool::Tick(AMainMenuPlayerController* PC)
+{
+	if (!bActive || !PC)
+	{
+		return;
+	}
+
+	UWorld* World = PC->GetWorld();
+	UMainMenuWidget* Menu = PC->GetMenuWidget();
+	if (!World)
+	{
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	++FramesInPhase;
+
+	auto BeginPhase = [&](EPhase Next)
+	{
+		Phase = Next;
+		StepStart = Now;
+		FramesInPhase = 0;
+	};
+
+	if (Step == EStep::Boot)
+	{
+		if (!Menu)
+		{
+			return;
+		}
+		Step = EStep::M01_Main;
+		Phase = EPhase::Cleanup;
+		StepStart = Now;
+		FramesInPhase = 0;
+		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: boot → m01_main"));
+		return;
+	}
+
+	if (Step == EStep::WriteReport)
+	{
+		RestoreViewportSize();
+		WriteReportFile();
+		Step = EStep::Done;
+		return;
+	}
+
+	if (Step == EStep::Done)
+	{
+		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: DONE"));
+		bActive = false;
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+
+	if (!Menu)
+	{
+		return;
+	}
+
+	switch (Phase)
+	{
+	case EPhase::Cleanup:
+		BeginPhase(EPhase::WaitCleanup);
+		break;
+
+	case EPhase::WaitCleanup:
+		if (FramesInPhase >= 6 && (Now - StepStart) >= 0.3)
+		{
+			BeginPhase(EPhase::Setup);
+		}
+		break;
+
+	case EPhase::Setup:
+	{
+		static const TCHAR* Names[] = {
+			TEXT("m01_main"), TEXT("m02_main_continue"), TEXT("m03_settings"), TEXT("m04_multiplayer"),
+			TEXT("m05_host_form"), TEXT("m06_room_list"), TEXT("m07_lobby_host"), TEXT("m08_lobby_ready"),
+			TEXT("m09_lobby_client"), TEXT("m10_main_wide")
+		};
+		const int32 Idx = static_cast<int32>(Step) - static_cast<int32>(EStep::M01_Main);
+		PendingShotName = (Idx >= 0 && Idx < 10) ? Names[Idx] : TEXT("m_unknown");
+		StageScene(PC, Menu, PendingReadyNote, bPendingReadyOk);
+		LogReady(*PendingShotName, bPendingReadyOk, PendingReadyNote);
+		bSetupDone = true;
+		BeginPhase(EPhase::Settle);
+		break;
+	}
+
+	case EPhase::Settle:
+		// ≥ 20 frames so Slate layout and camera settle (same pattern as mode 1).
+		if (FramesInPhase >= 20 && (Now - StepStart) >= 0.35)
+		{
+			BeginPhase(EPhase::Fire);
+		}
+		break;
+
+	case EPhase::Fire:
+		TakeShot(World, *PendingShotName);
+		BeginPhase(EPhase::WaitCapture);
+		break;
+
+	case EPhase::WaitCapture:
+		if (!FScreenshotRequest::IsScreenshotRequested())
+		{
+			BeginPhase(EPhase::WaitExtra);
+		}
+		else if ((Now - StepStart) > 8.0)
+		{
+			UE_LOG(LogPikeShots, Warning, TEXT("ShotTool: WARNING screenshot timeout %s"), *PendingShotName);
+			BeginPhase(EPhase::WaitExtra);
+		}
+		break;
+
+	case EPhase::WaitExtra:
+		if (FramesInPhase >= 3)
+		{
+			AppendRecord(*PendingShotName, bPendingReadyOk, PendingReadyNote, Menu);
+			AdvanceAfterShot(Now);
+		}
+		break;
+	}
+}
+
+FMenuStageShotTool& PikeGetMenuStageShotTool()
+{
+	return GMenuStageShots;
+}
+
+void PikeTryStartMenuStageShots(AMainMenuPlayerController* PC)
+{
+	if (CVarPikeShots.GetValueOnGameThread() != 2)
+	{
+		return;
+	}
+	if (!GMenuStageShots.bActive && PC && PC->IsLocalController())
+	{
+		GMenuStageShots.Reset();
+		GMenuStageShots.bActive = true;
+		GMenuStageShots.StepStart = PC->GetWorld() ? PC->GetWorld()->GetTimeSeconds() : 0.0;
+		IFileManager::Get().MakeDirectory(*StageShotsDir(), true);
+		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: starting menu staged screenshots (mode 2)"));
+	}
+}
+
+void PikeTickMenuStageShots(AMainMenuPlayerController* PC, float /*DeltaTime*/)
+{
+	PikeTryStartMenuStageShots(PC);
+	if (GMenuStageShots.bActive)
+	{
+		GMenuStageShots.Tick(PC);
 	}
 }
 

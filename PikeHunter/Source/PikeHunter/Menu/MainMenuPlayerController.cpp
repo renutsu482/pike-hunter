@@ -4,6 +4,7 @@
 #include "Menu/LobbyState.h"
 #include "Menu/MainMenuGameMode.h"
 #include "Menu/MainMenuWidget.h"
+#include "Fishing/StageShotTool.h"
 #include "Audio/PikeAudioSubsystem.h"
 #include "Camera/CameraActor.h"
 #include "Engine/Engine.h"
@@ -58,6 +59,7 @@ void AMainMenuPlayerController::Tick(float DeltaSeconds)
 	ApplyCameraSway(DeltaSeconds);
 
 #if !UE_BUILD_SHIPPING
+	PikeTickMenuStageShots(this, DeltaSeconds);
 	AutoTest_TickMainMenu(DeltaSeconds);
 #endif
 }
@@ -391,6 +393,11 @@ FVector AMainMenuPlayerController::GetMenuCameraLocation() const
 FRotator AMainMenuPlayerController::GetMenuCameraRotation() const
 {
 	return MenuCamera ? MenuCamera->GetActorRotation() : FRotator::ZeroRotator;
+}
+
+void AMainMenuPlayerController::AdvanceMenuCameraSway(float DeltaSeconds)
+{
+	ApplyCameraSway(DeltaSeconds);
 }
 
 #if !UE_BUILD_SHIPPING

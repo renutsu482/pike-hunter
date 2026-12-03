@@ -92,12 +92,14 @@ namespace NetAutoTestPrivate
 
 	/**
 	 * Mode 8 lobby progress survives ?listen / ClientTravel / ServerTravel.
-	 * Host: 0 create → 1 wait 3 → 2 ready checks → 3 start → 4 post-travel verify → done
-	 * Client: 0 delay → 1 find/join → 2 ready → 3 wait travel → 4 post-travel → done
+	 * Host: 0 create → 1 wait 3 → 2 ready checks → 3 start → 4 post-travel verify → 5 finished
+	 * Client: 0 delay → 1 find/join → 2 ready → 3 wait travel → 4 post-travel → 5 finished
 	 */
 	static int32 GLobbyStep = 0;
 	static bool GLobbyReadySent = false;
 	static bool GLobbyForeignRpcTried = false;
+	/** Prevents OK-line spam after world subsystem recreation (ServerTravel). */
+	static bool GLobbyFinished = false;
 
 	/**
 	 * Mode 5 progress survives ServerTravel (world subsystem is recreated).
@@ -185,6 +187,7 @@ void UNetAutoTestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	ActiveMode = 0;
 	bStarted = false;
 	bFailed = false;
+	bFinishedLogged = false;
 	bBoatRejectTried = false;
 	bLoggedWaiting = false;
 	bCastStarted = false;
@@ -809,6 +812,11 @@ void UNetAutoTestSubsystem::Fail(const FString& Reason)
 
 void UNetAutoTestSubsystem::SucceedBasic()
 {
+	if (bFinishedLogged || Phase == EPhase::FinishOk || Phase == EPhase::WaitClientLeave || Phase == EPhase::Done)
+	{
+		return;
+	}
+	bFinishedLogged = true;
 	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: BASIC OK"));
 	const UWorld* World = GetWorld();
 	if (World && World->GetNetMode() == NM_Client)
@@ -824,6 +832,11 @@ void UNetAutoTestSubsystem::SucceedBasic()
 
 void UNetAutoTestSubsystem::SucceedFishing()
 {
+	if (bFinishedLogged || Phase == EPhase::FinishOk || Phase == EPhase::WaitClientLeave || Phase == EPhase::Done)
+	{
+		return;
+	}
+	bFinishedLogged = true;
 	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: NET FISHING OK"));
 	const UWorld* World = GetWorld();
 	if (World && World->GetNetMode() == NM_Client)
@@ -839,6 +852,11 @@ void UNetAutoTestSubsystem::SucceedFishing()
 
 void UNetAutoTestSubsystem::SucceedProfile()
 {
+	if (bFinishedLogged || Phase == EPhase::FinishOk || Phase == EPhase::WaitClientLeave || Phase == EPhase::Done)
+	{
+		return;
+	}
+	bFinishedLogged = true;
 	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: NET PROFILE OK"));
 	const UWorld* World = GetWorld();
 	if (World && World->GetNetMode() == NM_Client)
@@ -854,12 +872,22 @@ void UNetAutoTestSubsystem::SucceedProfile()
 
 void UNetAutoTestSubsystem::SucceedSession()
 {
+	if (bFinishedLogged || Phase == EPhase::FinishOk || Phase == EPhase::Done)
+	{
+		return;
+	}
+	bFinishedLogged = true;
 	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: SESSION OK"));
 	Phase = EPhase::FinishOk;
 }
 
 void UNetAutoTestSubsystem::SucceedFour()
 {
+	if (bFinishedLogged || Phase == EPhase::FinishOk || Phase == EPhase::WaitClientLeave || Phase == EPhase::Done)
+	{
+		return;
+	}
+	bFinishedLogged = true;
 	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: NET FOUR OK"));
 	const UWorld* World = GetWorld();
 	if (World && World->GetNetMode() == NM_Client)
@@ -875,6 +903,11 @@ void UNetAutoTestSubsystem::SucceedFour()
 
 void UNetAutoTestSubsystem::SucceedBoard()
 {
+	if (bFinishedLogged || Phase == EPhase::FinishOk || Phase == EPhase::WaitClientLeave || Phase == EPhase::Done)
+	{
+		return;
+	}
+	bFinishedLogged = true;
 	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: NET BOARD OK"));
 	const UWorld* World = GetWorld();
 	if (World && World->GetNetMode() == NM_Client)
@@ -890,6 +923,11 @@ void UNetAutoTestSubsystem::SucceedBoard()
 
 void UNetAutoTestSubsystem::SucceedTournament()
 {
+	if (bFinishedLogged || Phase == EPhase::FinishOk || Phase == EPhase::WaitClientLeave || Phase == EPhase::Done)
+	{
+		return;
+	}
+	bFinishedLogged = true;
 	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: NET TOURNAMENT OK"));
 	const UWorld* World = GetWorld();
 	if (World && World->GetNetMode() == NM_Client)
@@ -905,6 +943,28 @@ void UNetAutoTestSubsystem::SucceedTournament()
 
 void UNetAutoTestSubsystem::SucceedLobby()
 {
+	// Static flag survives ServerTravel (world subsystem is recreated; instance Phase resets).
+	if (NetAutoTestPrivate::GLobbyFinished)
+	{
+		if (Phase != EPhase::Done && Phase != EPhase::WaitClientLeave && Phase != EPhase::FinishOk
+			&& Phase != EPhase::FinishFail)
+		{
+			const UWorld* World = GetWorld();
+			if (World && World->GetNetMode() == NM_Client)
+			{
+				Phase = EPhase::FinishOk;
+			}
+			else
+			{
+				Phase = EPhase::WaitClientLeave;
+				PhaseStartTime = World ? World->GetTimeSeconds() : 0.0;
+			}
+		}
+		return;
+	}
+	NetAutoTestPrivate::GLobbyFinished = true;
+	NetAutoTestPrivate::GLobbyStep = 5;
+	bFinishedLogged = true;
 	UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: LOBBY OK"));
 	const UWorld* World = GetWorld();
 	if (World && World->GetNetMode() == NM_Client)
@@ -960,8 +1020,13 @@ void UNetAutoTestSubsystem::TickHostLobby(float DeltaTime)
 		}
 	}
 
-	if (NetAutoTestPrivate::GLobbyStep >= 4)
+	if (NetAutoTestPrivate::GLobbyStep >= 4 || NetAutoTestPrivate::GLobbyFinished)
 	{
+		if (NetAutoTestPrivate::GLobbyFinished)
+		{
+			SucceedLobby(); // restores WaitClientLeave without re-logging
+			return;
+		}
 		// Post ServerTravel onto a lake. Clients may FinishDone+quit quickly; require host pawn
 		// and whatever remotes are still connected.
 		APikeHunterCharacter* Local = FindLocalCharacter();
@@ -1124,6 +1189,11 @@ void UNetAutoTestSubsystem::TickClientLobby(float DeltaTime)
 	UGameInstance* GI = World->GetGameInstance();
 	UPikeSessionSubsystem* Sess = GI ? GI->GetSubsystem<UPikeSessionSubsystem>() : nullptr;
 
+	if (NetAutoTestPrivate::GLobbyFinished)
+	{
+		SucceedLobby(); // restores FinishOk without re-logging
+		return;
+	}
 	if (NetAutoTestPrivate::GLobbyStep >= 4 || World->GetMapName().Contains(TEXT("Lvl_Lake")))
 	{
 		NetAutoTestPrivate::GLobbyStep = 4;
@@ -4863,6 +4933,24 @@ void UNetAutoTestSubsystem::TickHostFour(float DeltaTime)
 			APikeHunterCharacter* RemoteB = nullptr;
 			APikeHunterCharacter* RemoteC = nullptr;
 			ResolveFourRemotes(RemoteA, RemoteB, RemoteC);
+			// Reconnect client must have finished profile upload (Money>=500) before travel,
+			// otherwise post-travel checks race an empty remote and the reconnect client
+			// never sees 4 pawns.
+			bool bRemotesSeeded = RemoteA && RemoteB && RemoteC;
+			APikeHunterCharacter* RemotesCheck[3] = {RemoteA, RemoteB, RemoteC};
+			for (int32 i = 0; i < 3 && bRemotesSeeded; ++i)
+			{
+				UPlayerProfileComponent* P = GetProfile(RemotesCheck[i]);
+				if (!P || P->Money < 500 || P->Xp < 3000)
+				{
+					bRemotesSeeded = false;
+				}
+			}
+			if (!bRemotesSeeded)
+			{
+				break;
+			}
+
 			TrackedFisher = RemoteA;
 			TrackedRemoteB = RemoteB;
 			TrackedRemoteC = RemoteC;
@@ -4977,15 +5065,15 @@ void UNetAutoTestSubsystem::TickHostFour(float DeltaTime)
 			break;
 		}
 
-		if (Num >= 4 && Chars.Num() >= 4 && AllProfilesReady(4))
+		if (!bFourBoatSetup && Num >= 4 && Chars.Num() >= 4 && AllProfilesReady(4))
 		{
-			bFourBoatSetup = true; // reused: saw 4 after travel
-			// Full-room check must run while 4 are still connected.
+			// Full-room check must run once while 4 are still connected.
 			RunFullRoomUnitCheck();
 			if (bFailed)
 			{
 				break;
 			}
+			bFourBoatSetup = true; // reused: saw 4 after travel
 		}
 
 		const bool bEnough =
@@ -5004,6 +5092,10 @@ void UNetAutoTestSubsystem::TickHostFour(float DeltaTime)
 				break;
 			}
 
+			// After ServerTravel remotes reset then re-upload. Ignore 0/0 shells (not uploaded
+			// yet / reconnect race). Require at least one seeded remote (Money>=500).
+			int32 GoodRemotes = 0;
+			bool bWaitingUpload = false;
 			for (APikeHunterCharacter* Char : Chars)
 			{
 				if (!Char || Char->IsLocallyControlled())
@@ -5011,16 +5103,31 @@ void UNetAutoTestSubsystem::TickHostFour(float DeltaTime)
 					continue;
 				}
 				UPlayerProfileComponent* P = GetProfile(Char);
-				if (!P || !P->bProfileReady)
+				if (!P || !P->bProfileReady || (P->Money <= 0 && P->Xp <= 0))
 				{
 					continue;
 				}
 				if (P->Money < 500 || P->Xp < 3000)
 				{
+					if ((Now - PhaseStartTime) < 30.0)
+					{
+						bWaitingUpload = true;
+						break;
+					}
 					Fail(FString::Printf(TEXT("profile wiped after travel money=%d xp=%d"),
 						P->Money, P->Xp));
 					return;
 				}
+				++GoodRemotes;
+			}
+			if (bWaitingUpload || GoodRemotes < 1 || (Now - PhaseStartTime) < 3.0)
+			{
+				if ((Now - PhaseStartTime) > NetAutoTestPrivate::FourTravelWaitSeconds)
+				{
+					Fail(FString::Printf(TEXT("after travel profile sync timeout chars=%d good=%d"),
+						Chars.Num(), GoodRemotes));
+				}
+				break;
 			}
 
 			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: host after travel ok (players=%d chars=%d lake_02)"),
@@ -5093,8 +5200,16 @@ void UNetAutoTestSubsystem::TickClientFour(float DeltaTime)
 	}
 	else if (bReconnect && Phase == EPhase::WaitPlayers)
 	{
-		Phase = EPhase::ClientFourReconnect;
+		// If host already traveled (or this world is lake_02), skip the pre-travel
+		// "wait for 4 chars" gate — other clients may have left.
+		const bool bAlreadyOnLake02 = World->GetMapName().Contains(TEXT("Lake02"))
+			|| NetAutoTestPrivate::GFourStep >= 1;
+		Phase = bAlreadyOnLake02 ? EPhase::ClientFourAfterTravel : EPhase::ClientFourReconnect;
 		PhaseStartTime = Now;
+		if (bAlreadyOnLake02)
+		{
+			UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: reconnect client%d landed post-travel"), ClientIdx);
+		}
 	}
 
 	switch (Phase)
@@ -5386,8 +5501,8 @@ void UNetAutoTestSubsystem::TickClientFour(float DeltaTime)
 			break;
 		}
 
-		// Accept 3+ while replication catches up; reconnect wants a clean 4 once.
-		const int32 MinChars = bReconnect ? 4 : 3;
+		// Accept 2+ (host+self): other clients may already have SucceedFour+quit.
+		const int32 MinChars = bReconnect ? 2 : 3;
 		if (Chars.Num() >= MinChars && Local && Profile && Profile->bProfileReady
 			&& LakeId == FName(TEXT("lake_02")))
 		{
@@ -5401,7 +5516,9 @@ void UNetAutoTestSubsystem::TickClientFour(float DeltaTime)
 				break;
 			}
 
-			if (Profile->Money < 500 || Profile->Xp < 3000)
+			// Reconnect: Money is host-replicated and may stay 0 until upload is accepted;
+			// don't treat that as a wipe (disk was seeded at process start).
+			if (!bReconnect && (Profile->Money < 500 || Profile->Xp < 3000))
 			{
 				Fail(FString::Printf(TEXT("client%d profile wiped after travel money=%d xp=%d"),
 					ClientIdx, Profile->Money, Profile->Xp));

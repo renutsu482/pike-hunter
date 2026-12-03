@@ -56,6 +56,11 @@ public:
 	void ForceFakeSessions(const TArray<FPikeSessionInfo>& InSessions);
 	void ForceLobbySlots(const TArray<FLobbySlot>& InSlots, bool bLocalHost = true,
 		const FString& InRoomName = TEXT("Nordic Room"), FName InLakeId = FName(TEXT("lake_01")));
+	void ClearShotStaging();
+	int32 GetSelectableCount() const { return SelectableCount; }
+
+	/** Autotest: record quit instead of leaving the process. */
+	void RequestQuit();
 
 #if !UE_BUILD_SHIPPING
 	void AutoTest_RunMainMenu();

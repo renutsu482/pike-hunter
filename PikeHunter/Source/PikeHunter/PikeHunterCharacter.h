@@ -298,6 +298,7 @@ public:
 	/** True while the Esc pause card is open (does not pause simulation). */
 	bool IsPauseCardOpen() const { return PauseCard != nullptr; }
 
+	void OpenPauseCard();
 	void ClosePauseCard();
 
 private:

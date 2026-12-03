@@ -1,4 +1,4 @@
-// Pike Hunter - non-shipping staged screenshot tool (pike.shots).
+// Pike Hunter - non-shipping staged screenshot tool (pike.shots 1 = lake, 2 = main menu).
 
 #pragma once
 
@@ -12,6 +12,8 @@
 class UWorld;
 class UFishingComponent;
 class APikeHunterCharacter;
+class AMainMenuPlayerController;
+class UMainMenuWidget;
 
 /** Drive pike.shots 1 staging from the fishing component tick. */
 struct FStageShotTool
@@ -52,6 +54,7 @@ struct FStageShotTool
 		HandsFight,
 		LookDown,
 		Hands720,
+		PauseCard,
 		WriteReport,
 		Done
 	};
@@ -129,5 +132,66 @@ struct FStageShotTool
 FStageShotTool& PikeGetStageShotTool();
 void PikeTryStartStageShots(UFishingComponent* Fish);
 void PikeRegisterStageShotCVar();
+
+/** Drive pike.shots 2 staging from the main-menu player controller (no FishingComponent on Lvl_MainMenu). */
+struct FMenuStageShotTool
+{
+	enum class EStep : uint8
+	{
+		Boot = 0,
+		M01_Main,
+		M02_Continue,
+		M03_Settings,
+		M04_Multiplayer,
+		M05_HostForm,
+		M06_RoomList,
+		M07_LobbyHost,
+		M08_LobbyReady,
+		M09_LobbyClient,
+		M10_MainWide,
+		WriteReport,
+		Done
+	};
+
+	enum class EPhase : uint8
+	{
+		Cleanup = 0,
+		WaitCleanup,
+		Setup,
+		Settle,
+		Fire,
+		WaitCapture,
+		WaitExtra
+	};
+
+	EStep Step = EStep::Boot;
+	EPhase Phase = EPhase::Cleanup;
+	double StepStart = 0.0;
+	int32 FramesInPhase = 0;
+	bool bActive = false;
+	bool bSetupDone = false;
+	TArray<FStageShotTool::FShotRecord> Records;
+	FString LastShotPath;
+	FString PendingShotName;
+	FString PendingReadyNote;
+	bool bPendingReadyOk = false;
+	FVector2D PrevViewportSize = FVector2D::ZeroVector;
+	bool bResizedForWide = false;
+
+	void Reset();
+	void Tick(AMainMenuPlayerController* PC);
+	bool TakeShot(UWorld* World, const TCHAR* Name);
+	void LogReady(const TCHAR* Scene, bool bOk, const FString& Detail);
+	void AppendRecord(const TCHAR* Name, bool bOk, const FString& Note, UMainMenuWidget* Menu);
+	void CollectMenuUiNotes(UMainMenuWidget* Menu, FString& OutNote, bool& bWarn) const;
+	void WriteReportFile() const;
+	bool AdvanceAfterShot(double Now);
+	void StageScene(AMainMenuPlayerController* PC, UMainMenuWidget* Menu, FString& OutNote, bool& bOutOk);
+	void RestoreViewportSize();
+};
+
+FMenuStageShotTool& PikeGetMenuStageShotTool();
+void PikeTryStartMenuStageShots(AMainMenuPlayerController* PC);
+void PikeTickMenuStageShots(AMainMenuPlayerController* PC, float DeltaTime);
 
 #endif

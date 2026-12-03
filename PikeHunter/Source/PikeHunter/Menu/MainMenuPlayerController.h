@@ -44,6 +44,7 @@ public:
 	/** Autotest: last OpenLevel target recorded instead of traveling. */
 	FString AutoTestPendingTravelMap;
 	bool bAutoTestBlockTravel = false;
+	bool bAutoTestQuitRequested = false;
 
 	void RequestOpenLevel(const FString& MapPath);
 
@@ -66,9 +67,10 @@ public:
 	void HandleMenuNavigate(int32 Delta);
 	void HandleMenuConfirm();
 
-	/** Camera sway sampling for autotest. */
+	/** Camera sway sampling for autotest / stage shots (does not re-enter Tick). */
 	FVector GetMenuCameraLocation() const;
 	FRotator GetMenuCameraRotation() const;
+	void AdvanceMenuCameraSway(float DeltaSeconds);
 
 #if !UE_BUILD_SHIPPING
 	void AutoTest_TickMainMenu(float DeltaTime);

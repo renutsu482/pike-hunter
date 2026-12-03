@@ -220,6 +220,8 @@ private:
 	double TestStartTime = 0.0;
 	bool bStarted = false;
 	bool bFailed = false;
+	/** Once true, Succeed* / FinishDone no longer re-log (stops tick spam). */
+	bool bFinishedLogged = false;
 	bool bBoatRejectTried = false;
 	bool bLoggedWaiting = false;
 	bool bCastStarted = false;
