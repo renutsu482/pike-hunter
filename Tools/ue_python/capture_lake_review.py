@@ -213,7 +213,7 @@ class Runner:
                 self.finish()
                 return
             self.setup_shot(self.shots[self.i])
-            self.wait = WARMUP_TICKS
+            self.wait = int(os.environ.get("PIKE_FIRST_WARMUP", WARMUP_TICKS)) if self.i == 0 else WARMUP_TICKS
             self.state = "warmup"
         elif self.state == "warmup":
             self.wait -= 1
