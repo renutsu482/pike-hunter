@@ -4,7 +4,8 @@
 param(
     [string]$Lake = "lake_01",
     [string]$Cmd = "pike.shots 1",
-    [int]$TimeoutSec = 240
+    [int]$TimeoutSec = 240,
+    [string]$Map = ""        # optional full map path, e.g. /Game/Menu/Lvl_MainMenu (overrides -Lake)
 )
 $repo = Split-Path -Parent $PSScriptRoot
 if (Get-Process UnrealEditor -ErrorAction SilentlyContinue) { Write-Error "Unreal Editor is running. Close it first."; exit 2 }
@@ -16,7 +17,8 @@ $log = Join-Path $repo "PikeHunter\Saved\Logs\stage_shots.log"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 Get-ChildItem $outDir -Filter *.png -ErrorAction SilentlyContinue | Remove-Item -Force
 Remove-Item $log -Force -ErrorAction SilentlyContinue
-$p = Start-Process -FilePath $editor -ArgumentList "`"$project`"", $maps[$Lake], "-game", "-windowed", "-ResX=1280", "-ResY=720", "-RenderOffScreen", "-nosplash", "-nosound", "-unattended", "-log", "-abslog=`"$log`"", "-ExecCmds=`"$Cmd`"" -PassThru -WindowStyle Hidden
+$mapPath = if ($Map) { $Map } else { $maps[$Lake] }
+$p = Start-Process -FilePath $editor -ArgumentList "`"$project`"", $mapPath, "-game", "-windowed", "-ResX=1280", "-ResY=720", "-RenderOffScreen", "-nosplash", "-nosound", "-unattended", "-log", "-abslog=`"$log`"", "-ExecCmds=`"$Cmd`"" -PassThru -WindowStyle Hidden
 $start = Get-Date
 $done = $false
 while (((Get-Date) - $start).TotalSeconds -lt $TimeoutSec) {
