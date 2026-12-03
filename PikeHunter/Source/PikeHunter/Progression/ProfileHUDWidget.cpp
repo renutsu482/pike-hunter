@@ -1,6 +1,7 @@
 // Pike Hunter - Nordic-dusk profile / world HUD.
 
 #include "Progression/ProfileHUDWidget.h"
+#include "Audio/PikeAudioSubsystem.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Boats/BoatRiderComponent.h"
 #include "Competition/TournamentManager.h"
@@ -158,6 +159,14 @@ void UProfileHUDWidget::HandleProfileSaved()
 
 void UProfileHUDWidget::HandleQuestCompleted(FText Title, int32 Coins, int32 Xp)
 {
+	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+	{
+		Audio->Play2D(EPikeSound::UiConfirm, 1.f, 1.f);
+		if (Coins > 0)
+		{
+			Audio->Play2D(EPikeSound::Coin, 1.f, 1.f);
+		}
+	}
 	EnqueueQuestToast(Title, Coins, Xp);
 }
 
@@ -720,6 +729,7 @@ void UProfileHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 				CoinDeltaText->SetText(FText::FromString(FString::Printf(TEXT("+%d"), Delta)));
 				CoinDeltaText->SetVisibility(EVisibility::HitTestInvisible);
 			}
+			// Coin SFX plays from ApplySale / quest reward (works under -nullrhi).
 		}
 		LastSeenMoney = Profile->Money;
 	}

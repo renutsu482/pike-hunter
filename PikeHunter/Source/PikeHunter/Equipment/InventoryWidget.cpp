@@ -1,6 +1,7 @@
 // Pike Hunter - C++-only Tab menu (nav rail + 9 pages) built from the Nordic-dusk UI kit.
 
 #include "Equipment/InventoryWidget.h"
+#include "Audio/PikeAudioSubsystem.h"
 #include "Boats/BoatCatalog.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Competition/EventCatalog.h"
@@ -1447,6 +1448,10 @@ void UInventoryWidget::RefreshMenu(float DeltaTime)
 	if (bOpen != bWasOpen)
 	{
 		bWasOpen = bOpen;
+		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+		{
+			Audio->SetMenuOpen(bOpen);
+		}
 		if (bOpen)
 		{
 			// Fresh open: replay the fade/scale intro and rebuild everything.
@@ -2014,6 +2019,10 @@ void UInventoryWidget::HandleRailClicked(int32 PageIndex)
 	const int32 Current = static_cast<int32>(Inv->GetMenuPage());
 	if (PageIndex != Current)
 	{
+		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+		{
+			Audio->Play2D(EPikeSound::UiClick, 1.f, 1.f);
+		}
 		Inv->CycleMenuPage(PageIndex - Current);
 	}
 }
@@ -2033,12 +2042,20 @@ void UInventoryWidget::HandleCategoryClicked(int32 CategoryIndex)
 	const int32 Current = Inv->GetSelectedCategoryIndex();
 	if (CategoryIndex != Current)
 	{
+		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+		{
+			Audio->Play2D(EPikeSound::UiClick, 1.f, 1.f);
+		}
 		Inv->MenuMove(CategoryIndex - Current, 0);
 	}
 }
 
 void UInventoryWidget::HandleItemClicked(int32 Index)
 {
+	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+	{
+		Audio->Play2D(EPikeSound::UiClick, 1.f, 1.f);
+	}
 	SelectItemIndex(Index);
 }
 

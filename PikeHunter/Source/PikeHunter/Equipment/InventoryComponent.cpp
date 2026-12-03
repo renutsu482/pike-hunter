@@ -1,6 +1,7 @@
 // Pike Hunter - replicated owned/equipped gear and local Tab inventory/shop menu.
 
 #include "Equipment/InventoryComponent.h"
+#include "Audio/PikeAudioSubsystem.h"
 #include "Boats/BoatCatalog.h"
 #include "Boats/BoatRiderComponent.h"
 #include "Competition/LeaderboardSubsystem.h"
@@ -656,6 +657,18 @@ void UInventoryComponent::Client_ShopResult_Implementation(EShopResult Result, F
 		break;
 	}
 
+	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+	{
+		if (Result == EShopResult::Bought)
+		{
+			Audio->Play2D(EPikeSound::UiConfirm, 1.f, 1.f);
+		}
+		else
+		{
+			Audio->Play2D(EPikeSound::UiError, 1.f, 1.f);
+		}
+	}
+
 	SetMenuMessage(FText::FromString(Message));
 }
 
@@ -670,6 +683,10 @@ void UInventoryComponent::ToggleMenu()
 	const UFishingComponent* Fishing = ResolveFishing();
 	if (Fishing && Fishing->GetState() != EFishingState::Idle)
 	{
+		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+		{
+			Audio->Play2D(EPikeSound::UiError, 1.f, 1.f);
+		}
 		SetMenuMessage(FText::FromString(TEXT("Inventory locked while fishing")));
 		return;
 	}
@@ -682,6 +699,11 @@ void UInventoryComponent::ToggleMenu()
 	LastMenuMessage = FText::GetEmpty();
 	ClearPendingTrophySell();
 	ClampSelection();
+	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+	{
+		Audio->SetMenuOpen(true);
+		Audio->Play2D(EPikeSound::UiOpen, 1.f, 1.f);
+	}
 	if (APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner()))
 	{
 		Char->SetFishingVisualsHiddenForMenu(true);
@@ -708,6 +730,11 @@ void UInventoryComponent::CycleMenuPage(int32 Delta)
 	if (!bMenuOpen || Delta == 0)
 	{
 		return;
+	}
+
+	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+	{
+		Audio->Play2D(EPikeSound::UiClick, 1.f, 1.f);
 	}
 
 	int32 Page = static_cast<int32>(MenuPage);
@@ -762,6 +789,14 @@ void UInventoryComponent::MenuClose()
 	MenuStatusMessage.Reset();
 	LastMenuMessage = FText::GetEmpty();
 	ClearPendingTrophySell();
+	if (bWasOpen)
+	{
+		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+		{
+			Audio->SetMenuOpen(false);
+			Audio->Play2D(EPikeSound::UiClose, 1.f, 1.f);
+		}
+	}
 	if (APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner()))
 	{
 		Char->SetFishingVisualsHiddenForMenu(false);
@@ -990,6 +1025,14 @@ void UInventoryComponent::MenuMove(int32 DeltaCategory, int32 DeltaItem)
 		return;
 	}
 
+	if (DeltaCategory != 0 || DeltaItem != 0)
+	{
+		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+		{
+			Audio->Play2D(EPikeSound::UiClick, 1.f, 1.f);
+		}
+	}
+
 	if (MenuPage == EMenuPage::Map)
 	{
 		// Map has no category tabs; up/down select lakes.
@@ -1145,6 +1188,10 @@ void UInventoryComponent::MenuConfirm()
 		const TArray<FCaughtFish> Trophies = GetMenuTrophiesSorted();
 		if (Trophies.Num() == 0 || !Trophies.IsValidIndex(SelectedItemIndex))
 		{
+			if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+			{
+				Audio->Play2D(EPikeSound::UiError, 1.f, 1.f);
+			}
 			SetMenuMessage(NSLOCTEXT("Inventory", "TrophyNothing", "Nothing to sell"));
 			ClearPendingTrophySell();
 			return;
@@ -1312,6 +1359,10 @@ void UInventoryComponent::MenuConfirm()
 	if (MenuPage == EMenuPage::Inventory)
 	{
 		MenuStatusMessage.Reset();
+		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+		{
+			Audio->Play2D(EPikeSound::UiConfirm, 1.f, 1.f);
+		}
 		Server_EquipItem(Def.Id);
 		return;
 	}
@@ -1319,6 +1370,10 @@ void UInventoryComponent::MenuConfirm()
 	// Shop page
 	if (OwnsItem(Def.Id))
 	{
+		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+		{
+			Audio->Play2D(EPikeSound::UiError, 1.f, 1.f);
+		}
 		SetMenuMessage(FText::FromString(TEXT("Already owned")));
 		return;
 	}

@@ -1,6 +1,7 @@
 // Pike Hunter - local cosmetic fish jump during fight.
 
 #include "Fishing/FishJumpActor.h"
+#include "Audio/PikeAudioSubsystem.h"
 #include "Fishing/CatchEffects.h"
 #include "Fishing/FishVisual.h"
 #include "Fishing/FishingTypes.h"
@@ -47,6 +48,10 @@ void AFishJumpActor::Configure(FName InSpeciesId, float InLengthCm, float InYawD
 	{
 		Fx->SpawnSplashBurst(StartLoc, 2, 8);
 	}
+	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+	{
+		Audio->PlayAt(EPikeSound::SplashBig, StartLoc, 0.8f, 1.f);
+	}
 }
 
 void AFishJumpActor::BeginPlay()
@@ -92,9 +97,14 @@ void AFishJumpActor::Tick(float DeltaSeconds)
 	if (!bExitSplashDone && T >= 0.85f)
 	{
 		bExitSplashDone = true;
+		const FVector SplashLoc(Loc.X, Loc.Y, StartLoc.Z);
 		if (UCatchEffectsComponent* Fx = Effects.Get())
 		{
-			Fx->SpawnSplashBurst(FVector(Loc.X, Loc.Y, StartLoc.Z), 2, 8);
+			Fx->SpawnSplashBurst(SplashLoc, 2, 8);
+		}
+		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+		{
+			Audio->PlayAt(EPikeSound::SplashBig, SplashLoc, 1.0f, 0.9f);
 		}
 	}
 

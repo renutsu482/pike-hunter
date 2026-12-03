@@ -1,6 +1,7 @@
 // Pike Hunter - two/three-process network autotest (pike.net.autotest).
 
 #include "Net/NetAutoTest.h"
+#include "Audio/PikeAudioSubsystem.h"
 #include "Fishing/FishJumpActor.h"
 #include "Fishing/RodBendComponent.h"
 #include "Boats/Boat.h"
@@ -3468,6 +3469,28 @@ void UNetAutoTestSubsystem::TickClientFishing(float DeltaTime)
 				}
 			}
 
+			// Audio: observer must hear fisher splash_lure / splash_big in 3D (no new RPCs).
+			if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(World))
+			{
+				if (!bObsSplashLureSeen && Audio->GetPlayCount(EPikeSound::SplashLure) >= 1)
+				{
+					bObsSplashLureSeen = true;
+					UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: observer splash_lure count=%u"),
+						Audio->GetPlayCount(EPikeSound::SplashLure));
+				}
+				if (!bObsSplashBigSeen && Audio->GetPlayCount(EPikeSound::SplashBig) >= 1)
+				{
+					bObsSplashBigSeen = true;
+					UE_LOG(LogPikeNetTest, Log, TEXT("NetTest: observer splash_big count=%u"),
+						Audio->GetPlayCount(EPikeSound::SplashBig));
+				}
+				// Observer must not play fisher UI menu sounds (local-only).
+				if (Audio->GetPlayCount(EPikeSound::UiOpen) > 0 || Audio->GetPlayCount(EPikeSound::UiClose) > 0)
+				{
+					bObsUiOpenForbidden = true;
+				}
+			}
+
 			// Visual catch prop: observer must see fisher's AFishVisual with mesh + scale.
 			if (FS == EFishingState::CatchScreen && Fisher && !bObsFishVisualSeen)
 			{
@@ -3528,15 +3551,24 @@ void UNetAutoTestSubsystem::TickClientFishing(float DeltaTime)
 
 			// After catch screen, cast own lure for isolation (do not wait for Idle —
 			// host may recast fisher quickly for the dual-lure check).
-			if (bObsFishVisualSeen && (!bObsRodBendSeen || !bObsFishJumpSeen)
+			if (bObsFishVisualSeen && (!bObsRodBendSeen || !bObsFishJumpSeen
+				|| !bObsSplashLureSeen || !bObsSplashBigSeen)
 				&& (Now - PhaseStartTime) > 8.0)
 			{
-				Fail(FString::Printf(TEXT("observer missing bend/jump (bend=%d jump=%d)"),
-					bObsRodBendSeen ? 1 : 0, bObsFishJumpSeen ? 1 : 0));
+				Fail(FString::Printf(
+					TEXT("observer missing bend/jump/splash (bend=%d jump=%d lure=%d big=%d)"),
+					bObsRodBendSeen ? 1 : 0, bObsFishJumpSeen ? 1 : 0,
+					bObsSplashLureSeen ? 1 : 0, bObsSplashBigSeen ? 1 : 0));
+				break;
+			}
+			if (bObsUiOpenForbidden)
+			{
+				Fail(TEXT("observer played fisher UI open/close sounds"));
 				break;
 			}
 			const bool bVisualGateOk = bObsFishVisualSeen && bObsVisualChecked
-				&& bObsRodBendSeen && bObsFishJumpSeen;
+				&& bObsRodBendSeen && bObsFishJumpSeen
+				&& bObsSplashLureSeen && bObsSplashBigSeen;
 			if (bSawFisherProgress && bVisualGateOk
 				&& (FS == EFishingState::CatchScreen || FS == EFishingState::Idle)
 				&& (Now - PhaseStartTime) > 3.0)

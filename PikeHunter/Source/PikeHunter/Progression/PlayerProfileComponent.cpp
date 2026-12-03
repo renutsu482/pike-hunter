@@ -1,6 +1,7 @@
 // Pike Hunter - server-authoritative player money, XP, level and trophies.
 
 #include "Progression/PlayerProfileComponent.h"
+#include "Audio/PikeAudioSubsystem.h"
 #include "Competition/EventCatalog.h"
 #include "Competition/EventComponent.h"
 #include "Competition/EventSchedule.h"
@@ -1637,6 +1638,16 @@ void UPlayerProfileComponent::GrantXp(int32 Amount)
 		Level = NewLevel;
 		PreviousReplicatedLevel = Level;
 		UE_LOG(LogPikeProfile, Log, TEXT("Profile: LEVEL UP -> %d"), Level);
+		if (const APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+		{
+			if (OwnerPawn->IsLocallyControlled())
+			{
+				if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+				{
+					Audio->Play2D(EPikeSound::LevelUp, 1.f, 1.f);
+				}
+			}
+		}
 		OnLevelUp.Broadcast(Level);
 	}
 }
@@ -1656,6 +1667,20 @@ void UPlayerProfileComponent::ApplySale(const FCaughtFish& Fish, const UFishData
 	Money += Coins;
 	RecordCatch(Fish);
 	GrantXp(AwardedXp);
+
+	if (Coins > 0)
+	{
+		if (const APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+		{
+			if (OwnerPawn->IsLocallyControlled())
+			{
+				if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+				{
+					Audio->Play2D(EPikeSound::Coin, 1.f, 1.f);
+				}
+			}
+		}
+	}
 
 	UE_LOG(LogPikeProfile, Log,
 		TEXT("Profile: sold %s %.0f cm +%d coins +%d xp -> money=%d xp=%d level=%d species=%s first=%d best=%d"),
@@ -1807,6 +1832,10 @@ void UPlayerProfileComponent::OnRep_Level()
 {
 	if (Level > PreviousReplicatedLevel)
 	{
+		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+		{
+			Audio->Play2D(EPikeSound::LevelUp, 1.f, 1.f);
+		}
 		OnLevelUp.Broadcast(Level);
 	}
 	PreviousReplicatedLevel = Level;

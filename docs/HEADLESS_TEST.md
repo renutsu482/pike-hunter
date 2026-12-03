@@ -34,7 +34,7 @@ Loglar: `PikeHunter\Saved\Logs\net_host.log`, `net_client1.log` (, `net_client2.
 
 Modlar:
 - `pike.net.autotest 1` = **BASIC** — iki `APikeHunterCharacter` + iki PC; zaman/hava senkronu (host `8.0` + `rain`, istemci ≤10 sn); uzak pawn hareketi (≤150 cm / 5 sn); uzak pawn'da HUD/girdi yok; istemci `ToggleBoat` → `Server_ToggleBoat` (uzaksa red, iskele+tekne hazırsa biner, `ABoat` + `RiderPawn` replike; istemci `RiderPawn` için en çok 5 sn bekler). Beklenen: her iki logda `NetTest: BASIC OK` ve `NetTest: DONE`, `FAIL` yok.
-- `pike.net.autotest 2` = **NET FISHING** — 1 host + 2 istemci (`-Clients 2`); C1 (fisher) istemciden atış → host ısırma/land → C1 Sell; C2 yemi görür, fight alanları OwnerOnly (gizli); C2 C1'in `RodBendQuantized` (>0) ve `Multicast_FishJump` (`AFishJumpActor`) olayını görür; çift `ALure` izolasyonu; C1 profili artar, C2 değişmez. Beklenen: üç logda da `NetTest: NET FISHING OK` ve `NetTest: DONE`, `FAIL` yok.
+- `pike.net.autotest 2` = **NET FISHING** — 1 host + 2 istemci (`-Clients 2`); C1 (fisher) istemciden atış → host ısırma/land → C1 Sell; C2 yemi görür, fight alanları OwnerOnly (gizli); C2 C1'in `RodBendQuantized` (>0) ve `Multicast_FishJump` (`AFishJumpActor`) olayını görür; C2 `splash_lure`/`splash_big` sayaçlarını artırır (yeni RPC yok), C1 menü UI seslerini çalmaz; çift `ALure` izolasyonu; C1 profili artar, C2 değişmez. Beklenen: üç logda da `NetTest: NET FISHING OK` ve `NetTest: DONE`, `FAIL` yok.
 - `pike.net.autotest 3` = **NET PROFILE** — 1 host + 1 istemci; istemci `-PikeNetSeed=3` ile bağlanmadan önce `AutoTest_Net_Client` yazar (Money 500, Xp 3000, `boat_rowboat` + starter'lar, bir tür kaydı, bir görev ilerlemesi). İstemci kaydı host'a parçalı yükler; host doğrular → `bProfileReady`, host kendi profili varsayılan kalır. Host istemci pawn'ına ödül uygular; istemci ≤10 sn içinde kendi slotunda güncel Money/Xp görür. İkinci (kötü) yükleme reddedilir; host `AutoTest_Net_Host` slotunda istemci verisi yoktur. Beklenen: her iki logda `NetTest: NET PROFILE OK` ve `NetTest: DONE`, `FAIL` yok. HUD'da hazır olana kadar `Profile syncing`.
 - `pike.net.autotest 4` = **SESSION** (`-Sessions`) — `UPikeSessionSubsystem` + OnlineSubsystem **Null (LAN)**. Host `HostSession("TestRoom", 4, true)` → harita `?listen` ile yeniden açılır; istemci ~10 sn sonra `FindSessions` (en çok 60 sn, 3 sn aralık), `TestRoom` + `bVersionOk` + `MaxPlayers==4` → `JoinSession` → `InSession`, 2 karakter; istemci `LeaveSession` → `Offline`, host `Hosting` kalır (`GetNumPlayers()==1`). Birim: `PikeClampMaxPlayers` / `PikeIsVersionCompatible`. Beklenen: her iki logda `NetTest: SESSION OK` ve `NetTest: DONE`, `FAIL` yok. Elle: `pike.net.host [Ad]`, `pike.net.find`, `pike.net.join <i>`, `pike.net.leave`. Tab → Online sayfası (Q/E).
   - **Null LAN aynı makine:** Windows UDP broadcast (`255.255.255.255`) aynı süreçler arası genelde iletilmez; host ayrıca `Saved/PikeLanBeacon.txt` yazar (`127.0.0.1:port`), istemci `FindSessions` sonucuna bunu birleştirir. Gerçek LAN / Steam'de OSS sonucu yeter.
@@ -114,13 +114,14 @@ Modlar:
 - `pike.fishing.autotest 56` = savaş yok; yakalama kartı: durum makinesi (Hidden→Entering→Open→Exiting→Hidden), Sell/Trophy/Release ödül sayıları eski formüllerle aynı, trofe doluyken Trophy satırı kapalı + karar reddi, Sell sonrası Idle, seviye açılanlar (`RequiredLevel`/`MinLevel`: Lv3 Rowboat, Lv5 Misty Lake), görev toast kuyruğu (2 toast sırayla) → `CATCH CARD OK` (`Lvl_Lake01`; nullrhi'de CatchHUD yoksa kart SM atlanır)
 - `pike.fishing.autotest 57` = savaş yok; menü UI (adım 9.3 yeniden tasarım): menü aç/kapat (Tab, balık tutarken kilitli), 9 sayfa gezinme, ekipman kategorileri, rozetler (EQUIPPED / OWNED / LOCKED), yem karşılaştırma (cast compare), kilitli öğe (`LevelTooLow`) ve yetersiz coin (`NotEnoughCoins`) reddi, kuşanma (equip) → `MENU UI OK` (`Lvl_Lake01`; nullrhi'de menü widget'ı yoksa görsel kontroller atlanır)
 - `pike.fishing.autotest 58` = savaş yok; birinci şahıs eller (`SM_FP_Hand_R/L` olta kökünde, dünya dönüşümü farkı ≤0.1 cm), `FirstPersonMesh` render kapalı ama `head` soketi geçerli, menüde eller gizli, nefes ofseti sınırlı, `ViewBobScale=0` → ofset 0, hız 0'da yürüyüş Y sallanması ~0 → `HANDS OK` (`Lvl_Lake01`)
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–50, 53, 55, 57, 58 için ~90 sn, mod 54 ~180 sn, mod 51 ~420 sn, mod 52 ~180 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 59` = savaş yok (eski sayılar etkilenmez); ses alt sistemi: 27 SoundWave yolu yüklenir, menü/atış/ısırık/kanca/makara+gerilim döngüleri/sıçrama/thrash/fanfare/coin/level_up/line_snap sayaçları, adım sınıflandırması, ortam (kuş gece söner, yağmur, menü ×0.5), tekne motor+kürek, `pike.audio.volume sfx 0` → `AUDIO OK` (`Lvl_Lake01`, `-nosound` OK). Net mod 2 gözlemci `splash_lure`/`splash_big` sayar, UI open/close çalmaz.
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–50, 53, 55, 57, 58 için ~90 sn, mod 59 ~180 sn, mod 54 ~180 sn, mod 51 ~420 sn, mod 52 ~180 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest|LogPikeLeaderboard|LogPikeTournament|LogPikeEvent"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30/38/39/44 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
 - Harita seçimi: `Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02` (mod 39/44 için `Lvl_Lake03`)
 - Kayıt slotu: autotest açıkken yalnızca `AutoTest_Profile` (gerçek `Profile.sav` dokunulmaz). Mod **10, 12, 15, 21, 23, 33, 35, 41 ve 50 hariç** her autotest başlangıçta `AutoTest_Profile` slotunu siler.
 - Mod 2–17 turna zorlar (eski sayılar aynı kalır: mod 3 `Landed 39.0 sn`, `Sold +21 coins +67 xp`). Aktivite autotest'te kapalı (mod 26–27 hariç). Bite-off autotest'te kapalı (mod 31 hariç). Görevler autotest'te kapalı (mod 34–35 hariç). Açık su bölgeleri autotest'te kapalı (mod 44 hariç). Haftalık etkinlik/sezon autotest'te kapalı (mod 49–50 hariç; öne çıkan satış bonusu yalnız test bayrağıyla). Süre/rate yakalama doğrulaması autotest ve `pike.net.autotest` sırasında kapalı (mod 46 canlı `bEnforce` hariç); tür/boy/ağırlık kuralları her zaman açık. Modern mücadele (`bModern`) yalnız canlı oyun + mod 51; diğer autotest/net modları legacy fizik.
-- Regresyon: kalıcılık çiftleri + 3/8–55 + net 1–7 + mod 51 + mod 52 üç haritada (`Tools\run_autotests.ps1 -Modes 52 -Map /Game/Lake/Lvl_Lake0N`) + mod 53/54/55/56/57/58.
+- Regresyon: kalıcılık çiftleri + 3/8–55 + net 1–7 + mod 51 + mod 52 üç haritada (`Tools\run_autotests.ps1 -Modes 52 -Map /Game/Lake/Lvl_Lake0N`) + mod 53/54/55/56/57/58/59.
 
 ## Sahne ekran görüntüleri (`pike.shots 1`)
 
@@ -685,6 +686,17 @@ Tools\run_autotests.ps1 -Modes 52 -Map /Game/Lake/Lvl_Lake03 -TimeoutSec 180
 ```
 
 Beklenen: her yönde `FeetZ ≥ WaterZ − 60` ve derin suya giriş ≤ 180 cm; 12 kayada kutu içine yarıçapın %60'ından fazla girilmez; iskelede `FeetZ ≥ deckZ − 20` ve `Y ≥ dockRootY + 100`; Visibility `LakeBarrier`'a çarpmaz; yem `bInWater` + ısırma; tekne Speed > 250.
+
+## Ses alt sistemi (mod 59)
+
+```powershell
+Tools\run_autotests.ps1 -Modes 59 -TimeoutSec 180
+# veya:
+& "D:\UnrealEngine\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\pike-hunter\PikeHunter\PikeHunter.uproject" /Game/Lake/Lvl_Lake01 -game -nullrhi -nosound -unattended -log -ExecCmds="pike.fishing.autotest 59"
+# DONE → AUDIO OK
+```
+
+Beklenen: 27 `/Game/Audio/SW_*` yolu yüklenir; menü open/close/click/error; atış `cast_whoosh` + `splash_lure` (±50 cm); `bite_plop`/`hook_set`; `reel_loop` basılıyken açık, bırakınca ≤0.5 sn kapanır; gerilim 0.9 → `line_creak` vol>0.3, 0.3'te kapanır; jump `splash_big` ≥2; land `catch_fanfare` + `fish_thrash`; sell `coin`; XP `level_up`; kopma `line_snap`+`ui_error`; ~10 m yürüyüş 5–7 adım; kuş gündüz>0.2×bus / saat 23 → <0.02; rain → rain vol; menü ortam ×0.5; motor vol hızla artar; kürek `oar_splash` artar; `sfx 0` → SFX lastVol 0. Konsol: `pike.audio.volume`, `pike.audio.dump`.
 
 Not: `-ExecCmds="pike.fishing.autotest N"` bu projede dünya yüklenmeden önce CVar'ı set ediyor; ekstra `-ini` gerekmedi.
 Hata ayıklama: `pike.save.reset` gerçek `Profile` slotunu siler ve oyun sürerken profili başlangıç değerlerine döndürür (shipping dışı).

@@ -1,6 +1,7 @@
 // Pike Hunter - server-authoritative fishing component (cast, bite, fight, catch).
 
 #include "Fishing/FishingComponent.h"
+#include "Audio/PikeAudioSubsystem.h"
 #include "Competition/CatchValidator.h"
 #include "Competition/EventCatalog.h"
 #include "Competition/EventComponent.h"
@@ -209,6 +210,24 @@ void UFishingComponent::StartCharge()
 
 void UFishingComponent::ReleaseCast()
 {
+	// Owner-local cast whoosh (power scales volume/pitch). Remotes hear via OnRep_State.
+	if (State == EFishingState::Charging)
+	{
+		if (const APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+		{
+			if (OwnerPawn->IsLocallyControlled())
+			{
+				if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+				{
+					const float Power = FMath::Clamp(GetCastPower01(), 0.f, 1.f);
+					const float T = FMath::Clamp((Power - 0.2f) / 0.8f, 0.f, 1.f);
+					const float VolMul = FMath::Lerp(0.5f, 1.0f, T);
+					const float Pitch = FMath::Lerp(0.9f, 1.1f, T);
+					Audio->Play2D(EPikeSound::CastWhoosh, VolMul, Pitch);
+				}
+			}
+		}
+	}
 	Server_ReleaseCast();
 }
 
@@ -1924,6 +1943,21 @@ void UFishingComponent::OnRep_State()
 {
 	UE_LOG(LogPikeFishing, Verbose, TEXT("Fishing state replicated: %s"), *UEnum::GetValueAsString(State));
 
+	// Remote cast whoosh (owner already played locally in ReleaseCast).
+	if (State == EFishingState::LureInFlight && PrevCosmeticState != EFishingState::LureInFlight)
+	{
+		if (const APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+		{
+			if (!OwnerPawn->IsLocallyControlled())
+			{
+				if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+				{
+					Audio->PlayAt(EPikeSound::CastWhoosh, OwnerPawn->GetActorLocation(), 1.f, 1.05f);
+				}
+			}
+		}
+	}
+
 	if (State == EFishingState::CatchScreen
 		|| State == EFishingState::LineBroken
 		|| State == EFishingState::FishLost)
@@ -2170,10 +2204,17 @@ void UFishingComponent::Multicast_CatchActionFx_Implementation(ECatchActionFx Ki
 {
 	UCatchEffectsComponent* Fx = ResolveCatchEffects();
 	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld());
+	const bool bLocalOwner = Char && Char->IsLocallyControlled();
 
 	switch (Kind)
 	{
 	case ECatchActionFx::BiteStart:
+		if (Audio)
+		{
+			// Always 3D at lure; owner gets a slight volume boost.
+			Audio->PlayAt(EPikeSound::BitePlop, WaterLocation, bLocalOwner ? 1.15f : 1.f, 1.f);
+		}
 		if (Fx)
 		{
 			Fx->SpawnBiteMarker(WaterLocation);
@@ -2198,6 +2239,17 @@ void UFishingComponent::Multicast_CatchActionFx_Implementation(ECatchActionFx Ki
 		break;
 
 	case ECatchActionFx::HookSuccess:
+		if (Audio)
+		{
+			if (bLocalOwner)
+			{
+				Audio->Play2D(EPikeSound::HookSet, 1.f, 1.f);
+			}
+			else
+			{
+				Audio->PlayAt(EPikeSound::HookSet, WaterLocation, 1.f, 1.f);
+			}
+		}
 		if (Char)
 		{
 			if (URodBendComponent* FP = Char->GetFirstPersonRodBend())
@@ -2220,6 +2272,15 @@ void UFishingComponent::Multicast_CatchActionFx_Implementation(ECatchActionFx Ki
 		break;
 
 	case ECatchActionFx::LandSplash:
+		if (Audio)
+		{
+			Audio->PlayAt(EPikeSound::SplashBig, WaterLocation, 0.6f, 1.f);
+			Audio->ScheduleLandThrash(WaterLocation, false);
+			if (bLocalOwner)
+			{
+				Audio->Play2D(EPikeSound::CatchFanfare, 1.f, 1.f);
+			}
+		}
 		if (Fx)
 		{
 			Fx->SpawnSplashBurst(WaterLocation, 2, 6);
@@ -2228,7 +2289,27 @@ void UFishingComponent::Multicast_CatchActionFx_Implementation(ECatchActionFx Ki
 		break;
 
 	case ECatchActionFx::LossEscaped:
+		if (Audio && bLocalOwner)
+		{
+			Audio->Play2D(EPikeSound::UiError, 0.5f, 1.f);
+		}
+		PresentCatchOrLossBanner();
+		break;
+
 	case ECatchActionFx::LossSnapped:
+		if (Audio)
+		{
+			if (bLocalOwner)
+			{
+				Audio->Play2D(EPikeSound::UiError, 0.5f, 1.f);
+			}
+			FVector SnapLoc = WaterLocation;
+			if (Char)
+			{
+				SnapLoc = Char->GetActiveRodTipWorldLocation();
+			}
+			Audio->PlayAt(EPikeSound::LineSnap, SnapLoc, 1.f, 1.f);
+		}
 		PresentCatchOrLossBanner();
 		break;
 
@@ -2430,6 +2511,17 @@ void UFishingComponent::NetTest_ForceCastIntoWater()
 		State = EFishingState::LureInWater;
 		MarkFishingNetDirty();
 		ScheduleBite();
+	}
+	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(World))
+	{
+		if (OwnerPawn->IsLocallyControlled())
+		{
+			Audio->Play2D(EPikeSound::CastWhoosh, 1.f, 1.05f);
+		}
+		else
+		{
+			Audio->PlayAt(EPikeSound::CastWhoosh, OwnerPawn->GetActorLocation(), 1.f, 1.05f);
+		}
 	}
 	UE_LOG(LogPikeFishing, Log, TEXT("NetTest: host forced cast into water"));
 }
@@ -8611,6 +8703,685 @@ void UFishingComponent::AutoTest_RunHands()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(World);
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	UInventoryComponent* Inventory = ResolveInventory();
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	if (!World || !Audio || !Char || !Inventory || !Profile)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: AUDIO FAIL missing world/audio/char"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	Audio->SetPersistVolumesToDisk(false);
+	const double Now = World->GetTimeSeconds();
+	const double Elapsed = Now - AutoTestAudioPhaseStart;
+
+	auto FailAndDone = [this](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: AUDIO FAIL %s"), Reason);
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	};
+
+	auto Advance = [this, Now](int32 Next)
+	{
+		AutoTestAudioPhase = Next;
+		AutoTestAudioPhaseStart = Now;
+	};
+
+	switch (AutoTestAudioPhase)
+	{
+	case 0: // Asset verify + menu sounds
+	{
+		int32 Loaded = 0, Missing = 0;
+		Audio->VerifyAllAssetsLoaded(Loaded, Missing);
+		if (Loaded < 27)
+		{
+			FailAndDone(*FString::Printf(TEXT("assets loaded=%d missing=%d"), Loaded, Missing));
+			return;
+		}
+
+		Audio->AutoTest_ResetCounters();
+		if (Inventory->IsMenuOpen())
+		{
+			Inventory->MenuClose();
+		}
+		Inventory->ToggleMenu();
+		Inventory->MenuMove(0, 1);
+		Inventory->CycleMenuPage(+1);
+		Inventory->MenuConfirm(); // may confirm/equip or no-op
+		// Force error path
+		Inventory->MenuClose();
+		NetTest_ForceCastIntoWater();
+		Inventory->ToggleMenu(); // locked while fishing → ui_error
+		NetTest_CancelToIdle();
+
+		if (Audio->GetPlayCount(EPikeSound::UiOpen) < 1
+			|| Audio->GetPlayCount(EPikeSound::UiClose) < 1
+			|| Audio->GetPlayCount(EPikeSound::UiClick) < 1
+			|| Audio->GetPlayCount(EPikeSound::UiError) < 1)
+		{
+			FailAndDone(*FString::Printf(
+				TEXT("menu counts open=%u close=%u click=%u error=%u"),
+				Audio->GetPlayCount(EPikeSound::UiOpen),
+				Audio->GetPlayCount(EPikeSound::UiClose),
+				Audio->GetPlayCount(EPikeSound::UiClick),
+				Audio->GetPlayCount(EPikeSound::UiError)));
+			return;
+		}
+		Inventory->MenuClose();
+		Advance(1);
+		break;
+	}
+	case 1: // Cast / bite / hook / fight / land / sell
+	{
+		Audio->AutoTest_ResetCounters();
+		bAutoTestShortBiteWait = true;
+		bAutoTestForceFishJumps = true;
+		NetTest_CancelToIdle();
+		NetTest_ForceCastIntoWater();
+		Advance(2);
+		break;
+	}
+	case 2: // Wait lure splash + bite
+	{
+		if (Audio->GetPlayCount(EPikeSound::CastWhoosh) < 1)
+		{
+			FailAndDone(TEXT("cast_whoosh missing after cast"));
+			return;
+		}
+		if (Audio->GetPlayCount(EPikeSound::SplashLure) < 1 && Elapsed < 5.0)
+		{
+			break;
+		}
+		if (Audio->GetPlayCount(EPikeSound::SplashLure) < 1)
+		{
+			FailAndDone(TEXT("splash_lure missing after cast"));
+			return;
+		}
+		if (ALure* Lure = GetActiveLure())
+		{
+			const FVector Last = Audio->GetLastLocation(EPikeSound::SplashLure);
+			if (FVector::Dist(Last, Lure->GetActorLocation()) > 50.f)
+			{
+				// Allow slightly larger during settle.
+				if (FVector::Dist2D(Last, Lure->GetActorLocation()) > 80.f)
+				{
+					FailAndDone(TEXT("splash_lure location far from lure"));
+					return;
+				}
+			}
+		}
+		if (State == EFishingState::FishBiting || Audio->GetPlayCount(EPikeSound::BitePlop) >= 1)
+		{
+			if (State == EFishingState::FishBiting)
+			{
+				Server_ReelHold_Implementation();
+			}
+			Advance(3);
+		}
+		else if (Elapsed > 12.0)
+		{
+			FailAndDone(TEXT("bite timeout"));
+			return;
+		}
+		break;
+	}
+	case 3: // Hook + fight loops
+	{
+		if (State == EFishingState::FishBiting)
+		{
+			Server_ReelHold_Implementation();
+		}
+		if (State != EFishingState::Fighting && Elapsed < 3.0)
+		{
+			break;
+		}
+		if (State != EFishingState::Fighting)
+		{
+			FailAndDone(TEXT("expected Fighting after hook"));
+			return;
+		}
+		if (Audio->GetPlayCount(EPikeSound::HookSet) < 1)
+		{
+			FailAndDone(TEXT("hook_set missing"));
+			return;
+		}
+
+		bReelHeld = true;
+		Server_ReelHold_Implementation();
+		Advance(4);
+		break;
+	}
+	case 4: // Reel loop active
+	{
+		bReelHeld = true;
+		if (!Audio->IsLoopActive(EPikeSound::ReelLoop) && Elapsed < 1.0)
+		{
+			break;
+		}
+		if (!Audio->IsLoopActive(EPikeSound::ReelLoop))
+		{
+			FailAndDone(TEXT("reel_loop not active while reeling"));
+			return;
+		}
+		bReelHeld = false;
+		Server_ReelRelease_Implementation();
+		Advance(5);
+		break;
+	}
+	case 5: // Reel fades out
+	{
+		if (Audio->IsLoopActive(EPikeSound::ReelLoop) && Elapsed < 0.5)
+		{
+			break;
+		}
+		if (Audio->IsLoopActive(EPikeSound::ReelLoop))
+		{
+			FailAndDone(TEXT("reel_loop still active after release"));
+			return;
+		}
+
+		// Force high tension for creak.
+		FightTension = 0.9f;
+		FightSim.Tension = 0.9f;
+		Advance(6);
+		break;
+	}
+	case 6: // Creak on
+	{
+		if ((!Audio->IsLoopActive(EPikeSound::LineCreakLoop) || Audio->GetLoopVolume(EPikeSound::LineCreakLoop) <= 0.3f)
+			&& Elapsed < 1.0)
+		{
+			FightTension = 0.9f;
+			break;
+		}
+		if (!Audio->IsLoopActive(EPikeSound::LineCreakLoop) || Audio->GetLoopVolume(EPikeSound::LineCreakLoop) <= 0.3f)
+		{
+			FailAndDone(*FString::Printf(TEXT("line_creak inactive/vol=%.3f"), Audio->GetLoopVolume(EPikeSound::LineCreakLoop)));
+			return;
+		}
+		FightTension = 0.3f;
+		FightSim.Tension = 0.3f;
+		Advance(7);
+		break;
+	}
+	case 7: // Creak off
+	{
+		if (Audio->IsLoopActive(EPikeSound::LineCreakLoop) && Elapsed < 0.5)
+		{
+			break;
+		}
+		if (Audio->IsLoopActive(EPikeSound::LineCreakLoop))
+		{
+			FailAndDone(TEXT("line_creak still active at low tension"));
+			return;
+		}
+		AutoTestAudioOarBefore = Audio->GetPlayCount(EPikeSound::SplashBig); // reuse as splash-before
+		NetTest_ForceFishJump();
+		Advance(70);
+		break;
+	}
+	case 70: // Wait jump exit splash
+	{
+		if (Elapsed < 1.3)
+		{
+			break;
+		}
+		if (Audio->GetPlayCount(EPikeSound::SplashBig) < AutoTestAudioOarBefore + 2)
+		{
+			FailAndDone(*FString::Printf(TEXT("splash_big after jump got %u want >=%u"),
+				Audio->GetPlayCount(EPikeSound::SplashBig), AutoTestAudioOarBefore + 2));
+			return;
+		}
+		Advance(8);
+		break;
+	}
+	case 8: // Land + fanfare + thrash + sell + level + snap
+	{
+		NetTest_ForceLandCatch();
+		Advance(9);
+		break;
+	}
+	case 9:
+	{
+		if (State != EFishingState::CatchScreen && Elapsed < 2.0)
+		{
+			break;
+		}
+		if (Audio->GetPlayCount(EPikeSound::CatchFanfare) < 1)
+		{
+			FailAndDone(TEXT("catch_fanfare missing"));
+			return;
+		}
+		if (Audio->GetPlayCount(EPikeSound::FishThrash) < 1 && Elapsed < 1.5)
+		{
+			break;
+		}
+		if (Audio->GetPlayCount(EPikeSound::FishThrash) < 1)
+		{
+			FailAndDone(TEXT("fish_thrash missing"));
+			return;
+		}
+
+		const uint32 CoinBefore = Audio->GetPlayCount(EPikeSound::Coin);
+		Server_SellFish_Implementation();
+		if (Audio->GetPlayCount(EPikeSound::Coin) < CoinBefore + 1)
+		{
+			FailAndDone(TEXT("coin missing after sell"));
+			return;
+		}
+
+		// Level up sound (quest reward path uses GrantXp).
+		const uint32 LevelBefore = Audio->GetPlayCount(EPikeSound::LevelUp);
+		Profile->ApplyQuestReward(0, 100000);
+		if (Audio->GetPlayCount(EPikeSound::LevelUp) < LevelBefore + 1)
+		{
+			FailAndDone(TEXT("level_up missing"));
+			return;
+		}
+
+		// Line snap + ui_error
+		NetTest_CancelToIdle();
+		NetTest_ForceStartFight();
+		const uint32 SnapBefore = Audio->GetPlayCount(EPikeSound::LineSnap);
+		const uint32 ErrBefore = Audio->GetPlayCount(EPikeSound::UiError);
+		FinishFight(EFishingState::LineBroken, false, ELossReason::LineSnapped);
+		if (Audio->GetPlayCount(EPikeSound::LineSnap) < SnapBefore + 1)
+		{
+			FailAndDone(TEXT("line_snap missing"));
+			return;
+		}
+		if (Audio->GetPlayCount(EPikeSound::UiError) < ErrBefore + 1)
+		{
+			FailAndDone(TEXT("ui_error missing on snap"));
+			return;
+		}
+		NetTest_CancelToIdle();
+		Advance(10);
+		break;
+	}
+	case 10: // Footsteps
+	{
+		AutoTestAudioPawnStart = Char->GetActorLocation();
+		AutoTestAudioFootBefore =
+			Audio->GetPlayCount(EPikeSound::FootstepGrassA)
+			+ Audio->GetPlayCount(EPikeSound::FootstepGrassB)
+			+ Audio->GetPlayCount(EPikeSound::FootstepSand)
+			+ Audio->GetPlayCount(EPikeSound::FootstepWood);
+		Advance(11);
+		break;
+	}
+	case 11:
+	{
+		// Simulate ~10 m walk via velocity (footstep accum uses speed * dt).
+		if (UCharacterMovementComponent* Move = Char->GetCharacterMovement())
+		{
+			Move->Velocity = FVector(300.f, 0.f, 0.f);
+			Move->SetMovementMode(MOVE_Walking);
+		}
+		if (Elapsed < 3.5)
+		{
+			break;
+		}
+		if (UCharacterMovementComponent* Move = Char->GetCharacterMovement())
+		{
+			Move->Velocity = FVector::ZeroVector;
+		}
+		const uint32 FootNow =
+			Audio->GetPlayCount(EPikeSound::FootstepGrassA)
+			+ Audio->GetPlayCount(EPikeSound::FootstepGrassB)
+			+ Audio->GetPlayCount(EPikeSound::FootstepSand)
+			+ Audio->GetPlayCount(EPikeSound::FootstepWood);
+		const uint32 Delta = FootNow - AutoTestAudioFootBefore;
+		if (Delta < 5 || Delta > 8)
+		{
+			FailAndDone(*FString::Printf(TEXT("footsteps delta=%u want 5-7"), Delta));
+			return;
+		}
+
+		// Classification unit checks (dock = wood; near-water sand when DistWater<=300).
+		{
+			ABoatDock* Dock = ABoatDock::FindNearest(World, Char->GetActorLocation(), 50000.f);
+			if (Dock)
+			{
+				const FVector Deck = Dock->GetActorLocation() + FVector(0.f, 0.f, 10.f);
+				if (Audio->ClassifyFootstepAt(Deck) != EPikeSound::FootstepWood)
+				{
+					FailAndDone(TEXT("dock classify != wood"));
+					return;
+				}
+			}
+			const float WaterZ = ABoat::ResolveWaterSurfaceZ(World, FVector::ZeroVector);
+			// Walk the water rim until DistWater <= 300.
+			bool bSandOk = false;
+			for (float Y = 2000.f; Y <= 8000.f; Y += 100.f)
+			{
+				const FVector Probe(0.f, Y, WaterZ + 40.f);
+				if (Audio->GetDistanceToWaterCm(Probe) <= 300.f
+					&& Audio->ClassifyFootstepAt(Probe) == EPikeSound::FootstepSand)
+				{
+					bSandOk = true;
+					break;
+				}
+			}
+			if (!bSandOk)
+			{
+				FailAndDone(TEXT("sand classify not found near water rim"));
+				return;
+			}
+			const EPikeSound Mid = Audio->ClassifyFootstepAt(FVector(0.f, 0.f, WaterZ + 200.f));
+			if (Mid != EPikeSound::FootstepGrassA && Mid != EPikeSound::FootstepGrassB)
+			{
+				FailAndDone(TEXT("inland classify != grass"));
+				return;
+			}
+		}
+		Advance(12);
+		break;
+	}
+	case 12: // Ambience day/night/rain/menu/lake3
+	{
+		Audio->ForceAmbienceUpdate();
+		if (UTimeWeatherSubsystem* TW = UTimeWeatherSubsystem::Get(World))
+		{
+			if (ATimeWeatherActor* Actor = TW->GetActor())
+			{
+				Actor->DebugSetHour(12.f);
+				Actor->DebugSetWeather(FName(TEXT("clear")));
+			}
+		}
+		Advance(13);
+		break;
+	}
+	case 13:
+	{
+		if (Elapsed < 3.5)
+		{
+			break;
+		}
+		AutoTestAudioBirdsBeforeNight = Audio->GetLoopVolume(EPikeSound::AmbBirdsLoop);
+		const float Bus = Audio->GetMasterVolume() * Audio->GetAmbientVolume();
+		if (AutoTestAudioBirdsBeforeNight <= 0.2f * Bus)
+		{
+			FailAndDone(*FString::Printf(TEXT("birds day vol=%.3f"), AutoTestAudioBirdsBeforeNight));
+			return;
+		}
+		if (UTimeWeatherSubsystem* TW = UTimeWeatherSubsystem::Get(World))
+		{
+			if (ATimeWeatherActor* Actor = TW->GetActor())
+			{
+				Actor->DebugSetHour(23.f);
+			}
+		}
+		Advance(14);
+		break;
+	}
+	case 14: // Birds fade at night
+	{
+		if (Elapsed < 3.0)
+		{
+			break;
+		}
+		if (Audio->GetLoopVolume(EPikeSound::AmbBirdsLoop) >= 0.02f)
+		{
+			FailAndDone(*FString::Printf(TEXT("birds night vol=%.3f"), Audio->GetLoopVolume(EPikeSound::AmbBirdsLoop)));
+			return;
+		}
+		if (UTimeWeatherSubsystem* TW = UTimeWeatherSubsystem::Get(World))
+		{
+			if (ATimeWeatherActor* Actor = TW->GetActor())
+			{
+				Actor->DebugSetWeather(FName(TEXT("rain")));
+				Actor->DebugSetHour(12.f);
+			}
+		}
+		Advance(15);
+		break;
+	}
+	case 15: // Rain on
+	{
+		if (Elapsed < 3.0)
+		{
+			break;
+		}
+		const float Bus = Audio->GetMasterVolume() * Audio->GetAmbientVolume();
+		if (Audio->GetLoopVolume(EPikeSound::AmbRainLoop) <= 0.4f * Bus)
+		{
+			FailAndDone(*FString::Printf(TEXT("rain vol=%.3f (bus=%.3f)"), Audio->GetLoopVolume(EPikeSound::AmbRainLoop), Bus));
+			return;
+		}
+		if (UTimeWeatherSubsystem* TW = UTimeWeatherSubsystem::Get(World))
+		{
+			if (ATimeWeatherActor* Actor = TW->GetActor())
+			{
+				Actor->DebugSetWeather(FName(TEXT("clear")));
+			}
+		}
+		Advance(16);
+		break;
+	}
+	case 16: // Rain off + lake3 wind + menu damp
+	{
+		if (Elapsed < 3.0)
+		{
+			break;
+		}
+		if (Audio->GetLoopVolume(EPikeSound::AmbRainLoop) > 0.05f)
+		{
+			FailAndDone(TEXT("rain not faded after clear"));
+			return;
+		}
+
+		Audio->AutoTest_SetLakeIdOverride(FName(TEXT("lake_03")));
+		Audio->ForceAmbienceUpdate();
+		// Wind target raw 0.35*1.3=0.455 before bus; just ensure override path runs.
+		Audio->AutoTest_ClearLakeIdOverride();
+
+		Inventory->ToggleMenu();
+		Audio->ForceAmbienceUpdate();
+		const float WithMenu = Audio->GetLoopVolume(EPikeSound::AmbWindLoop);
+		Inventory->MenuClose();
+		Audio->ForceAmbienceUpdate();
+		const float NoMenu = Audio->GetLoopVolume(EPikeSound::AmbWindLoop);
+		if (NoMenu > KINDA_SMALL_NUMBER && WithMenu > NoMenu * 0.6f)
+		{
+			FailAndDone(*FString::Printf(TEXT("menu damp wind menu=%.3f open=%.3f"), WithMenu, NoMenu));
+			return;
+		}
+		Advance(17);
+		break;
+	}
+	case 17: // Boat motor + oar
+	{
+		UBoatRiderComponent* Rider = Char->FindComponentByClass<UBoatRiderComponent>();
+		if (!Rider)
+		{
+			FailAndDone(TEXT("no boat rider"));
+			return;
+		}
+
+		// Cleanup existing
+		if (Rider->Boat)
+		{
+			ABoat* B = Rider->Boat;
+			Rider->Boat = nullptr;
+			Rider->bOnBoat = false;
+			Char->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+			if (UCharacterMovementComponent* Move = Char->GetCharacterMovement())
+			{
+				Move->SetMovementMode(MOVE_Walking);
+			}
+			B->Destroy();
+		}
+
+		const FVector ApproxCenter(0.f, 9000.f, 0.f);
+		const float WaterZ = ABoat::ResolveWaterSurfaceZ(World, ApproxCenter);
+		float ShoreY = 3500.f;
+		for (float Y = 9000.f; Y > 500.f; Y -= 50.f)
+		{
+			if (!ABoat::IsWaterAt(World, FVector2D(0.f, Y), WaterZ))
+			{
+				ShoreY = Y + 50.f;
+				break;
+			}
+		}
+		ABoatDock* Dock = World->SpawnActor<ABoatDock>(
+			ABoatDock::StaticClass(), FVector(0.f, ShoreY, WaterZ), FRotator(0.f, 90.f, 0.f));
+		if (!Dock)
+		{
+			FailAndDone(TEXT("dock spawn"));
+			return;
+		}
+		Char->SetActorLocation(Dock->GetActorLocation());
+		Inventory->EnsureStarters();
+		Inventory->GrantItem(FName(TEXT("boat_motor")), false);
+		Inventory->EquipItem(FName(TEXT("boat_motor")));
+		Rider->Server_ToggleBoat_Implementation();
+		ABoat* Boat = Rider->GetBoat();
+		if (!Rider->IsOnBoat() || !Boat)
+		{
+			FailAndDone(TEXT("motor boat board failed"));
+			return;
+		}
+		Boat->Speed = 0.f;
+		Boat->GetSimStateMutable().Speed = 0.f;
+		Advance(18);
+		break;
+	}
+	case 18:
+	{
+		if (!Audio->IsLoopActive(EPikeSound::BoatMotorLoop) && Elapsed < 1.0)
+		{
+			break;
+		}
+		if (!Audio->IsLoopActive(EPikeSound::BoatMotorLoop))
+		{
+			FailAndDone(TEXT("boat_motor loop missing"));
+			return;
+		}
+		AutoTestAudioMotorVolAtRest = Audio->GetLoopVolume(EPikeSound::BoatMotorLoop);
+		if (UBoatRiderComponent* Rider = Char->FindComponentByClass<UBoatRiderComponent>())
+		{
+			if (ABoat* Boat = Rider->GetBoat())
+			{
+				Boat->Speed = 800.f;
+				Boat->GetSimStateMutable().Speed = 800.f;
+			}
+		}
+		Advance(19);
+		break;
+	}
+	case 19:
+	{
+		if (Elapsed < 0.3)
+		{
+			break;
+		}
+		const float FastVol = Audio->GetLoopVolume(EPikeSound::BoatMotorLoop);
+		if (FastVol <= AutoTestAudioMotorVolAtRest)
+		{
+			FailAndDone(*FString::Printf(TEXT("motor vol did not rise rest=%.3f fast=%.3f"),
+				AutoTestAudioMotorVolAtRest, FastVol));
+			return;
+		}
+
+		// Switch to rowboat for oar splash
+		if (UBoatRiderComponent* Rider = Char->FindComponentByClass<UBoatRiderComponent>())
+		{
+			if (ABoat* Boat = Rider->GetBoat())
+			{
+				Rider->Boat = nullptr;
+				Rider->bOnBoat = false;
+				Char->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+				if (UCharacterMovementComponent* Move = Char->GetCharacterMovement())
+				{
+					Move->SetMovementMode(MOVE_Walking);
+				}
+				Boat->Destroy();
+			}
+			Inventory->GrantItem(FName(TEXT("boat_rowboat")), false);
+			Inventory->EquipItem(FName(TEXT("boat_rowboat")));
+			Rider->Server_ToggleBoat_Implementation();
+			if (ABoat* Row = Rider->GetBoat())
+			{
+				Row->Speed = 200.f;
+				Row->GetSimStateMutable().Speed = 200.f;
+			}
+		}
+		AutoTestAudioOarBefore = Audio->GetPlayCount(EPikeSound::OarSplash);
+		Advance(20);
+		break;
+	}
+	case 20:
+	{
+		if (Elapsed < 4.0)
+		{
+			if (UBoatRiderComponent* Rider = Char->FindComponentByClass<UBoatRiderComponent>())
+			{
+				if (ABoat* Row = Rider->GetBoat())
+				{
+					Row->Speed = 200.f;
+				}
+			}
+			break;
+		}
+		if (Audio->GetPlayCount(EPikeSound::OarSplash) <= AutoTestAudioOarBefore)
+		{
+			FailAndDone(TEXT("oar_splash did not increase"));
+			return;
+		}
+		// Cleanup boat
+		if (UBoatRiderComponent* Rider = Char->FindComponentByClass<UBoatRiderComponent>())
+		{
+			if (ABoat* B = Rider->GetBoat())
+			{
+				Rider->Boat = nullptr;
+				Rider->bOnBoat = false;
+				Char->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+				if (UCharacterMovementComponent* Move = Char->GetCharacterMovement())
+				{
+					Move->SetMovementMode(MOVE_Walking);
+				}
+				B->Destroy();
+			}
+		}
+		Advance(21);
+		break;
+	}
+	case 21: // SFX volume 0
+	{
+		Audio->SetSfxVolume(0.f);
+		Audio->Play2D(EPikeSound::UiClick, 1.f, 1.f); // UI bus — not sfx
+		Audio->Play2D(EPikeSound::HookSet, 1.f, 1.f);
+		if (Audio->GetLastVolume(EPikeSound::HookSet) > KINDA_SMALL_NUMBER)
+		{
+			FailAndDone(*FString::Printf(TEXT("sfx=0 but hook lastVol=%.3f"), Audio->GetLastVolume(EPikeSound::HookSet)));
+			return;
+		}
+		Audio->SetSfxVolume(0.9f);
+		Advance(22);
+		break;
+	}
+	case 22:
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: AUDIO OK"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		break;
+	}
+	default:
+		FailAndDone(TEXT("bad audio phase"));
+		break;
+	}
+}
+
 void UFishingComponent::AutoTest_RunUIKit()
 {
 	bool bOk = true;
@@ -13381,6 +14152,25 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestHandsQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running FP hands / view bob checks"));
 					AutoTest_RunHands();
+				}
+			}
+			else if (AutoTestMode == 59)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestAudioQueued)
+					{
+						bAutoTestAudioQueued = true;
+						AutoTestAudioPhase = 0;
+						AutoTestAudioPhaseStart = WorldTime;
+						bAutoTestShortBiteWait = true;
+						bAutoTestForceFishJumps = true;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running audio checks"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickAudio(DeltaTime);
+					}
 				}
 			}
 			else

@@ -234,6 +234,9 @@ private:
 	bool bObsFishVisualSeen = false;
 	bool bObsRodBendSeen = false;
 	bool bObsFishJumpSeen = false;
+	bool bObsSplashLureSeen = false;
+	bool bObsSplashBigSeen = false;
+	bool bObsUiOpenForbidden = false;
 	bool bHostForcedJump = false;
 	TWeakObjectPtr<AFishVisual> TrackedFisherFishVisual;
 

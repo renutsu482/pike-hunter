@@ -1,6 +1,7 @@
 // Pike Hunter - the lure (bait) actor thrown by the player.
 
 #include "Fishing/Lure.h"
+#include "Audio/PikeAudioSubsystem.h"
 #include "Fishing/FishingTypes.h"
 #include "Fishing/FishingWater.h"
 #include "Components/SphereComponent.h"
@@ -223,6 +224,12 @@ void ALure::EnterWater(AFishingWater* Water)
 
 	UE_LOG(LogPikeFishing, Log, TEXT("Lure '%s' entered water '%s' at %s"), *GetName(), *Water->GetName(), *NewLocation.ToCompactString());
 	OnLureEnteredWater.Broadcast();
+
+	// Authority path (OnRep does not fire on the server / listen-server owner).
+	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+	{
+		Audio->PlayAt(EPikeSound::SplashLure, NewLocation, 1.f, 1.f);
+	}
 }
 
 void ALure::SetBiting(bool bInBiting)
@@ -363,6 +370,10 @@ void ALure::OnRep_bInWater()
 		WaterSurfaceZ = GetActorLocation().Z;
 		WaterBobTime = 0.f;
 		SetActorTickEnabled(true);
+		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+		{
+			Audio->PlayAt(EPikeSound::SplashLure, GetActorLocation(), 1.f, 1.f);
+		}
 	}
 }
 

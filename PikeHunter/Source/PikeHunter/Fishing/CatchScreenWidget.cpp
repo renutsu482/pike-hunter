@@ -1,6 +1,7 @@
 // Pike Hunter - catch decision card.
 
 #include "Fishing/CatchScreenWidget.h"
+#include "Audio/PikeAudioSubsystem.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Fishing/FishData.h"
 #include "Fishing/FishSpeciesCatalog.h"
@@ -509,6 +510,7 @@ void UCatchScreenWidget::TickCard(float DeltaTime)
 		PhaseElapsed = 0.f;
 		bContentBound = false;
 		SelectedRow = 0;
+		// catch_fanfare is played from Multicast LandSplash (works under -nullrhi).
 	}
 	else if (!bCatch && bWasCatchScreen
 		&& (Phase == ECatchCardPhase::Open || Phase == ECatchCardPhase::Entering))

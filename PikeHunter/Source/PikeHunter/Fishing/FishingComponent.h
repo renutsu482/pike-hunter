@@ -596,6 +596,9 @@ protected:
 	/** Auto-test mode 58: FP gloved hands, hidden Manny arms, view bob (Lvl_Lake01). */
 	void AutoTest_RunHands();
 
+	/** Auto-test mode 59: audio subsystem counters / loops / ambience / boat (Lvl_Lake01). */
+	void AutoTest_TickAudio(float DeltaTime);
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -752,6 +755,7 @@ protected:
 	bool bAutoTestCatchCardQueued = false;
 	bool bAutoTestMenuUIQueued = false;
 	bool bAutoTestHandsQueued = false;
+	bool bAutoTestAudioQueued = false;
 	bool bAutoTestModernFightQueued = false;
 	/** Mode 54 phase machine. */
 	int32 AutoTestRealInputPhase = 0;
@@ -771,6 +775,14 @@ protected:
 	bool bAutoTestQuestQueued = false;
 	bool bAutoTestJournalQueued = false;
 	bool bAutoTestLakeWeatherQueued = false;
+	/** Mode 59 phase machine. */
+	int32 AutoTestAudioPhase = 0;
+	double AutoTestAudioPhaseStart = 0.0;
+	FVector AutoTestAudioPawnStart = FVector::ZeroVector;
+	uint32 AutoTestAudioFootBefore = 0;
+	uint32 AutoTestAudioOarBefore = 0;
+	float AutoTestAudioMotorVolAtRest = 0.f;
+	float AutoTestAudioBirdsBeforeNight = 0.f;
 	/** Advances SelectSpeciesForBite RNG seed during mode 30/38/39 sample loops. */
 	int32 AutoTestSpecies5LivePickIndex = 0;
 	float AutoTestLogAccumulator = 0.f;
