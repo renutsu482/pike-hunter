@@ -1,7 +1,7 @@
 # STATUS: Pike Hunter
 
-Son güncelleme: 2026-11-24
-**Mevcut faz: Recep'in ilk oynanış testi sonrası düzeltme programı (Faz 7–13, bkz. `docs/POLISH_PLAN.md`): Faz 7 (balık tutma hissi) ve 8.1 (dünya çarpışma) bitti, sırada Faz 9 (arayüz tasarımı). Faz 0–6 kodu bitti (2026-11-30).**
+Son güncelleme: 2026-12-03
+**Mevcut faz: Recep'in ilk oynanış testi sonrası düzeltme programı (Faz 7–13, bkz. `docs/POLISH_PLAN.md`). Bitti: Faz 7 (balık tutma hissi), 8.1 (dünya çarpışma), 9 (UI kit, HUD, Tab menü, yakalama kartı), 10 (eller/olta/yem), 11.1 (balık modelleri v2), 12.1–12.2 (ana menü, lobi, çok oyunculu oda), 13.1 (ses: 27 sentezlenmiş ses). Sürüyor: 12.3 menü yerleşim düzeltmesi (Cursor), dünya gerçekçiliği (CC0 PBR zemin + tahta iskele bitti, 2026-12-03). Sırada: su altı penceresi, su gölgelendiricisi, grafik ayarları, Steam yapılandırması.**
 
 ## Faz 0 özeti (bitti)
 Bitti ölçütü (GDD): boş sahnede yürüyen/bakan karakter, 60 FPS, repo hazır. Üçü de sağlandı.
