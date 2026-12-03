@@ -70,6 +70,7 @@ protected:
 
 	float FlopTime = 0.f;
 	float FlopAmplitudeDeg = 8.f;
+	float SwimWiggleTime = 0.f;
 
 	bool bReleasing = false;
 	float ReleaseElapsed = 0.f;

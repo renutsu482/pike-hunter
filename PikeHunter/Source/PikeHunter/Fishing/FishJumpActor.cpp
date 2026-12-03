@@ -3,6 +3,7 @@
 #include "Fishing/FishJumpActor.h"
 #include "Audio/PikeAudioSubsystem.h"
 #include "Fishing/CatchEffects.h"
+#include "Fishing/FishSwimWiggle.h"
 #include "Fishing/FishVisual.h"
 #include "Fishing/FishingTypes.h"
 #include "Components/StaticMeshComponent.h"
@@ -91,8 +92,14 @@ void AFishJumpActor::Tick(float DeltaSeconds)
 
 	const float NosePitch = FMath::Lerp(35.f, -35.f, T);
 	const float Wiggle = 15.f * FMath::Sin(Elapsed * 22.f);
+	SwimWiggleTime += DeltaSeconds;
 	SetActorLocation(Loc);
 	SetActorRotation(FRotator(NosePitch, YawDeg + Wiggle, Wiggle * 0.4f));
+	if (FishMesh)
+	{
+		// Thrash wiggle layered on the arc rotation (one relative rotation / frame).
+		FishMesh->SetRelativeRotation(FishSwimWiggle::Compute(SwimWiggleTime, 1.f, 2.0f));
+	}
 
 	if (!bExitSplashDone && T >= 0.85f)
 	{

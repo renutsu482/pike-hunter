@@ -17,6 +17,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Lake/LakeCatalog.h"
+#include "Fishing/UnderwaterSettings.h"
 #include "Net/PikeSessionSubsystem.h"
 #include "UI/PikeUITheme.h"
 #include "UI/PikeWidgets.h"
@@ -448,6 +449,59 @@ TSharedRef<SWidget> UMainMenuWidget::MakeSettingRow(const FText& Label, float Va
 		];
 }
 
+TSharedRef<SWidget> UMainMenuWidget::MakeUnderwaterViewRow()
+{
+	const EUnderwaterViewMode Current = FPikeUnderwaterSettings::Get();
+	auto MakeOpt = [this, Current](EUnderwaterViewMode Mode, const FText& Label) -> TSharedRef<SWidget>
+	{
+		const bool bOn = Current == Mode;
+		return SNew(SBox)
+			.Padding(FMargin(0.f, 0.f, FPikeUITheme::Scaled(8.f), 0.f))
+			[
+				SNew(SPikeMenuButton)
+				.Icon(NAME_None)
+				.Label(Label)
+				.bSelected(bOn)
+				.OnClicked_Lambda([this, Mode]()
+				{
+					FPikeUnderwaterSettings::Set(Mode);
+					PlayUiSound(static_cast<uint8>(EPikeSound::UiClick));
+					RefreshScreen();
+				})
+			];
+	};
+
+	return SNew(SBox)
+		.MinDesiredHeight(FPikeUITheme::Scaled(52.f))
+		.Padding(FMargin(0.f, 0.f, 0.f, FPikeUITheme::Scaled(8.f)))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+				.WidthOverride(FPikeUITheme::Scaled(180.f))
+				[
+					SNew(STextBlock)
+					.Text(NSLOCTEXT("PikeUI", "UnderwaterView", "Underwater view:"))
+					.Font(FPikeUITheme::FontBody(FPikeUITheme::BodyPx))
+					.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				MakeOpt(EUnderwaterViewMode::Off, NSLOCTEXT("PikeUI", "UwOff", "Off"))
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				MakeOpt(EUnderwaterViewMode::Corner, NSLOCTEXT("PikeUI", "UwCorner", "Corner"))
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				MakeOpt(EUnderwaterViewMode::FullscreenFlash, NSLOCTEXT("PikeUI", "UwFlash", "Fullscreen flash"))
+			]
+		];
+}
+
 TSharedRef<SWidget> UMainMenuWidget::MakeControlRow(const FText& Action, const FText& Keyboard, const FText& Gamepad)
 {
 	return SNew(SBox)
@@ -553,6 +607,10 @@ TSharedRef<SWidget> UMainMenuWidget::BuildSettingsScreen()
 		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolUi", "Interface"), Ui, 1)]
 		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolSfx", "Effects"), Sfx, 2)]
 		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolAmb", "Ambience"), Amb, 3)]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(8.f), 0.f, 0.f)
+		[
+			MakeUnderwaterViewRow()
+		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(12.f), 0.f, 0.f)
 		[
 			SNew(SPikePanel).Padding(FMargin(FPikeUITheme::Scaled(16.f)))
@@ -636,7 +694,7 @@ TSharedRef<SWidget> UMainMenuWidget::MakeLakeCard(FName LakeId, int32 AllowedLev
 
 	return SNew(SBox)
 		.WidthOverride(FPikeUITheme::Scaled(200.f))
-		.HeightOverride(FPikeUITheme::Scaled(96.f))
+		.HeightOverride(FPikeUITheme::Scaled(100.f))
 		.Padding(FMargin(0.f, 0.f, FPikeUITheme::Scaled(12.f), 0.f))
 		[
 			SNew(SPikeMenuCard)
@@ -647,7 +705,7 @@ TSharedRef<SWidget> UMainMenuWidget::MakeLakeCard(FName LakeId, int32 AllowedLev
 			.bSelected(bSelected)
 			.bDimmed(bLocked)
 			.CardWidth1080(200.f)
-			.CardHeight1080(96.f)
+			.CardHeight1080(100.f)
 			.OnClicked_Lambda([this, LakeId, bLocked, bForLobby]()
 			{
 				if (bLocked) { PlayUiSound(static_cast<uint8>(EPikeSound::UiError)); return; }
@@ -1024,6 +1082,10 @@ TSharedRef<SWidget> UMainMenuWidget::BuildPauseScreen()
 					}
 					RemoveFromParent();
 				})
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(10.f))
+		[
+			MakeUnderwaterViewRow()
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(10.f))
 		[

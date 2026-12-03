@@ -10,6 +10,7 @@
 #include "Net/PikeSessionSubsystem.h"
 #include "Fishing/CatchEffects.h"
 #include "Fishing/CatchScreenWidget.h"
+#include "Fishing/FishApproachVisual.h"
 #include "Fishing/FishData.h"
 #include "Fishing/FishJumpActor.h"
 #include "Fishing/FishSpeciesCatalog.h"
@@ -21,6 +22,8 @@
 #include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
 #include "Fishing/RodBendComponent.h"
+#include "Fishing/UnderwaterSettings.h"
+#include "Fishing/UnderwaterView.h"
 #include "Boats/Boat.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/EquipmentTypes.h"
@@ -182,6 +185,15 @@ void FStageShotTool::ClearSceneResidue(UFishingComponent* Fish, APikeHunterChara
 		{
 			It->Destroy();
 		}
+		for (TActorIterator<AFishApproachVisual> It(World); It; ++It)
+		{
+			It->Destroy();
+		}
+	}
+	if (UUnderwaterViewComponent* UW = Char->GetUnderwaterView())
+	{
+		UW->ForceShowForShot(false);
+		UW->DestroyApproachFish();
 	}
 
 	if (UCatchEffectsComponent* Fx = Char->GetCatchEffects())
@@ -1077,8 +1089,11 @@ bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharac
 		{
 			Char->ClosePauseCard();
 		}
-		Go(EStep::WriteReport);
+		Go(EStep::UnderwaterApproach);
 		break;
+	case EStep::UnderwaterApproach: Go(EStep::UnderwaterBite); break;
+	case EStep::UnderwaterBite: Go(EStep::UnderwaterFight); break;
+	case EStep::UnderwaterFight: Go(EStep::WriteReport); break;
 	default:
 		Go(EStep::WriteReport);
 		break;
@@ -1173,13 +1188,30 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			|| Step == EStep::HudPromptIdle || Step == EStep::CastPower || Step == EStep::HudCoinGain
 			|| Step == EStep::LevelUp || Step == EStep::RewardToast || Step == EStep::QuestToast
 			|| Step == EStep::HandsIdle || Step == EStep::LookDown || Step == EStep::Hands720
-			|| Step == EStep::PauseCard)
+			|| Step == EStep::PauseCard
+			|| Step == EStep::UnderwaterApproach || Step == EStep::UnderwaterBite || Step == EStep::UnderwaterFight
+			|| Step == EStep::WriteReport)
 		{
 			Fish->NetTest_CancelToIdle();
 		}
 		if (Step == EStep::PauseCard && Char)
 		{
 			Char->ClosePauseCard();
+		}
+		if (Char)
+		{
+			if (UUnderwaterViewComponent* UW = Char->GetUnderwaterView())
+			{
+				if (Step == EStep::WriteReport || Step == EStep::UnderwaterApproach
+					|| Step == EStep::UnderwaterBite || Step == EStep::UnderwaterFight)
+				{
+					UW->ForceShowForShot(false);
+					if (Step == EStep::WriteReport)
+					{
+						UW->DestroyApproachFish();
+					}
+				}
+			}
 		}
 		BeginPhase(EPhase::WaitCleanup);
 		break;
@@ -1807,6 +1839,106 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			ReadyNote = bReadyOk
 				? TEXT("pause card open (Resume / Main menu / Quit)")
 				: TEXT("pause card missing");
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::UnderwaterApproach:
+		{
+			ShotName = TEXT("s35_underwater_approach");
+			if (Char->IsPauseCardOpen())
+			{
+				Char->ClosePauseCard();
+			}
+			FPikeUnderwaterSettings::SetPersistToDisk(false);
+			FPikeUnderwaterSettings::Set(EUnderwaterViewMode::Corner);
+			FaceLake(Char, -12.f);
+			Fish->NetTest_StageLureInFront(900.f, 0.f, false);
+			UUnderwaterViewComponent* UW = Char->GetUnderwaterView();
+			ALure* Lure = Fish->GetActiveLure();
+			bReadyOk = UW && Lure && Lure->bInWater;
+			if (bReadyOk)
+			{
+				AFishApproachVisual* Approach = UW->EnsureApproachFish(FName(TEXT("pike")), 70.f, Lure->GetActorLocation());
+				if (Approach)
+				{
+					Approach->ForcePhase(EFishApproachPhase::Inspect, 0.4f);
+					Approach->Tick(0.016f);
+				}
+				UW->ForceShowForShot(true);
+				for (int32 i = 0; i < 8; ++i)
+				{
+					UW->TickComponent(0.033f, LEVELTICK_All, nullptr);
+				}
+				bReadyOk = Approach != nullptr && UW->IsCaptureActive();
+			}
+			ReadyNote = bReadyOk
+				? TEXT("underwater PiP + approach fish near lure")
+				: TEXT("underwater approach staging failed");
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::UnderwaterBite:
+		{
+			ShotName = TEXT("s36_underwater_bite");
+			FPikeUnderwaterSettings::SetPersistToDisk(false);
+			FPikeUnderwaterSettings::Set(EUnderwaterViewMode::Corner);
+			FaceLake(Char, -12.f);
+			Fish->NetTest_StageLureInFront(900.f, 0.f, false);
+			UUnderwaterViewComponent* UW = Char->GetUnderwaterView();
+			ALure* Lure = Fish->GetActiveLure();
+			bReadyOk = UW && Lure;
+			if (bReadyOk)
+			{
+				AFishApproachVisual* Approach = UW->EnsureApproachFish(FName(TEXT("pike")), 85.f, Lure->GetActorLocation());
+				if (Approach)
+				{
+					Approach->ForcePhase(EFishApproachPhase::Strike, 0.25f);
+					Approach->Tick(0.2f);
+					Approach->NotifyBiteStart();
+					Approach->ForcePhase(EFishApproachPhase::Shake, 0.15f);
+					Approach->Tick(0.016f);
+				}
+				UW->ForceShowForShot(true);
+				for (int32 i = 0; i < 8; ++i)
+				{
+					UW->TickComponent(0.033f, LEVELTICK_All, nullptr);
+				}
+				bReadyOk = Approach && Approach->GetPhase() == EFishApproachPhase::Shake;
+			}
+			ReadyNote = bReadyOk
+				? TEXT("underwater bite / swallow frame")
+				: TEXT("underwater bite staging failed");
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::UnderwaterFight:
+		{
+			ShotName = TEXT("s37_underwater_fight");
+			FPikeUnderwaterSettings::SetPersistToDisk(false);
+			FPikeUnderwaterSettings::Set(EUnderwaterViewMode::Corner);
+			FaceLake(Char, -10.f);
+			StageFightScene(Fish, Char, 0.72f, 0.f);
+			UUnderwaterViewComponent* UW = Char->GetUnderwaterView();
+			ALure* Lure = Fish->GetActiveLure();
+			bReadyOk = UW && Lure && Fish->GetState() == EFishingState::Fighting;
+			if (bReadyOk)
+			{
+				AFishApproachVisual* Approach = UW->EnsureApproachFish(FName(TEXT("pike")), 95.f, Lure->GetActorLocation());
+				if (Approach)
+				{
+					Approach->BeginFightHold(Lure->GetActorLocation());
+					Approach->SetFightMotion(0.72f, 1.f);
+				}
+				UW->ForceShowForShot(true);
+				for (int32 i = 0; i < 8; ++i)
+				{
+					UW->TickComponent(0.033f, LEVELTICK_All, nullptr);
+				}
+				bReadyOk = UW->IsCaptureActive();
+			}
+			ReadyNote = bReadyOk
+				? TEXT("underwater fight PiP open")
+				: TEXT("underwater fight staging failed");
 			LogReady(ShotName, bReadyOk, ReadyNote);
 			break;
 		}

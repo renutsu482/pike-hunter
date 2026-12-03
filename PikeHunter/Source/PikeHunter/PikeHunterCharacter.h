@@ -22,6 +22,7 @@ class UMainMenuWidget;
 class UPlayerProfileComponent;
 class UQuestComponent;
 class URodBendComponent;
+class UUnderwaterViewComponent;
 enum class ETournamentRewardKind : uint8;
 struct FInputActionValue;
 
@@ -86,6 +87,10 @@ class APikeHunterCharacter : public ACharacter
 	/** Local fishing line from rod tip to lure. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Visuals", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UFishingLineComponent> FishingLineComponent;
+
+	/** Local underwater PiP capture (owner only; no replication). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Visuals", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UUnderwaterViewComponent> UnderwaterView;
 
 protected:
 
@@ -214,9 +219,6 @@ protected:
 	/** Applies EditAnywhere relative transforms to rod/cap attachments. */
 	void ApplyVisualAttachTransforms();
 
-	/** True when the local inventory menu is open (blocks gameplay input). */
-	bool IsInventoryMenuOpen() const;
-
 	/** Called from Input Actions for movement input */
 	void MoveInput(const FInputActionValue& Value);
 
@@ -281,6 +283,8 @@ public:
 	UCatchEffectsComponent* GetCatchEffects() const { return CatchEffects; }
 	UStaticMeshComponent* GetCapMesh() const { return CapMesh; }
 	UFishingLineComponent* GetFishingLineComponent() const { return FishingLineComponent; }
+	UFishingComponent* GetFishingComponent() const { return FishingComponent; }
+	UUnderwaterViewComponent* GetUnderwaterView() const { return UnderwaterView; }
 
 	/** Active rod tip for the local viewer (FP if locally controlled, else TP). */
 	FVector GetActiveRodTipWorldLocation() const;
@@ -297,6 +301,9 @@ public:
 
 	/** True while the Esc pause card is open (does not pause simulation). */
 	bool IsPauseCardOpen() const { return PauseCard != nullptr; }
+
+	/** True when Tab inventory or pause card is open (blocks gameplay input / PiP). */
+	bool IsInventoryMenuOpen() const;
 
 	void OpenPauseCard();
 	void ClosePauseCard();

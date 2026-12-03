@@ -98,6 +98,7 @@ private:
 	TSharedRef<SWidget> MakeLakeCard(FName LakeId, int32 AllowedLevel, bool bForLobby);
 	TSharedRef<SWidget> MakeLobbySlot(const FLobbySlot& LobbySlot);
 	TSharedRef<SWidget> MakeSettingRow(const FText& Label, float Value, int32 Bus);
+	TSharedRef<SWidget> MakeUnderwaterViewRow();
 	TSharedRef<SWidget> MakeControlRow(const FText& Action, const FText& Keyboard, const FText& Gamepad);
 
 	void RefreshScreen();

@@ -107,6 +107,17 @@ public:
 	UFUNCTION(BlueprintPure, Category="Visuals")
 	AFishVisual* GetActiveCaughtFish() const { return ActiveCaughtFish; }
 
+	/** Active bite/fight species id for local visuals (authority; empty on remote clients). */
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	FName GetVisualSpeciesId() const;
+
+	/** Approximate length for local approach/fight fish (authority). */
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	float GetVisualLengthCm() const;
+
+	/** Bite-wait timer remaining (authority); -1 when inactive. */
+	float GetBiteWaitRemainingSeconds() const;
+
 	/**
 	 * True when a cast can start (Idle, and if aboard a boat then |speed| <= 60 cm/s).
 	 * Does not mutate state; Server_StartCharge enforces the same rule.
@@ -599,6 +610,9 @@ protected:
 	/** Auto-test mode 59: audio subsystem counters / loops / ambience / boat (Lvl_Lake01). */
 	void AutoTest_TickAudio(float DeltaTime);
 
+	/** Auto-test mode 61: underwater PiP, approach phases, capture limits (Lvl_Lake01). */
+	void AutoTest_RunUnderwater();
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -756,6 +770,7 @@ protected:
 	bool bAutoTestMenuUIQueued = false;
 	bool bAutoTestHandsQueued = false;
 	bool bAutoTestAudioQueued = false;
+	bool bAutoTestUnderwaterQueued = false;
 	bool bAutoTestModernFightQueued = false;
 	/** Mode 54 phase machine. */
 	int32 AutoTestRealInputPhase = 0;

@@ -943,7 +943,8 @@ void SPikeMenuCard::Construct(const FArguments& InArgs)
 							.Font(FPikeUITheme::FontIcon(42.f))
 							.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.18f)))
 						]
-						+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom)
+						+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
+						.Padding(FMargin(0.f, FPikeUITheme::Scaled(2.f), 0.f, 0.f))
 						[
 							SAssignNew(TitleText, STextBlock)
 							.Text(InArgs._Title)
@@ -974,18 +975,20 @@ void SPikeMenuCard::Construct(const FArguments& InArgs)
 					]
 				]
 				+ SOverlay::Slot()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Top)
+				.Padding(FMargin(0.f, FPikeUITheme::Scaled(4.f), FPikeUITheme::Scaled(4.f), 0.f))
 				[
 					SAssignNew(LockOverlay, SBorder)
 					.BorderImage(&FPikeUITheme::WhiteBrush())
-					.BorderBackgroundColor(FSlateColor(FLinearColor(0.f, 0.f, 0.f, 0.55f)))
+					.BorderBackgroundColor(FSlateColor(FLinearColor(0.f, 0.f, 0.f, 0.0f)))
 					.Visibility(EVisibility::Collapsed)
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
+					.Padding(FMargin(0.f))
 					[
 						SNew(STextBlock)
 						.Text(FPikeUITheme::IconGlyph(FName(TEXT("lock"))))
-						.Font(FPikeUITheme::FontIcon(28.f))
-						.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+						.Font(FPikeUITheme::FontIcon(20.f))
+						.ColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()))
 					]
 				]
 			]
@@ -1026,7 +1029,8 @@ void SPikeMenuCard::SetBadge(EBadge InBadge, const FText& InLabel)
 		Col = FPikeUITheme::Success();
 		break;
 	case EBadge::Locked:
-		Icon = FName(TEXT("lock"));
+		// Corner lock icon is separate; badge row shows level text only.
+		Icon = NAME_None;
 		Col = FPikeUITheme::Warning();
 		break;
 	case EBadge::Price:
@@ -1095,7 +1099,20 @@ void SPikeMenuCard::RefreshChrome()
 	{
 		Bg = FLinearColor(FPikeUITheme::Accent().R, FPikeUITheme::Accent().G, FPikeUITheme::Accent().B, 0.22f);
 	}
+	if (bDimmed)
+	{
+		Bg.A *= 0.5f;
+	}
 	Root->SetBorderBackgroundColor(FSlateColor(Bg));
+	if (IconText.IsValid())
+	{
+		IconText->SetColorAndOpacity(FSlateColor(FLinearColor(1.f, 1.f, 1.f, bDimmed ? 0.09f : 0.18f)));
+	}
+	if (TitleText.IsValid())
+	{
+		// Keep lake/item names bright even when the card chrome is dimmed.
+		TitleText->SetColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()));
+	}
 	SelectScale = bSelected ? 1.03f : (bHovered ? 1.01f : 1.f);
 	SetRenderTransform(FSlateRenderTransform(SelectScale));
 	SetRenderTransformPivot(FVector2D(0.5f, 0.5f));

@@ -1,6 +1,7 @@
 // Pike Hunter - replicated visual for a landed fish.
 
 #include "Fishing/FishVisual.h"
+#include "Fishing/FishSwimWiggle.h"
 #include "Fishing/FishingTypes.h"
 #include "Fishing/FishingWater.h"
 #include "Components/StaticMeshComponent.h"
@@ -173,11 +174,16 @@ void AFishVisual::Tick(float DeltaSeconds)
 		return;
 	}
 
-	// Soft flop: ±8° roll at 3 Hz, amplitude decays over ~4 seconds.
+	// Soft flop on the actor + mesh-relative swim wiggle (one SetRelativeRotation / frame).
 	FlopTime += DeltaSeconds;
+	SwimWiggleTime += DeltaSeconds;
 	const float Damp = FMath::Clamp(1.f - FlopTime / 4.f, 0.f, 1.f);
 	const float RollOffset = FlopAmplitudeDeg * Damp * FMath::Sin(2.f * PI * 3.f * FlopTime);
 	FRotator FlopRot = RestRotation;
 	FlopRot.Roll += RollOffset;
 	SetActorRotation(FlopRot);
+	if (FishMesh)
+	{
+		FishMesh->SetRelativeRotation(FishSwimWiggle::Compute(SwimWiggleTime, 0.35f * Damp + 0.15f, 0.7f));
+	}
 }

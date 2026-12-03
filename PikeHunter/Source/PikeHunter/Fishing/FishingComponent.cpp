@@ -17,6 +17,7 @@
 #include "Fishing/CatchScreenWidget.h"
 #include "Fishing/FishActivity.h"
 #include "Fishing/FishData.h"
+#include "Fishing/FishApproachVisual.h"
 #include "Fishing/FishJumpActor.h"
 #include "Fishing/FishSpeciesCatalog.h"
 #include "Fishing/FishVisual.h"
@@ -29,6 +30,8 @@
 #include "Fishing/Lure.h"
 #include "Fishing/RodBendComponent.h"
 #include "Fishing/StageShotTool.h"
+#include "Fishing/UnderwaterSettings.h"
+#include "Fishing/UnderwaterView.h"
 #include "PikeHunterCharacter.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerInput.h"
@@ -273,6 +276,44 @@ float UFishingComponent::GetCastPower01() const
 		return 0.f;
 	}
 	return ComputeChargeAlpha();
+}
+
+FName UFishingComponent::GetVisualSpeciesId() const
+{
+	if (ActiveFishData)
+	{
+		return ActiveFishData->SpeciesId;
+	}
+	if (State == EFishingState::CatchScreen || State == EFishingState::Landed)
+	{
+		return LastCatch.SpeciesId;
+	}
+	return NAME_None;
+}
+
+float UFishingComponent::GetVisualLengthCm() const
+{
+	if (State == EFishingState::CatchScreen || State == EFishingState::Landed)
+	{
+		return FMath::Max(1.f, LastCatch.LengthCm);
+	}
+	const UFishData* Data = ActiveFishData ? ActiveFishData : ResolveFishData();
+	if (!Data)
+	{
+		return 50.f;
+	}
+	const float Alpha = FMath::Clamp(PendingSizeAlpha, 0.f, 1.f);
+	return FMath::Lerp(Data->MinLengthCm, Data->MaxLengthCm, Alpha);
+}
+
+float UFishingComponent::GetBiteWaitRemainingSeconds() const
+{
+	UWorld* World = GetWorld();
+	if (!World || !BiteWaitTimerHandle.IsValid())
+	{
+		return -1.f;
+	}
+	return World->GetTimerManager().GetTimerRemaining(BiteWaitTimerHandle);
 }
 
 void UFishingComponent::SellFish()
@@ -2214,6 +2255,13 @@ void UFishingComponent::Multicast_CatchActionFx_Implementation(ECatchActionFx Ki
 		{
 			// Always 3D at lure; owner gets a slight volume boost.
 			Audio->PlayAt(EPikeSound::BitePlop, WaterLocation, bLocalOwner ? 1.15f : 1.f, 1.f);
+		}
+		if (bLocalOwner && Char)
+		{
+			if (UUnderwaterViewComponent* UW = Char->GetUnderwaterView())
+			{
+				UW->TriggerFullscreenFlash();
+			}
 		}
 		if (Fx)
 		{
@@ -8703,6 +8751,173 @@ void UFishingComponent::AutoTest_RunHands()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_RunUnderwater()
+{
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!Char || !World)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: UNDERWATER FAIL missing character/world"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: UNDERWATER FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	UUnderwaterViewComponent* UW = Char->GetUnderwaterView();
+	if (!UW)
+	{
+		Fail(TEXT("UnderwaterView missing on character"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	FPikeUnderwaterSettings::SetPersistToDisk(false);
+	FPikeUnderwaterSettings::ResetCacheForTest();
+	FPikeUnderwaterSettings::Set(EUnderwaterViewMode::Corner);
+
+	// Local pawn should tick; dedicated-style passive check: component exists and is owner-only.
+	if (!Char->IsLocallyControlled())
+	{
+		Fail(TEXT("autotest pawn not locally controlled"));
+	}
+
+	NetTest_CancelToIdle();
+	for (int32 i = 0; i < 5; ++i)
+	{
+		UW->TickComponent(0.05f, LEVELTICK_All, nullptr);
+	}
+	if (UW->IsCaptureActive())
+	{
+		Fail(TEXT("capture active while lure not in water"));
+	}
+
+	FPikeUnderwaterSettings::Set(EUnderwaterViewMode::Off);
+	NetTest_ForceCastIntoWater();
+	for (int32 i = 0; i < 10; ++i)
+	{
+		UW->TickComponent(0.05f, LEVELTICK_All, nullptr);
+	}
+	if (UW->IsCaptureActive() || UW->GetRenderTarget())
+	{
+		Fail(TEXT("capture/RT active while ViewMode=Off"));
+	}
+
+	FPikeUnderwaterSettings::Set(EUnderwaterViewMode::Corner);
+	bAutoTestShortBiteWait = true;
+	NetTest_CancelToIdle();
+	NetTest_ForceCastIntoWater();
+
+	// Force approach spawn near lure.
+	if (ALure* Lure = GetActiveLure())
+	{
+		UW->EnsureApproachFish(FName(TEXT("perch")), 30.f, Lure->GetActorLocation());
+		if (AFishApproachVisual* Approach = UW->GetApproachFish())
+		{
+			Approach->ForcePhase(EFishApproachPhase::Approach, 0.f);
+			for (int32 i = 0; i < 70; ++i)
+			{
+				Approach->Tick(0.05f);
+			}
+			if (Approach->GetPhase() != EFishApproachPhase::Inspect
+				&& Approach->GetPhase() != EFishApproachPhase::Strike
+				&& Approach->GetPhase() != EFishApproachPhase::Shake)
+			{
+				Fail(*FString::Printf(TEXT("approach did not leave Approach (phase=%d)"),
+					static_cast<int32>(Approach->GetPhase())));
+			}
+
+			Approach->ForcePhase(EFishApproachPhase::Inspect, 0.f);
+			for (int32 i = 0; i < 25; ++i) { Approach->Tick(0.05f); }
+			if (Approach->GetPhase() != EFishApproachPhase::Strike
+				&& Approach->GetPhase() != EFishApproachPhase::Shake)
+			{
+				Fail(TEXT("inspect did not advance to strike"));
+			}
+
+			Approach->ForcePhase(EFishApproachPhase::Strike, 0.f);
+			for (int32 i = 0; i < 12; ++i) { Approach->Tick(0.05f); }
+			if (Approach->GetPhase() != EFishApproachPhase::Shake)
+			{
+				Fail(TEXT("strike did not advance to shake"));
+			}
+			Approach->NotifyBiteStart();
+			if (Approach->GetPhase() != EFishApproachPhase::Shake)
+			{
+				Fail(TEXT("shake phase missing after NotifyBiteStart"));
+			}
+		}
+		else
+		{
+			Fail(TEXT("EnsureApproachFish returned null"));
+		}
+	}
+	else
+	{
+		Fail(TEXT("no lure after ForceCastIntoWater"));
+	}
+
+	for (int32 i = 0; i < 20; ++i)
+	{
+		UW->TickComponent(0.033f, LEVELTICK_All, nullptr);
+	}
+	if (!UW->IsCaptureActive())
+	{
+		Fail(TEXT("capture not active with lure in water + approach fish"));
+	}
+	if (!UW->HasValidRenderTargetSize())
+	{
+		Fail(TEXT("render target not 480x270"));
+	}
+	if (UW->GetCaptureHz() > 30.5f)
+	{
+		Fail(*FString::Printf(TEXT("capture Hz %.1f > 30"), UW->GetCaptureHz()));
+	}
+	// Widget needs a real renderer; -nullrhi skips slate visibility (same as mode 55 HUD).
+	if (FApp::CanEverRender() && !UW->IsWidgetVisible())
+	{
+		Fail(TEXT("corner widget not visible with fish + lure in water"));
+	}
+
+	const int32 FishActors = UW->CountLocalFishActors();
+	if (FishActors > 8)
+	{
+		Fail(*FString::Printf(TEXT("fish actor count %d > 8"), FishActors));
+	}
+
+	NetTest_CancelToIdle();
+	for (int32 i = 0; i < 15; ++i)
+	{
+		UW->TickComponent(0.05f, LEVELTICK_All, nullptr);
+	}
+	if (UW->IsCaptureActive())
+	{
+		Fail(TEXT("capture still active after lure cleared"));
+	}
+
+	FPikeUnderwaterSettings::Set(EUnderwaterViewMode::Corner);
+	UW->DestroyApproachFish();
+	bAutoTestShortBiteWait = false;
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: UNDERWATER OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: UNDERWATER FAIL"));
+	}
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
 {
 	UWorld* World = GetWorld();
@@ -14171,6 +14386,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					{
 						AutoTest_TickAudio(DeltaTime);
 					}
+				}
+			}
+			else if (AutoTestMode == 61)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestUnderwaterQueued)
+				{
+					bAutoTestUnderwaterQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running underwater PiP checks"));
+					AutoTest_RunUnderwater();
 				}
 			}
 			else

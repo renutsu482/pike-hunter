@@ -21,6 +21,7 @@
 #include "Fishing/FishingLineComponent.h"
 #include "Fishing/FishingTypes.h"
 #include "Fishing/RodBendComponent.h"
+#include "Fishing/UnderwaterView.h"
 #include "Menu/MainMenuWidget.h"
 #include "Progression/PlayerProfileComponent.h"
 #include "Quests/QuestComponent.h"
@@ -105,6 +106,9 @@ APikeHunterCharacter::APikeHunterCharacter()
 
 	FishingLineComponent = CreateDefaultSubobject<UFishingLineComponent>(TEXT("FishingLineComponent"));
 	CatchEffects = CreateDefaultSubobject<UCatchEffectsComponent>(TEXT("CatchEffects"));
+
+	UnderwaterView = CreateDefaultSubobject<UUnderwaterViewComponent>(TEXT("UnderwaterView"));
+	UnderwaterView->SetupAttachment(RootComponent);
 }
 
 void APikeHunterCharacter::BeginPlay()

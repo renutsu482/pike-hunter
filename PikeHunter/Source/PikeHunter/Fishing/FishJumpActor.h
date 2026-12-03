@@ -64,6 +64,7 @@ protected:
 	float PeakHeightCm = 90.f;
 	float Duration = 0.9f;
 	float Elapsed = 0.f;
+	float SwimWiggleTime = 0.f;
 	FVector StartLoc = FVector::ZeroVector;
 	bool bFinished = false;
 	bool bExitSplashDone = false;

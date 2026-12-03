@@ -55,6 +55,9 @@ struct FStageShotTool
 		LookDown,
 		Hands720,
 		PauseCard,
+		UnderwaterApproach,
+		UnderwaterBite,
+		UnderwaterFight,
 		WriteReport,
 		Done
 	};
