@@ -51,8 +51,8 @@ public:
 
 	void SetViewMode(EUnderwaterViewMode Mode);
 
-	/** Skip fade; used by stage shots / autotest. */
-	void ForceShowForShot(bool bShow);
+	/** Skip fade; used by stage shots / autotest. bCloseFraming = mouth/lure close-up (~40 cm). */
+	void ForceShowForShot(bool bShow, bool bCloseFraming = false);
 
 	/** Spawn / force approach fish near lure (stage shots). */
 	AFishApproachVisual* EnsureApproachFish(FName SpeciesId, float LengthCm, const FVector& LureLoc);
@@ -62,6 +62,8 @@ public:
 	/** Autotest helpers. */
 	bool HasValidRenderTargetSize() const;
 	int32 CountLocalFishActors() const;
+	FVector GetLastCameraLocation() const { return SmoothedCamLoc; }
+	FRotator GetLastCameraRotation() const { return LastCamRot; }
 
 	UUnderwaterWidget* GetWidget() const { return Widget; }
 
@@ -72,21 +74,26 @@ public:
 
 protected:
 
+	/** Create Capture/Bubbles at runtime on the owner Root (avoids template-attachment ensure). */
+	void EnsureRuntimeComponents();
 	void EnsureCaptureResources();
 	void ReleaseCaptureResources();
 	void SetCaptureEnabled(bool bEnable);
 	void UpdateCamera(const FVector& LureLoc, const FVector* OptionalFishLoc, float DeltaTime);
-	void UpdateBubbles(float DeltaTime);
+	void UpdateParticles(float DeltaTime);
 	void EnsureWidget();
 	void UpdateWidgetVisibility(float DeltaTime);
 	bool ShouldShowWindow(UFishingComponent* Fish) const;
 	bool IsMenuBlocking() const;
 	FName PickPlaceholderSpecies() const;
+	float ResolveSurfaceZ(const FVector& Near) const;
+	float ResolveBottomZ(const FVector& Near) const;
+	void ApplyCapturePostProcess(float FocusDistanceCm);
 
-	UPROPERTY(VisibleAnywhere, Category="Components")
+	UPROPERTY()
 	TObjectPtr<USceneCaptureComponent2D> Capture;
 
-	UPROPERTY(VisibleAnywhere, Category="Components")
+	UPROPERTY()
 	TObjectPtr<UInstancedStaticMeshComponent> Bubbles;
 
 	UPROPERTY()
@@ -102,6 +109,7 @@ protected:
 	bool bCaptureActive = false;
 	bool bWidgetWanted = false;
 	bool bForceShow = false;
+	bool bForceCloseFraming = false;
 	float CaptureAccumulator = 0.f;
 	float LastCaptureHz = 0.f;
 	float CapturesInWindow = 0.f;
@@ -114,18 +122,27 @@ protected:
 	bool bApproachSpawnedThisWait = false;
 
 	FVector SmoothedCamLoc = FVector::ZeroVector;
+	FRotator LastCamRot = FRotator::ZeroRotator;
 	bool bCamInitialized = false;
 
-	struct FBubble
+	enum class EParticleKind : uint8
+	{
+		Bubble,
+		Snow
+	};
+
+	struct FUwParticle
 	{
 		FVector Offset = FVector::ZeroVector;
 		float Speed = 20.f;
 		float Phase = 0.f;
 		float Scale = 0.04f;
+		EParticleKind Kind = EParticleKind::Bubble;
 	};
-	TArray<FBubble> BubbleState;
+	TArray<FUwParticle> ParticleState;
 
 	static constexpr int32 BubbleCount = 16;
+	static constexpr int32 SnowCount = 36;
 	static constexpr float MaxCaptureHz = 30.f;
 	static constexpr int32 RTWidth = 480;
 	static constexpr int32 RTHeight = 270;

@@ -8886,6 +8886,30 @@ void UFishingComponent::AutoTest_RunUnderwater()
 		Fail(TEXT("corner widget not visible with fish + lure in water"));
 	}
 
+	// Camera must sit under the water surface and look slightly down (Water-plugin PiP).
+	if (ALure* LureForCam = GetActiveLure())
+	{
+		float SurfaceZ = LureForCam->GetActorLocation().Z + 40.f;
+		if (UWorld* CamWorld = GetWorld())
+		{
+			for (TActorIterator<AFishingWater> Wit(CamWorld); Wit; ++Wit)
+			{
+				SurfaceZ = Wit->GetSurfaceWorldZ();
+				break;
+			}
+		}
+		const FVector CamLoc = UW->GetLastCameraLocation();
+		const float CamPitch = UW->GetLastCameraRotation().Pitch;
+		if (CamLoc.Z >= SurfaceZ)
+		{
+			Fail(*FString::Printf(TEXT("camera Z %.1f not below surface Z %.1f"), CamLoc.Z, SurfaceZ));
+		}
+		if (CamPitch < -35.f || CamPitch > -10.f)
+		{
+			Fail(*FString::Printf(TEXT("camera pitch %.1f not in [-35,-10]"), CamPitch));
+		}
+	}
+
 	const int32 FishActors = UW->CountLocalFishActors();
 	if (FishActors > 8)
 	{

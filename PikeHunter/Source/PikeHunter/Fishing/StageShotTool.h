@@ -58,6 +58,7 @@ struct FStageShotTool
 		UnderwaterApproach,
 		UnderwaterBite,
 		UnderwaterFight,
+		UnderwaterClose,
 		WriteReport,
 		Done
 	};

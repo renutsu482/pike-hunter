@@ -1093,7 +1093,8 @@ bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharac
 		break;
 	case EStep::UnderwaterApproach: Go(EStep::UnderwaterBite); break;
 	case EStep::UnderwaterBite: Go(EStep::UnderwaterFight); break;
-	case EStep::UnderwaterFight: Go(EStep::WriteReport); break;
+	case EStep::UnderwaterFight: Go(EStep::UnderwaterClose); break;
+	case EStep::UnderwaterClose: Go(EStep::WriteReport); break;
 	default:
 		Go(EStep::WriteReport);
 		break;
@@ -1190,6 +1191,7 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			|| Step == EStep::HandsIdle || Step == EStep::LookDown || Step == EStep::Hands720
 			|| Step == EStep::PauseCard
 			|| Step == EStep::UnderwaterApproach || Step == EStep::UnderwaterBite || Step == EStep::UnderwaterFight
+			|| Step == EStep::UnderwaterClose
 			|| Step == EStep::WriteReport)
 		{
 			Fish->NetTest_CancelToIdle();
@@ -1203,7 +1205,8 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			if (UUnderwaterViewComponent* UW = Char->GetUnderwaterView())
 			{
 				if (Step == EStep::WriteReport || Step == EStep::UnderwaterApproach
-					|| Step == EStep::UnderwaterBite || Step == EStep::UnderwaterFight)
+					|| Step == EStep::UnderwaterBite || Step == EStep::UnderwaterFight
+					|| Step == EStep::UnderwaterClose)
 				{
 					UW->ForceShowForShot(false);
 					if (Step == EStep::WriteReport)
@@ -1939,6 +1942,40 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			ReadyNote = bReadyOk
 				? TEXT("underwater fight PiP open")
 				: TEXT("underwater fight staging failed");
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::UnderwaterClose:
+		{
+			ShotName = TEXT("s38_underwater_close");
+			FPikeUnderwaterSettings::SetPersistToDisk(false);
+			FPikeUnderwaterSettings::Set(EUnderwaterViewMode::Corner);
+			FaceLake(Char, -12.f);
+			Fish->NetTest_StageLureInFront(900.f, 0.f, false);
+			UUnderwaterViewComponent* UW = Char->GetUnderwaterView();
+			ALure* Lure = Fish->GetActiveLure();
+			bReadyOk = UW && Lure && Lure->bInWater;
+			if (bReadyOk)
+			{
+				AFishApproachVisual* Approach = UW->EnsureApproachFish(FName(TEXT("pike")), 80.f, Lure->GetActorLocation());
+				if (Approach)
+				{
+					// Mouth-on-lure contact: shake phase, fish next to lure.
+					Approach->ForcePhase(EFishApproachPhase::Shake, 0.2f);
+					Approach->NotifyBiteStart();
+					Approach->SetActorLocation(Lure->GetActorLocation() + FVector(8.f, 6.f, -4.f));
+					Approach->Tick(0.016f);
+				}
+				UW->ForceShowForShot(true, /*bCloseFraming=*/true);
+				for (int32 i = 0; i < 10; ++i)
+				{
+					UW->TickComponent(0.033f, LEVELTICK_All, nullptr);
+				}
+				bReadyOk = Approach != nullptr && UW->IsCaptureActive();
+			}
+			ReadyNote = bReadyOk
+				? TEXT("underwater close-up mouth/lure (~40 cm)")
+				: TEXT("underwater close staging failed");
 			LogReady(ShotName, bReadyOk, ReadyNote);
 			break;
 		}
