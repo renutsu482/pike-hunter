@@ -38,6 +38,7 @@ def import_tex(path, dest_dir, name, kind):
     tex = unreal.EditorAssetLibrary.load_asset(full)
     if tex is None:
         raise RuntimeError("import failed: " + path)
+    tex.set_editor_property("never_stream", True)   # 1K textures: keep all mips resident (no blurry first frames)
     if kind == "color":
         tex.set_editor_property("srgb", True)
         tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
@@ -169,14 +170,14 @@ def build_terrain(tex):
     def uv(scale):
         return g.div(xy, g.const(scale))
 
-    sand_a = g.sample(tex["T_Sand"]["color"], uv(320.0), "color")
-    sand_b = g.sample(tex["T_Sand"]["color"], uv(1900.0), "color")
+    sand_a = g.sample(tex["T_Sand"]["color"], uv(110.0), "color")
+    sand_b = g.sample(tex["T_Sand"]["color"], uv(900.0), "color")
     sand = g.lerp(sand_a, sand_b, g.const(0.45))
-    grass_a = g.sample(tex["T_Grass"]["color"], uv(260.0), "color")
-    grass_b = g.sample(tex["T_Grass"]["color"], uv(1700.0), "color")
+    grass_a = g.sample(tex["T_Grass"]["color"], uv(85.0), "color")
+    grass_b = g.sample(tex["T_Grass"]["color"], uv(700.0), "color")
     grass = g.lerp(grass_a, grass_b, g.const(0.5))
-    gravel_a = g.sample(tex["T_Gravel"]["color"], uv(240.0), "color")
-    gravel_b = g.sample(tex["T_Gravel"]["color"], uv(1500.0), "color")
+    gravel_a = g.sample(tex["T_Gravel"]["color"], uv(90.0), "color")
+    gravel_b = g.sample(tex["T_Gravel"]["color"], uv(600.0), "color")
     gravel = g.lerp(gravel_a, gravel_b, g.const(0.4))
     forest_floor = unreal.EditorAssetLibrary.load_asset("/Game/Lake/Ground/T_Forest_Floor_BaseColor")
     forest_a = g.sample(forest_floor, uv(220.0), "color")
@@ -188,16 +189,16 @@ def build_terrain(tex):
     zb = g.add(z, breakup)
 
     # tints so everything sits in the same sunny-meadow colour space
-    grass_t = g.mul(grass, g.color((0.80, 0.95, 0.55)))
+    grass_t = g.mul(grass, g.color((0.62, 0.64, 0.42)))
     forest_t = g.mul(g.mul(forest, g.color((0.70, 0.85, 0.50))), g.const(0.62))
     t_forest = g.ramp(z, 250.0, 700.0)
     land = g.lerp(grass_t, forest_t, t_forest)
 
     # sand strip: dry sand fading into grass about 60 cm above the water; wet and darker right at the waterline
-    t_up = g.ramp(zb, WATER_Z + 8.0, WATER_Z + 70.0)
+    t_up = g.ramp(zb, WATER_Z + 6.0, WATER_Z + 40.0)
     t_sand = g.one_minus(t_up)
     wet = g.one_minus(g.ramp(z, WATER_Z, WATER_Z + 22.0))
-    sand_dry = g.mul(sand, g.const(1.15))
+    sand_dry = g.mul(g.mul(sand, g.color((0.92, 0.88, 0.80))), g.const(1.05))
     sand_wet = g.mul(sand, g.const(0.38))
     sand_col = g.lerp(sand_dry, sand_wet, wet)
     with_sand = g.lerp(land, sand_col, t_sand)
@@ -209,9 +210,9 @@ def build_terrain(tex):
     lib.connect_material_property(final, "", unreal.MaterialProperty.MP_BASE_COLOR)
 
     # normals: sand / grass / gravel / forest floor, mixed with the same weights
-    n_sand = g.sample(tex["T_Sand"]["normal"], uv(320.0), "normal")
-    n_grass = g.sample(tex["T_Grass"]["normal"], uv(260.0), "normal")
-    n_gravel = g.sample(tex["T_Gravel"]["normal"], uv(240.0), "normal")
+    n_sand = g.sample(tex["T_Sand"]["normal"], uv(110.0), "normal")
+    n_grass = g.sample(tex["T_Grass"]["normal"], uv(85.0), "normal")
+    n_gravel = g.sample(tex["T_Gravel"]["normal"], uv(90.0), "normal")
     n_forest = g.sample(unreal.EditorAssetLibrary.load_asset("/Game/Lake/Ground/T_Forest_Floor_Normal"), uv(220.0), "normal")
     n_land = g.lerp(n_grass, n_forest, t_forest)
     n_ws = g.lerp(n_land, n_sand, t_sand)

@@ -12,12 +12,13 @@ LEVELS = {
     "lake_01": "/Game/Lake/Lvl_Lake01",
     "lake_02": "/Game/Lake/Lvl_Lake02",
     "lake_03": "/Game/Lake/Lvl_Lake03",
+    "menu": "/Game/Menu/Lvl_MainMenu",      # copy of lake 1, same terrain
 }
 DECK_TOP = 35.0          # deck surface above the water (cm)
 DECK_LEN = 420.0         # along the dock +X axis (from the shore side to the water side)
 DECK_WIDTH = 230.0
 DECK_BACK = 270.0        # how far the deck starts behind the dock root (towards the land)
-WOOD = "/Game/Boats/M_Boat_Wood"
+WOOD = "/Game/Boats/M_Dock_Wood"   # weathered CC0 wood, world projected (upgrade_world_materials.py)
 
 
 def log(m):
@@ -34,7 +35,7 @@ def load_module(name, path):
 def terrain_for(key):
     """Terrain generator module configured for the lake (same overrides as build_lake_variant.py)."""
     mod = load_module("terrain_" + key, BASE + "build_lake_assets.py")
-    if key != "lake_01":
+    if key not in ("lake_01", "menu"):
         cfg = load_module("lake_configs_" + key, BASE + "lake_configs.py").VARIANTS[key]
         mod.HALF_SIZE = cfg["half_size"]
         mod.CELLS = cfg["cells"]
@@ -97,27 +98,46 @@ def place(key):
     dock.get_editor_property("boat_spawn").set_relative_location(unreal.Vector(400.0, 0.0, 0.0), False, False)
     dock.get_editor_property("disembark_point").set_relative_location(unreal.Vector(-120.0, 0.0, 100.0), False, False)
 
-    # deck planks: centre between DECK_BACK behind and (DECK_LEN - DECK_BACK) ahead of the root, along +Y world
-    centre_y = shore_y + ((DECK_LEN - DECK_BACK) - DECK_BACK) / 2.0
-    spawn_mesh(actor_sub, cube, (0.0, centre_y, deck_z - 6.0), (DECK_WIDTH / 100.0, DECK_LEN / 100.0, 0.12), "DockPier_Deck", wood)
-    # a few cross boards for a plank look
-    boards = 6
-    for i in range(boards):
-        by = shore_y - DECK_BACK + (i + 0.5) * (DECK_LEN / boards)
-        spawn_mesh(actor_sub, cube, (0.0, by, deck_z - 0.5), (DECK_WIDTH / 100.0 + 0.04, 0.5 * DECK_LEN / boards / 50.0, 0.02),
-                   "DockPier_Board%d" % i, wood)
-    # posts under the deck corners (reach below the lake bed)
+    # --- deck: individual boards across the width (X), gaps between them, tiny height / length jitter like old boards ---
+    import random
+    rnd = random.Random(7 + len(key))
+    plank_t = 5.0
+    plank_w = 17.5
+    gap = 1.3
+    y0 = shore_y - DECK_BACK
+    n_planks = int(DECK_LEN / (plank_w + gap))
+    for i in range(n_planks):
+        py = y0 + plank_w * 0.5 + i * (plank_w + gap)
+        length = DECK_WIDTH + rnd.uniform(-3.0, 4.0)
+        dz = rnd.uniform(-0.25, 0.25)
+        spawn_mesh(actor_sub, cube, (rnd.uniform(-1.5, 1.5), py, deck_z - plank_t * 0.5 + dz),
+                   (length / 100.0, plank_w / 100.0, plank_t / 100.0), "DockPier_Plank%d" % i, wood)
+    # --- under-structure: 3 stringers along the pier, cross beams at both ends and the middle ---
+    beam_h = 12.0
+    for sx in (-DECK_WIDTH * 0.42, 0.0, DECK_WIDTH * 0.42):
+        spawn_mesh(actor_sub, cube, (sx, shore_y + ((DECK_LEN - DECK_BACK) - DECK_BACK) / 2.0, deck_z - plank_t - beam_h * 0.5),
+                   (0.09, (DECK_LEN - 10.0) / 100.0, beam_h / 100.0), "DockPier_Stringer", wood)
+    for by in (y0 + 28.0, y0 + DECK_LEN * 0.5, y0 + DECK_LEN - 28.0):
+        spawn_mesh(actor_sub, cube, (0.0, by, deck_z - plank_t - beam_h - 5.0),
+                   ((DECK_WIDTH - 6.0) / 100.0, 0.10, 0.10), "DockPier_CrossBeam", wood)
+    # --- posts: round piles, slight lean, reaching below the lake bed; the two at the water end stick up as mooring posts ---
     for sx in (-1.0, 1.0):
-        for end_y in (shore_y - DECK_BACK + 30.0, shore_y + (DECK_LEN - DECK_BACK) - 30.0):
-            spawn_mesh(actor_sub, cyl, (sx * (DECK_WIDTH / 2.0 - 12.0), end_y, deck_z - 120.0), (0.22, 0.22, 2.9),
-                       "DockPier_Post", wood)
+        for k, end_y in enumerate((y0 + 30.0, y0 + DECK_LEN * 0.5, y0 + DECK_LEN - 30.0)):
+            top_extra = 55.0 if k == 2 else 0.0
+            length = 300.0 + top_extra
+            a = spawn_mesh(actor_sub, cyl, (sx * (DECK_WIDTH / 2.0 - 8.0), end_y, deck_z - plank_t - 150.0 + top_extra * 0.5),
+                           (0.19, 0.19, length / 100.0), "DockPier_Post", wood)
+            a.set_actor_rotation(unreal.Rotator(rnd.uniform(-1.2, 1.2), rnd.uniform(-1.2, 1.2), 0.0), False)
+    # --- rope coil on each mooring post ---
+    for sx in (-1.0, 1.0):
+        spawn_mesh(actor_sub, cyl, (sx * (DECK_WIDTH / 2.0 - 8.0), y0 + DECK_LEN - 30.0, deck_z + 18.0), (0.24, 0.24, 0.07), "DockPier_Rope", wood)
     lvl_sub.save_current_level()
     log("%s: dock placed and level saved" % key)
 
 
 def main():
     only = os.environ.get("PIKE_LAKE", "")
-    keys = [only] if only else ["lake_01", "lake_02", "lake_03"]
+    keys = [only] if only else ["lake_01", "lake_02", "lake_03", "menu"]
     for k in keys:
         place(k)
 
