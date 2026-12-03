@@ -121,7 +121,7 @@ FLinearColor FPikeUITheme::TensionCritical()
 
 float FPikeUITheme::GetUIScaleForHeight(float ViewportHeight)
 {
-	return FMath::Clamp(ViewportHeight / 1080.f, 0.7f, 1.8f);
+	return FMath::Clamp(ViewportHeight / 1080.f, 0.75f, 1.5f);
 }
 
 float FPikeUITheme::GetUIScale()

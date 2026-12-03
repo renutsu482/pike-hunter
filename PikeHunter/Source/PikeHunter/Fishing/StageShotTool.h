@@ -149,6 +149,7 @@ struct FMenuStageShotTool
 		M08_LobbyReady,
 		M09_LobbyClient,
 		M10_MainWide,
+		M11_Main1080,
 		WriteReport,
 		Done
 	};

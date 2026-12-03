@@ -1228,11 +1228,11 @@ void SPikeSlider::Construct(const FArguments& InArgs)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FPikeUITheme::Scaled(12.f), 0.f, 0.f, 0.f)
 		[
 			SNew(SBox)
-			.WidthOverride(FPikeUITheme::Scaled(48.f))
+			.WidthOverride(FPikeUITheme::Scaled(56.f))
 			[
 				SAssignNew(ValueText, STextBlock)
 				.Text(FText::AsNumber(FMath::RoundToInt(Value)))
-				.Font(FPikeUITheme::FontNumber(FPikeUITheme::SecondaryPx))
+				.Font(FPikeUITheme::FontNumber(FPikeUITheme::BodyPx))
 				.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
 				.Justification(ETextJustify::Right)
 			]
@@ -1348,22 +1348,23 @@ void SPikeMenuButton::Construct(const FArguments& InArgs)
 	OnClicked = InArgs._OnClicked;
 	OnHovered = InArgs._OnHovered;
 
+	const bool bHasSubtitle = !InArgs._Subtitle.IsEmpty();
 	ChildSlot
 	[
 		SNew(SBox)
-		.WidthOverride(FPikeUITheme::Scaled(340.f))
-		.HeightOverride(FPikeUITheme::Scaled(58.f))
+		.MinDesiredHeight(FPikeUITheme::Scaled(
+			bHasSubtitle ? FPikeUITheme::MenuButtonHeightPx + 18.f : FPikeUITheme::MenuButtonHeightPx))
 		[
 			SAssignNew(Root, SBorder)
 			.BorderImage(&FPikeUITheme::PanelFillBrush())
-			.Padding(FMargin(FPikeUITheme::Scaled(16.f), FPikeUITheme::Scaled(8.f)))
+			.Padding(FMargin(FPikeUITheme::Scaled(16.f), FPikeUITheme::Scaled(10.f)))
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(14.f), 0.f)
 				[
 					SAssignNew(IconText, STextBlock)
 					.Text(FPikeUITheme::IconGlyph(InArgs._Icon))
-					.Font(FPikeUITheme::FontIcon(25.f))
+					.Font(FPikeUITheme::FontIcon(FPikeUITheme::MenuButtonFontPx))
 				]
 				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 				[
@@ -1372,14 +1373,14 @@ void SPikeMenuButton::Construct(const FArguments& InArgs)
 					[
 						SAssignNew(LabelText, STextBlock)
 						.Text(InArgs._Label)
-						.Font(FPikeUITheme::FontBody(FPikeUITheme::EmphasisPx))
+						.Font(FPikeUITheme::FontBody(FPikeUITheme::MenuButtonFontPx))
 					]
 					+ SVerticalBox::Slot().AutoHeight()
 					[
 						SAssignNew(SubtitleText, STextBlock)
 						.Text(InArgs._Subtitle)
 						.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
-						.Visibility(InArgs._Subtitle.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible)
+						.Visibility(bHasSubtitle ? EVisibility::HitTestInvisible : EVisibility::Collapsed)
 					]
 				]
 			]

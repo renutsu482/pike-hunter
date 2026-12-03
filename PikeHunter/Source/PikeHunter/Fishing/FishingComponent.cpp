@@ -9398,10 +9398,10 @@ void UFishingComponent::AutoTest_RunUIKit()
 	const float S1080 = FPikeUITheme::GetUIScaleForHeight(1080.f);
 	const float S1440 = FPikeUITheme::GetUIScaleForHeight(1440.f);
 	const float S2160 = FPikeUITheme::GetUIScaleForHeight(2160.f);
-	if (!FMath::IsNearlyEqual(S720, 0.7f, 0.01f)
+	if (!FMath::IsNearlyEqual(S720, 0.75f, 0.01f)
 		|| !FMath::IsNearlyEqual(S1080, 1.f, 0.01f)
-		|| !FMath::IsNearlyEqual(S1440, FMath::Clamp(1440.f / 1080.f, 0.7f, 1.8f), 0.01f)
-		|| !FMath::IsNearlyEqual(S2160, 1.8f, 0.01f))
+		|| !FMath::IsNearlyEqual(S1440, FMath::Clamp(1440.f / 1080.f, 0.75f, 1.5f), 0.01f)
+		|| !FMath::IsNearlyEqual(S2160, 1.5f, 0.01f))
 	{
 		Fail(*FString::Printf(TEXT("Scaled heights 720=%.2f 1080=%.2f 1440=%.2f 2160=%.2f"),
 			S720, S1080, S1440, S2160));

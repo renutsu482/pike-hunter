@@ -91,12 +91,14 @@ private:
 	TSharedRef<SWidget> BuildRoomListScreen();
 	TSharedRef<SWidget> BuildLobbyScreen();
 	TSharedRef<SWidget> BuildPauseScreen();
-	TSharedRef<SWidget> BuildScreenFrame(const FText& Title, const TSharedRef<SWidget>& Content, bool bShowBack = true);
+	TSharedRef<SWidget> BuildScreenFrame(const FText& Title, const TSharedRef<SWidget>& Content,
+		float Width1080 = 720.f);
 	TSharedRef<SWidget> MakeButton(FName Icon, const FText& Label, TFunction<void()> Action,
 		const FText& Subtitle = FText::GetEmpty(), bool bEnabled = true);
 	TSharedRef<SWidget> MakeLakeCard(FName LakeId, int32 AllowedLevel, bool bForLobby);
 	TSharedRef<SWidget> MakeLobbySlot(const FLobbySlot& LobbySlot);
 	TSharedRef<SWidget> MakeSettingRow(const FText& Label, float Value, int32 Bus);
+	TSharedRef<SWidget> MakeControlRow(const FText& Action, const FText& Keyboard, const FText& Gamepad);
 
 	void RefreshScreen();
 	void RefreshSelection();

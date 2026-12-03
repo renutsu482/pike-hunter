@@ -11,7 +11,7 @@ class SWidget;
 
 /**
  * Static design tokens for in-game Slate UI (no UAsset).
- * Reference resolution is 1080p; Scaled() applies clamp(ViewportH/1080, 0.7, 1.8).
+ * Reference resolution is 1080p; Scaled() applies clamp(ViewportH/1080, 0.75, 1.5).
  */
 struct FPikeUITheme
 {
@@ -37,10 +37,12 @@ struct FPikeUITheme
 	static constexpr float TitlePx = 30.f;
 	static constexpr float EmphasisPx = 22.f;
 	static constexpr float BodyPx = 20.f;
-	static constexpr float SecondaryPx = 16.f; // minimum allowed text
+	static constexpr float SecondaryPx = 22.f; // minimum allowed text (≥16 @720p with 0.75 scale)
 	static constexpr float BannerPx = 46.f;
 	static constexpr float DistancePx = 26.f;
 	static constexpr float CornerRadiusPx = 10.f;
+	static constexpr float MenuButtonHeightPx = 56.f;
+	static constexpr float MenuButtonFontPx = 24.f;
 
 	/** Viewport-based UI scale (single source of truth). */
 	static float GetUIScale();

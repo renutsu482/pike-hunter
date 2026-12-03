@@ -1971,6 +1971,7 @@ void FMenuStageShotTool::Reset()
 
 void FMenuStageShotTool::RestoreViewportSize()
 {
+	FPikeUITheme::SetForcedViewportHeight(0.f);
 	if (!bResizedForWide || !GEngine || !GEngine->GameViewport)
 	{
 		return;
@@ -2113,7 +2114,7 @@ bool FMenuStageShotTool::AdvanceAfterShot(double Now)
 		FramesInPhase = 0;
 		bSetupDone = false;
 		PendingShotName.Reset();
-		if (Next != EStep::M10_MainWide)
+		if (Next != EStep::M10_MainWide && Next != EStep::M11_Main1080)
 		{
 			RestoreViewportSize();
 		}
@@ -2130,7 +2131,8 @@ bool FMenuStageShotTool::AdvanceAfterShot(double Now)
 	case EStep::M07_LobbyHost: Go(EStep::M08_LobbyReady); break;
 	case EStep::M08_LobbyReady: Go(EStep::M09_LobbyClient); break;
 	case EStep::M09_LobbyClient: Go(EStep::M10_MainWide); break;
-	case EStep::M10_MainWide: Go(EStep::WriteReport); break;
+	case EStep::M10_MainWide: Go(EStep::M11_Main1080); break;
+	case EStep::M11_Main1080: Go(EStep::WriteReport); break;
 	default: Go(EStep::WriteReport); break;
 	}
 	return true;
@@ -2298,6 +2300,29 @@ void FMenuStageShotTool::StageScene(AMainMenuPlayerController* PC, UMainMenuWidg
 		OutNote = TEXT("1600x900 main + sway");
 		break;
 	}
+	case EStep::M11_Main1080:
+	{
+		Menu->ForceSimulatedSave(false);
+		Menu->ShowMain();
+		if (GEngine && GEngine->GameViewport)
+		{
+			if (TSharedPtr<SWindow> Win = GEngine->GameViewport->GetWindow())
+			{
+				FVector2D Cur = FVector2D::ZeroVector;
+				GEngine->GameViewport->GetViewportSize(Cur);
+				if (!bResizedForWide)
+				{
+					PrevViewportSize = Cur.X > 1.f ? Cur : FVector2D(1280.f, 720.f);
+					bResizedForWide = true;
+				}
+				Win->Resize(FVector2D(1920.f, 1080.f));
+				FPikeUITheme::SetForcedViewportHeight(1080.f);
+			}
+		}
+		bOutOk = true;
+		OutNote = TEXT("1920x1080 main DPI check");
+		break;
+	}
 	default:
 		OutNote = TEXT("unknown menu step");
 		break;
@@ -2381,10 +2406,10 @@ void FMenuStageShotTool::Tick(AMainMenuPlayerController* PC)
 		static const TCHAR* Names[] = {
 			TEXT("m01_main"), TEXT("m02_main_continue"), TEXT("m03_settings"), TEXT("m04_multiplayer"),
 			TEXT("m05_host_form"), TEXT("m06_room_list"), TEXT("m07_lobby_host"), TEXT("m08_lobby_ready"),
-			TEXT("m09_lobby_client"), TEXT("m10_main_wide")
+			TEXT("m09_lobby_client"), TEXT("m10_main_wide"), TEXT("m11_main_1080")
 		};
 		const int32 Idx = static_cast<int32>(Step) - static_cast<int32>(EStep::M01_Main);
-		PendingShotName = (Idx >= 0 && Idx < 10) ? Names[Idx] : TEXT("m_unknown");
+		PendingShotName = (Idx >= 0 && Idx < 11) ? Names[Idx] : TEXT("m_unknown");
 		StageScene(PC, Menu, PendingReadyNote, bPendingReadyOk);
 		LogReady(*PendingShotName, bPendingReadyOk, PendingReadyNote);
 		bSetupDone = true;
