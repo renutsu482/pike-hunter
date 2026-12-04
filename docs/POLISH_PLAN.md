@@ -65,7 +65,7 @@ Isırma anında ve mücadelede **su altı görüntüsü**: balık yaklaşır, ye
 
 ## Faz 14: Gerçekçilik turları (Recep, 2026-12-04: "oyunu daha realistic yap, olta atarken geri gitmeli")
 Kural: sunucu yetkili mantık ve mod 3 değişmezi (`Landed 39.0 sn`, `+21 coins +67 xp`) bozulmaz; yenilikler önce kozmetik.
-- **14.1 (Cursor'da, 2026-12-04):** atış dinamiği: şarjda olta geri/yukarı, bırakışta ileri kırbaçlama + sönümlü salınım, kamera tepmesi, yem olta ucundan çıkış, uçuşta hat sarkması, suya girişte sıçrama + dalga halkası + batıp çıkma. Test: mod 62, `s39_cast_backswing`, `s40_cast_whip`.
+- **14.1 (bitti, `f7c45e4`; s39 geri sallanma çok sert: kol ekranın üçte birini kaplıyor, pitch 38° → ≈ 28°, geri −14 → −10 cm ayarı 14.2 ile; s40 yem olta ucunda):** atış dinamiği: şarjda olta geri/yukarı, bırakışta ileri kırbaçlama + sönümlü salınım, kamera tepmesi, yem olta ucundan çıkış, uçuşta hat sarkması, suya girişte sıçrama + dalga halkası + batıp çıkma. Test: mod 62, `s39_cast_backswing`, `s40_cast_whip`.
 - **14.2 (sırada):** yürüyüş/hareket (ivmelenme, durma mesafesi, iniş sarsıntısı, ayak sesi senkronu), olta toplama (reel) animasyonu: makara dönüşü, yemin sudan çıkışı, yemin suda sürüklenme/batma profili (kozmetik).
 - **14.3:** balık davranışı: yaklaşma/sıçrama/direnç animasyonu ve kuyruk suyu sıçratması, mücadelede olta/ellerin yük tepkisi, balığı çekerken su köpüğü.
 - **14.4:** dünya: rüzgârla ağaç/ot sallanması, su kenarında ıslak iz, gün ışığı/sis/gölge kalitesi, gölge ve yansıma ayarları (Lumen kapalı bütçesiyle), kuş/böcek sesleri.
