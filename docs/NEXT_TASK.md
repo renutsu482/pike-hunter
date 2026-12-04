@@ -1,3 +1,3 @@
 # Görev yok
 
-Son biten: Görev 14.3 (dönen makara kolu/bobin, misina rengi sadece gerçek gerginlikte; commit `ee5df16`). Yeni görev Claude tarafından buraya yazılır.
+Sıradaki iş için Claude `docs/NEXT_TASK.md` dosyasını dolduracak. Cursor'a "docs/NEXT_TASK.md'yi uygula" demeden önce bu dosyada gerçek bir görev olmalı.

@@ -56,9 +56,11 @@ APikeHunterCharacter::APikeHunterCharacter()
 
 	GetCapsuleComponent()->SetCapsuleSize(34.0f, 96.0f);
 
-	// Configure character movement
+	// Configure character movement (angler walk — re-applied in BeginPlay if BP overrides)
+	ApplyAnglerMovementDefaults();
 	GetCharacterMovement()->BrakingDecelerationFalling = 1500.0f;
-	GetCharacterMovement()->AirControl = 0.5f;
+
+	PrimaryActorTick.bCanEverTick = true;
 
 	// Fishing (charge, cast, reel in)
 	FishingComponent = CreateDefaultSubobject<UFishingComponent>(TEXT("FishingComponent"));
@@ -114,8 +116,15 @@ APikeHunterCharacter::APikeHunterCharacter()
 void APikeHunterCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	ApplyAnglerMovementDefaults();
 	LoadVisualMeshes();
 	ApplyVisualAttachTransforms();
+
+	if (FirstPersonCameraComponent)
+	{
+		CameraBaseRelativeLocation = FirstPersonCameraComponent->GetRelativeLocation();
+		CameraBaseRelativeRotation = FirstPersonCameraComponent->GetRelativeRotation();
+	}
 
 	// Hide template Manny arms in first person; camera stays on the head socket.
 	// Hands (SM_FP_Hand_*) on the rod replace the arms visually.
@@ -129,6 +138,137 @@ void APikeHunterCharacter::BeginPlay()
 	if (HasAuthority())
 	{
 		ATournamentManager::GetOrSpawn(GetWorld());
+	}
+}
+
+void APikeHunterCharacter::ApplyAnglerMovementDefaults()
+{
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->MaxWalkSpeed = 340.f;
+		Move->MaxAcceleration = 900.f;
+		Move->BrakingDecelerationWalking = 1100.f;
+		Move->GroundFriction = 6.f;
+		Move->JumpZVelocity = 380.f;
+		Move->AirControl = 0.35f;
+	}
+}
+
+void APikeHunterCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		if (Move->IsFalling())
+		{
+			LastFallingVelocityZ = GetVelocity().Z;
+		}
+	}
+
+	// Local camera bob/dip is advanced inside CatchEffects::ApplyCameraFx (same frame stack).
+	// Headless / no CatchEffects: still advance so autotest can read offsets.
+	if (IsLocallyControlled() && !CatchEffects)
+	{
+		UpdateCameraWalkFeel(DeltaSeconds);
+	}
+}
+
+void APikeHunterCharacter::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+
+	const float DownSpeed = FMath::Abs(FMath::Min(LastFallingVelocityZ, 0.f));
+	LastFallingVelocityZ = 0.f;
+	if (DownSpeed < 80.f)
+	{
+		return;
+	}
+
+	LandingDipStartCm = FMath::GetMappedRangeValueClamped(
+		FVector2D(200.f, 700.f),
+		FVector2D(4.f, 7.f),
+		DownSpeed);
+	LandingDipCm = LandingDipStartCm;
+	LandingDipTime = 0.f;
+	LandingDipDuration = 0.25f;
+}
+
+void APikeHunterCharacter::UpdateCameraWalkFeel(float DeltaSeconds)
+{
+	if (DeltaSeconds <= 0.f)
+	{
+		return;
+	}
+
+	if (LastWalkFeelFrame == GFrameCounter)
+	{
+		return;
+	}
+	LastWalkFeelFrame = GFrameCounter;
+
+	if (!IsLocallyControlled())
+	{
+		CameraWalkBobLoc = FVector::ZeroVector;
+		CameraWalkBobRot = FRotator::ZeroRotator;
+		WalkBobAmount = 0.f;
+		return;
+	}
+
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	const float Speed2D = GetVelocity().Size2D();
+	const float MaxSpeed = Move ? FMath::Max(Move->GetMaxSpeed(), 1.f) : 340.f;
+	const bool bGrounded = Move && Move->IsMovingOnGround();
+	const float SpeedRatio = bGrounded ? FMath::Clamp(Speed2D / MaxSpeed, 0.f, 1.f) : 0.f;
+
+	float BobScale = 1.f;
+	if (bIsCrouched)
+	{
+		BobScale = 0.3f;
+	}
+	else if (FishingComponent)
+	{
+		const EFishingState FishState = FishingComponent->GetState();
+		if (FishState == EFishingState::Fighting || FishState == EFishingState::Charging)
+		{
+			BobScale = 0.3f;
+		}
+	}
+
+	const float TargetBob = SpeedRatio * BobScale;
+	const float EaseHz = 1.f / 0.2f; // ~0.2 s to settle when stopping
+	WalkBobAmount = FMath::FInterpTo(WalkBobAmount, TargetBob, DeltaSeconds, EaseHz);
+
+	if (SpeedRatio > 0.05f && bGrounded)
+	{
+		// Phase in cycles: distance / step length; full sine = two steps.
+		WalkBobPhase += (Speed2D * DeltaSeconds) / WalkStepLengthCm;
+	}
+
+	const float Wave = FMath::Sin(2.f * PI * WalkBobPhase);
+	const float WaveHoriz = FMath::Sin(2.f * PI * WalkBobPhase + 0.5f * PI);
+	constexpr float BobZCm = 1.1f;
+	constexpr float BobYCm = 0.6f;
+	constexpr float BobRollDeg = 0.25f;
+
+	CameraWalkBobLoc = FVector(
+		0.f,
+		BobYCm * WalkBobAmount * WaveHoriz,
+		BobZCm * WalkBobAmount * Wave);
+	CameraWalkBobRot = FRotator(0.f, 0.f, BobRollDeg * WalkBobAmount * WaveHoriz);
+
+	if (LandingDipStartCm > KINDA_SMALL_NUMBER)
+	{
+		LandingDipTime += DeltaSeconds;
+		const float T = FMath::Clamp(LandingDipTime / FMath::Max(LandingDipDuration, 0.05f), 0.f, 1.f);
+		// Ease-out recovery: dip starts full, returns to 0.
+		const float Remain = 1.f - (T * T * (3.f - 2.f * T));
+		LandingDipCm = LandingDipStartCm * Remain;
+		if (T >= 1.f)
+		{
+			LandingDipCm = 0.f;
+			LandingDipStartCm = 0.f;
+		}
 	}
 }
 

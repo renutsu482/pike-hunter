@@ -634,6 +634,9 @@ protected:
 	/** Auto-test mode 65: reel crank/spool mesh + spin + idle settle. */
 	void AutoTest_TickReelCrank(float DeltaTime);
 
+	/** Auto-test mode 66: walk accel/brake, view bob, landing dip (Lvl_Lake01). */
+	void AutoTest_TickWalkFeel(float DeltaTime);
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -829,6 +832,13 @@ protected:
 	double AutoTestReelCrankPhaseStart = 0.0;
 	float AutoTestReelCrankAngleStart = 0.f;
 	float AutoTestReelCrankAngleLast = 0.f;
+	bool bAutoTestWalkFeelQueued = false;
+	int32 AutoTestWalkFeelPhase = 0;
+	double AutoTestWalkFeelPhaseStart = 0.0;
+	float AutoTestWalkFeelBobPeak = 0.f;
+	float AutoTestWalkFeelLandingMinZ = 0.f;
+	bool bAutoTestWalkFeelAccelChecked = false;
+	bool bAutoTestWalkFeelBrakeChecked = false;
 	bool bAutoTestModernFightQueued = false;
 	/** Mode 54 phase machine. */
 	int32 AutoTestRealInputPhase = 0;

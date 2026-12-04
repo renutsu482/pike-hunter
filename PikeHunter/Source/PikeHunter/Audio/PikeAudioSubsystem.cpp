@@ -1132,7 +1132,8 @@ void UPikeAudioSubsystem::UpdateFootsteps(float DeltaTime)
 
 		float& Accum = FootstepDistanceAccum.FindOrAdd(Id);
 		Accum += Speed * DeltaTime;
-		constexpr float StepCm = 165.f;
+		// Match camera view-bob half-cycle (APikeHunterCharacter::WalkStepLengthCm).
+		constexpr float StepCm = APikeHunterCharacter::WalkStepLengthCm;
 		while (Accum >= StepCm)
 		{
 			Accum -= StepCm;

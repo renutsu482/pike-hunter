@@ -431,12 +431,23 @@ void UCatchEffectsComponent::ApplyCameraFx(float DeltaTime)
 		return;
 	}
 
+	// Walk bob + landing dip advance here so cast shake / pitch stack on the same frame.
+	Char->UpdateCameraWalkFeel(DeltaTime);
+	const FVector WalkLoc = Char->GetCameraWalkFeelLocationOffset();
+	const FRotator WalkRot = Char->GetCameraWalkFeelRotationOffset();
+	const FVector BaseLoc(-2.8f, 5.89f, 0.0f);
+	const FRotator BaseRot(0.0f, 90.0f, -90.0f);
+
 	float CastCamPitch = 0.f;
 	if (URodBendComponent* FP = Char->GetFirstPersonRodBend())
 	{
 		CastCamPitch = FP->GetCastCameraPitchOffset();
 	}
 
+	float ShakePitch = 0.f;
+	float ShakeYaw = 0.f;
+	float ShakeLocX = 0.f;
+	float ShakeLocZ = 0.f;
 	if (CameraShakeTimeLeft > 0.f)
 	{
 		CameraShakeTimeLeft = FMath::Max(0.f, CameraShakeTimeLeft - DeltaTime);
@@ -444,32 +455,29 @@ void UCatchEffectsComponent::ApplyCameraFx(float DeltaTime)
 			? (CameraShakeTimeLeft / CameraShakeDuration)
 			: 0.f;
 		const float Wave = FMath::Sin(GetWorld()->GetTimeSeconds() * 55.f) * T;
-		Cam->SetRelativeRotation(FRotator(
-			CameraShakeRotDeg * Wave + CastCamPitch,
-			CameraShakeRotDeg * 0.5f * Wave,
-			0.f));
-		Cam->SetRelativeLocation(FVector(
-			-2.8f + CameraShakeLocCm * Wave * 0.3f,
-			5.89f,
-			CameraShakeLocCm * Wave));
-		if (CameraShakeTimeLeft <= 0.f)
-		{
-			Cam->SetRelativeLocationAndRotation(
-				FVector(-2.8f, 5.89f, 0.0f),
-				FRotator(CastCamPitch, 90.f, -90.f));
-		}
+		ShakePitch = CameraShakeRotDeg * Wave;
+		ShakeYaw = CameraShakeRotDeg * 0.5f * Wave;
+		ShakeLocX = CameraShakeLocCm * Wave * 0.3f;
+		ShakeLocZ = CameraShakeLocCm * Wave;
+		bCastCamPitchApplied = true;
 	}
-	else if (FMath::Abs(CastCamPitch) > 0.01f)
+	else if (FMath::Abs(CastCamPitch) > 0.01f
+		|| !WalkLoc.IsNearlyZero(0.01f)
+		|| FMath::Abs(WalkRot.Roll) > 0.01f)
 	{
-		// Cosmetic cast lean/recoil only — does not change ControlRotation.
-		Cam->SetRelativeRotation(FRotator(CastCamPitch, 90.f, -90.f));
 		bCastCamPitchApplied = true;
 	}
 	else if (bCastCamPitchApplied)
 	{
-		Cam->SetRelativeRotation(FRotator(0.f, 90.f, -90.f));
 		bCastCamPitchApplied = false;
 	}
+
+	// Always write stacked cosmetics so idle frames stay at base + bob (bob is ~0 when still).
+	Cam->SetRelativeLocation(BaseLoc + WalkLoc + FVector(-ShakeLocX, 0.f, ShakeLocZ));
+	Cam->SetRelativeRotation(FRotator(
+		BaseRot.Pitch + CastCamPitch + ShakePitch + WalkRot.Pitch,
+		BaseRot.Yaw + ShakeYaw + WalkRot.Yaw,
+		BaseRot.Roll + WalkRot.Roll));
 
 	if (FovPunchTimeLeft > 0.f)
 	{

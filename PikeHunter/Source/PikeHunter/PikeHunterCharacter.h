@@ -189,6 +189,11 @@ public:
 	APikeHunterCharacter();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void Landed(const FHitResult& Hit) override;
+
+	/** Shared footstep / view-bob step length (cm). Half bob cycle = one step. */
+	static constexpr float WalkStepLengthCm = 150.f;
 
 	/** Relative attach transform for the first-person rod vs camera (tune in BP). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Visuals")
@@ -308,9 +313,46 @@ public:
 	void OpenPauseCard();
 	void ClosePauseCard();
 
+	/**
+	 * Advance walk bob + landing dip (local owner). Safe to call from CatchEffects
+	 * so camera FX can stack on the same frame.
+	 */
+	void UpdateCameraWalkFeel(float DeltaSeconds);
+
+	/** Cosmetic camera offsets (cm / degrees) relative to the FP camera base. Autotest. */
+	FVector GetCameraWalkFeelLocationOffset() const { return CameraWalkBobLoc + FVector(0.f, 0.f, -LandingDipCm); }
+	FRotator GetCameraWalkFeelRotationOffset() const { return CameraWalkBobRot; }
+
+	/** Current bob envelope 0..1 after stop ease (autotest). */
+	float GetCameraWalkBobAmount() const { return WalkBobAmount; }
+
 private:
+
+	/** Re-apply angler walk speeds (BP may override C++ constructor defaults). */
+	void ApplyAnglerMovementDefaults();
 
 	UPROPERTY()
 	TObjectPtr<UMainMenuWidget> PauseCard;
+
+	/** FP camera attach base (matches constructor; CatchEffects stacks on top). */
+	FVector CameraBaseRelativeLocation = FVector(-2.8f, 5.89f, 0.0f);
+	FRotator CameraBaseRelativeRotation = FRotator(0.0f, 90.0f, -90.0f);
+
+	float WalkBobPhase = 0.f;
+	float WalkBobAmount = 0.f;
+	FVector CameraWalkBobLoc = FVector::ZeroVector;
+	FRotator CameraWalkBobRot = FRotator::ZeroRotator;
+
+	/** Positive cm; applied as negative Z so the camera dips on land. */
+	float LandingDipCm = 0.f;
+	float LandingDipTime = 0.f;
+	float LandingDipDuration = 0.25f;
+	float LandingDipStartCm = 0.f;
+
+	/** Last vertical velocity while falling (Landed often clears Z). */
+	float LastFallingVelocityZ = 0.f;
+
+	/** Prevents double-advance when CatchEffects + Tick both call Update. */
+	uint64 LastWalkFeelFrame = 0;
 
 };

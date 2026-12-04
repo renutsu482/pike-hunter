@@ -9593,6 +9593,177 @@ void UFishingComponent::AutoTest_TickCalmAudio(float DeltaTime)
 	}
 }
 
+void UFishingComponent::AutoTest_TickWalkFeel(float DeltaTime)
+{
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!Char || !World || bAutoTestFinished)
+	{
+		return;
+	}
+
+	UCharacterMovementComponent* Move = Char->GetCharacterMovement();
+	if (!Move)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WALKFEEL FAIL missing movement"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	auto FailAndDone = [this](const FString& Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: WALKFEEL FAIL %s"), *Reason);
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	};
+
+	const double Now = World->GetTimeSeconds();
+	const float MaxSpeed = Move->MaxWalkSpeed;
+	const float Speed2D = Char->GetVelocity().Size2D();
+	const FVector BobLoc = Char->GetCameraWalkFeelLocationOffset();
+	const float BobMag = FVector(BobLoc.X, BobLoc.Y, BobLoc.Z).Size();
+
+	switch (AutoTestWalkFeelPhase)
+	{
+	case 0: // Ensure idle, then start forward input
+	{
+		NetTest_CancelToIdle();
+		Move->StopMovementImmediately();
+		if (Char->GetVelocity().Size2D() > 5.f)
+		{
+			return;
+		}
+		AutoTestWalkFeelBobPeak = 0.f;
+		AutoTestWalkFeelPhase = 1;
+		AutoTestWalkFeelPhaseStart = Now;
+		return;
+	}
+	case 1: // Accel: hold forward; at 0.1s speed < 60% max; at 1.2s ~ max
+	{
+		Char->AddMovementInput(Char->GetActorForwardVector(), 1.f);
+		AutoTestWalkFeelBobPeak = FMath::Max(AutoTestWalkFeelBobPeak, BobMag);
+
+		const double Elapsed = Now - AutoTestWalkFeelPhaseStart;
+		if (!bAutoTestWalkFeelAccelChecked && Elapsed >= 0.1)
+		{
+			bAutoTestWalkFeelAccelChecked = true;
+			if (Speed2D >= MaxSpeed * 0.60f)
+			{
+				FailAndDone(FString::Printf(TEXT("accel too sharp at 0.1s speed=%.1f max=%.1f"), Speed2D, MaxSpeed));
+				return;
+			}
+		}
+		if (Elapsed < 1.2)
+		{
+			return;
+		}
+		if (Speed2D < MaxSpeed * 0.90f)
+		{
+			FailAndDone(FString::Printf(TEXT("not at walk speed at 1.2s speed=%.1f max=%.1f"), Speed2D, MaxSpeed));
+			return;
+		}
+		if (AutoTestWalkFeelBobPeak < 0.05f)
+		{
+			FailAndDone(FString::Printf(TEXT("bob stayed near zero while walking peak=%.3f"), AutoTestWalkFeelBobPeak));
+			return;
+		}
+		bAutoTestWalkFeelBrakeChecked = false;
+		AutoTestWalkFeelPhase = 2;
+		AutoTestWalkFeelPhaseStart = Now;
+		return;
+	}
+	case 2: // Brake: release input; 0.1s still moving; 0.8s nearly stopped
+	{
+		const double Elapsed = Now - AutoTestWalkFeelPhaseStart;
+		if (!bAutoTestWalkFeelBrakeChecked && Elapsed >= 0.1)
+		{
+			bAutoTestWalkFeelBrakeChecked = true;
+			if (Speed2D <= 1.f)
+			{
+				FailAndDone(FString::Printf(TEXT("stopped instantly at 0.1s speed=%.1f"), Speed2D));
+				return;
+			}
+		}
+		if (Elapsed < 0.8)
+		{
+			return;
+		}
+		if (Speed2D >= 5.f)
+		{
+			FailAndDone(FString::Printf(TEXT("still moving at 0.8s speed=%.1f"), Speed2D));
+			return;
+		}
+		AutoTestWalkFeelPhase = 3;
+		AutoTestWalkFeelPhaseStart = Now;
+		return;
+	}
+	case 3: // Bob settles after stop (~0.5 s)
+	{
+		if ((Now - AutoTestWalkFeelPhaseStart) < 0.5)
+		{
+			return;
+		}
+		const FVector Settled = Char->GetCameraWalkFeelLocationOffset();
+		if (Settled.Size() >= 0.1f)
+		{
+			FailAndDone(FString::Printf(TEXT("bob not settled after stop mag=%.3f"), Settled.Size()));
+			return;
+		}
+		Char->LaunchCharacter(FVector(0.f, 0.f, 420.f), false, true);
+		AutoTestWalkFeelLandingMinZ = 0.f;
+		AutoTestWalkFeelPhase = 4;
+		AutoTestWalkFeelPhaseStart = Now;
+		return;
+	}
+	case 4: // Wait airborne
+	{
+		if (Move->IsFalling())
+		{
+			AutoTestWalkFeelPhase = 5;
+			AutoTestWalkFeelPhaseStart = Now;
+		}
+		else if ((Now - AutoTestWalkFeelPhaseStart) > 1.0)
+		{
+			FailAndDone(TEXT("jump never left ground"));
+		}
+		return;
+	}
+	case 5: // Wait land; dip Z should go negative
+	{
+		const float DipZ = Char->GetCameraWalkFeelLocationOffset().Z;
+		AutoTestWalkFeelLandingMinZ = FMath::Min(AutoTestWalkFeelLandingMinZ, DipZ);
+
+		if (Move->IsFalling())
+		{
+			if ((Now - AutoTestWalkFeelPhaseStart) > 3.0)
+			{
+				FailAndDone(TEXT("never landed after jump"));
+			}
+			return;
+		}
+
+		if (AutoTestWalkFeelLandingMinZ > -1.f)
+		{
+			if ((Now - AutoTestWalkFeelPhaseStart) < 0.4)
+			{
+				return;
+			}
+			FailAndDone(FString::Printf(TEXT("landing dip missing minZ=%.3f"), AutoTestWalkFeelLandingMinZ));
+			return;
+		}
+
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: WALKFEEL OK"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+	default:
+		FailAndDone(TEXT("bad walk feel phase"));
+		return;
+	}
+}
+
 void UFishingComponent::AutoTest_TickReelCrank(float DeltaTime)
 {
 	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
@@ -15244,6 +15415,27 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					if (!bAutoTestFinished)
 					{
 						AutoTest_TickReelCrank(DeltaTime);
+					}
+				}
+			}
+			else if (AutoTestMode == 66)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestWalkFeelQueued)
+					{
+						bAutoTestWalkFeelQueued = true;
+						AutoTestWalkFeelPhase = 0;
+						AutoTestWalkFeelPhaseStart = WorldTime;
+						AutoTestWalkFeelBobPeak = 0.f;
+						AutoTestWalkFeelLandingMinZ = 0.f;
+						bAutoTestWalkFeelAccelChecked = false;
+						bAutoTestWalkFeelBrakeChecked = false;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running walk feel checks"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickWalkFeel(DeltaTime);
 					}
 				}
 			}
