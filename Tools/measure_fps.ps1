@@ -25,12 +25,12 @@ while ((Get-Date) -lt $deadline) {
     Start-Sleep 5
     if (Test-Path $csvDir) {
         $new = Get-ChildItem $csvDir -Filter *.csv | Where-Object { -not $before.ContainsKey($_.FullName) } | Sort-Object LastWriteTime | Select-Object -Last 1
-        if ($new -and ((Get-Date) - $new.LastWriteTime).TotalSeconds -gt 6) { $csv = $new; break }
+        if ($new -and ((Get-Date) - $new.LastWriteTime).TotalSeconds -gt 15) { $csv = $new; break }
     }
     if ($p.HasExited) { break }
 }
 Start-Sleep 2
-if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }; Start-Sleep 3
 if (-not $csv) { Write-Output "NO CSV produced (the csvprofile command may need a different console variable)"; exit 1 }
 
 # CSV columns: frame time columns are "FrameTime" (ms), "GameThreadTime", "RenderThreadTime", "GPUTime"
