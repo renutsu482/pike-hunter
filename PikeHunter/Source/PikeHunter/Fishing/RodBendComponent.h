@@ -75,6 +75,9 @@ public:
 	UStaticMeshComponent* GetHandleMesh() const { return HandleMesh; }
 
 	UFUNCTION(BlueprintPure, Category="Visuals")
+	UStaticMeshComponent* GetCrankMesh() const { return CrankMesh; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
 	UStaticMeshComponent* GetSegmentMesh(int32 Index) const;
 
 	UFUNCTION(BlueprintPure, Category="Visuals")
@@ -92,8 +95,17 @@ public:
 	UFUNCTION(BlueprintPure, Category="Visuals")
 	bool WasKickCalled() const { return bKickWasCalled; }
 
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	float GetReelAngleDeg() const { return ReelAngleDeg; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	float GetReelSpinDegPerSec() const { return ReelSpinDegPerSec; }
+
 	/** Test helper: clear kick flag after asserting. */
 	void ClearKickFlag() { bKickWasCalled = false; }
+
+	/** Cosmetic spool/crank spin target in deg/s. Positive = reel in, negative = pay out. */
+	void SetReelSpin(float InDegPerSec);
 
 	/** Hide/show all rod meshes (e.g. while Tab menu is open). Hands follow. */
 	void SetRodHidden(bool bHidden);
@@ -190,6 +202,9 @@ protected:
 	TObjectPtr<UStaticMeshComponent> HandleMesh;
 
 	UPROPERTY(VisibleAnywhere, Category="RodBend")
+	TObjectPtr<UStaticMeshComponent> CrankMesh;
+
+	UPROPERTY(VisibleAnywhere, Category="RodBend")
 	TObjectPtr<UStaticMeshComponent> SegmentMeshes[8];
 
 	/** FP only: right gloved hand (rod-space mesh). */
@@ -251,4 +266,8 @@ protected:
 	FRotator CastPoseRot = FRotator::ZeroRotator;
 	float CastCameraPitch = 0.f;
 	float CastCameraRecoil = 0.f;
+
+	float ReelSpinTargetDegPerSec = 0.f;
+	float ReelSpinDegPerSec = 0.f;
+	float ReelAngleDeg = 0.f;
 };

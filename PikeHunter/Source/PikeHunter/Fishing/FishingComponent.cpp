@@ -666,6 +666,7 @@ void UFishingComponent::ReturnToIdleAfterDecision()
 	FightStamina = 1.f;
 	FightDistanceAlpha = 0.f;
 	bReelHeld = false;
+	PrevFightDistanceCmForSpin = 0.f;
 	State = EFishingState::Idle;
 	MarkFishingNetDirty();
 	if (UCatchEffectsComponent* Fx = ResolveCatchEffects())
@@ -1224,6 +1225,7 @@ void UFishingComponent::StartFight()
 	FightDistanceAlpha = ActiveFightTackle.MaxLineLengthCm > KINDA_SMALL_NUMBER
 		? FightSim.DistanceCm / ActiveFightTackle.MaxLineLengthCm
 		: 0.f;
+	PrevFightDistanceCmForSpin = FightSim.DistanceCm;
 	FightPhase = FightSim.Phase;
 	FightFishSide = FightSim.FishSide;
 	bFightInSafeZone = false;
@@ -1303,6 +1305,7 @@ void UFishingComponent::FinishFight(EFishingState EndState, bool bLostToSlack, E
 	bReelHeld = false;
 	bLineOutHeld = false;
 	SidePressureAxis = 0.f;
+	PrevFightDistanceCmForSpin = 0.f;
 
 	if (EndState == EFishingState::Landed)
 	{
@@ -1357,6 +1360,7 @@ void UFishingComponent::HandleEndStateExpired()
 		FightStamina = 1.f;
 		FightDistanceAlpha = 0.f;
 		bReelHeld = false;
+		PrevFightDistanceCmForSpin = 0.f;
 		State = EFishingState::Idle;
 	}
 }
@@ -2109,6 +2113,62 @@ void UFishingComponent::UpdateRodBendVisuals(float /*DeltaTime*/)
 	{
 		TP->SetBendInputs(Tension, Side, Slack);
 	}
+}
+
+void UFishingComponent::UpdateReelSpinVisuals(float DeltaTime)
+{
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	if (!Char || DeltaTime <= 0.f)
+	{
+		return;
+	}
+
+	auto ApplySpin = [](URodBendComponent* Rod, float DegPerSec)
+	{
+		if (Rod)
+		{
+			Rod->SetReelSpin(DegPerSec);
+		}
+	};
+
+	float TargetDegPerSec = 0.f;
+	if (State == EFishingState::LureInFlight && IsValid(ActiveLure))
+	{
+		const float FlightSpeed = ActiveLure->GetVelocity().Size();
+		const float FlightDegPerSec = FMath::RadiansToDegrees(FlightSpeed / 2.f);
+		TargetDegPerSec = -FMath::Min(FlightDegPerSec, 1500.f);
+	}
+	else if (State == EFishingState::Fighting)
+	{
+		const float ReelSpeedCmPerSec = ActiveFightTackle.ReelSpeedCmPerSec > KINDA_SMALL_NUMBER
+			? ActiveFightTackle.ReelSpeedCmPerSec
+			: (RodData ? RodData->ReelSpeedCmPerSec : 0.f);
+		const float ReelDegPerSec = FMath::Min(FMath::RadiansToDegrees(ReelSpeedCmPerSec / 2.f), 900.f);
+		const float FightDistanceCm = FightDistanceAlpha * ActiveFightTackle.MaxLineLengthCm;
+		const float DistanceDeltaCm = FightDistanceCm - PrevFightDistanceCmForSpin;
+		PrevFightDistanceCmForSpin = FightDistanceCm;
+
+		if (bReelHeld)
+		{
+			TargetDegPerSec = ReelDegPerSec;
+		}
+		else if (bLineOutHeld)
+		{
+			TargetDegPerSec = -FMath::Max(ReelDegPerSec * 0.75f, 180.f);
+		}
+		else if (DistanceDeltaCm > 2.f || FightPhase == EFishPhase::Running)
+		{
+			const float PayOutDegPerSec = FMath::RadiansToDegrees((DistanceDeltaCm / DeltaTime) / 2.f);
+			TargetDegPerSec = -FMath::Clamp(PayOutDegPerSec, 180.f, 900.f);
+		}
+	}
+	else
+	{
+		PrevFightDistanceCmForSpin = 0.f;
+	}
+
+	ApplySpin(Char->GetFirstPersonRodBend(), TargetDegPerSec);
+	ApplySpin(Char->GetThirdPersonRodBend(), TargetDegPerSec);
 }
 
 void UFishingComponent::UpdateCastPoseVisuals()
@@ -9533,6 +9593,128 @@ void UFishingComponent::AutoTest_TickCalmAudio(float DeltaTime)
 	}
 }
 
+void UFishingComponent::AutoTest_TickReelCrank(float DeltaTime)
+{
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!Char || !World || bAutoTestFinished)
+	{
+		return;
+	}
+
+	URodBendComponent* FP = Char->GetFirstPersonRodBend();
+	URodBendComponent* TP = Char->GetThirdPersonRodBend();
+	if (!FP || !TP)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: REELCRANK FAIL missing FP/TP rod"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	auto FailAndDone = [this](const FString& Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: REELCRANK FAIL %s"), *Reason);
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	};
+
+	const double Now = World->GetTimeSeconds();
+	switch (AutoTestReelCrankPhase)
+	{
+	case 0:
+	{
+		UStaticMeshComponent* Crank = FP->GetCrankMesh();
+		UStaticMeshComponent* Handle = FP->GetHandleMesh();
+		const bool bMeshOk = Crank && Crank->GetStaticMesh();
+		const bool bHandleOk = Handle && Handle->DoesSocketExist(FName(TEXT("Reel")));
+		if (!bMeshOk || !bHandleOk)
+		{
+			FailAndDone(FString::Printf(TEXT("mesh=%d handleReelSocket=%d"), bMeshOk ? 1 : 0, bHandleOk ? 1 : 0));
+			return;
+		}
+
+		NetTest_CancelToIdle();
+		Server_StartCharge_Implementation();
+		NetTest_ForceChargeAlpha(1.f);
+		Server_ReleaseCast_Implementation();
+		AutoTestReelCrankAngleStart = FP->GetReelAngleDeg();
+		AutoTestReelCrankPhase = 1;
+		AutoTestReelCrankPhaseStart = Now;
+		return;
+	}
+	case 1:
+		if ((Now - AutoTestReelCrankPhaseStart) < 0.12)
+		{
+			return;
+		}
+		if (FP->GetReelSpinDegPerSec() >= -1.f)
+		{
+			FailAndDone(FString::Printf(TEXT("flight spin %.1f want payout spin < 0"), FP->GetReelSpinDegPerSec()));
+			return;
+		}
+		NetTest_StageLureInFront(1400.f, 0.f, false);
+		StartFight();
+		bReelHeld = true;
+		bLineOutHeld = false;
+		PrevFightDistanceCmForSpin = FightSim.DistanceCm;
+		AutoTestReelCrankAngleStart = FP->GetReelAngleDeg();
+		AutoTestReelCrankPhase = 2;
+		AutoTestReelCrankPhaseStart = Now;
+		return;
+	case 2:
+		if ((Now - AutoTestReelCrankPhaseStart) < 0.35)
+		{
+			return;
+		}
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(AutoTestReelCrankAngleStart, FP->GetReelAngleDeg())) < 90.f)
+		{
+			FailAndDone(FString::Printf(TEXT("reel delta %.1f want >=90"),
+				FMath::Abs(FMath::FindDeltaAngleDegrees(AutoTestReelCrankAngleStart, FP->GetReelAngleDeg()))));
+			return;
+		}
+		bReelHeld = false;
+		bLineOutHeld = false;
+		FinishFight(EFishingState::FishLost, false, ELossReason::LineSnapped);
+		AutoTestReelCrankAngleStart = FP->GetReelAngleDeg();
+		AutoTestReelCrankAngleLast = AutoTestReelCrankAngleStart;
+		AutoTestReelCrankPhase = 3;
+		AutoTestReelCrankPhaseStart = Now;
+		return;
+	case 3:
+		if ((Now - AutoTestReelCrankPhaseStart) < 0.5)
+		{
+			return;
+		}
+		AutoTestReelCrankAngleStart = FP->GetReelAngleDeg();
+		AutoTestReelCrankAngleLast = AutoTestReelCrankAngleStart;
+		AutoTestReelCrankPhase = 4;
+		AutoTestReelCrankPhaseStart = Now;
+		return;
+	case 4:
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(AutoTestReelCrankAngleLast, FP->GetReelAngleDeg())) > 2.f)
+		{
+			AutoTestReelCrankAngleLast = FP->GetReelAngleDeg();
+		}
+		if ((Now - AutoTestReelCrankPhaseStart) < 0.5)
+		{
+			return;
+		}
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(AutoTestReelCrankAngleStart, AutoTestReelCrankAngleLast)) > 3.f)
+		{
+			FailAndDone(FString::Printf(TEXT("idle drift %.1f want <=3"),
+				FMath::Abs(FMath::FindDeltaAngleDegrees(AutoTestReelCrankAngleStart, AutoTestReelCrankAngleLast))));
+			return;
+		}
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: REELCRANK OK"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	default:
+		return;
+	}
+}
+
 void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
 {
 	UWorld* World = GetWorld();
@@ -10347,9 +10529,9 @@ void UFishingComponent::AutoTest_RunCatchAction()
 		return;
 	}
 
-	if (FP->GetLoadedMeshCount() != 9 || TP->GetLoadedMeshCount() != 9)
+	if (FP->GetLoadedMeshCount() != 10 || TP->GetLoadedMeshCount() != 10)
 	{
-		Fail(*FString::Printf(TEXT("mesh count FP=%d TP=%d want 9"), FP->GetLoadedMeshCount(), TP->GetLoadedMeshCount()));
+		Fail(*FString::Printf(TEXT("mesh count FP=%d TP=%d want 10"), FP->GetLoadedMeshCount(), TP->GetLoadedMeshCount()));
 	}
 
 	const FVector Tip0 = FP->GetTipWorldLocation();
@@ -14484,6 +14666,7 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	}
 
 	UpdateRodBendVisuals(DeltaTime);
+	UpdateReelSpinVisuals(DeltaTime);
 	UpdateCastPoseVisuals();
 
 #if !UE_BUILD_SHIPPING
@@ -15044,6 +15227,23 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					if (!bAutoTestFinished)
 					{
 						AutoTest_TickCalmAudio(DeltaTime);
+					}
+				}
+			}
+			else if (AutoTestMode == 65)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestReelCrankQueued)
+					{
+						bAutoTestReelCrankQueued = true;
+						AutoTestReelCrankPhase = 0;
+						AutoTestReelCrankPhaseStart = WorldTime;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running reel crank checks"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickReelCrank(DeltaTime);
 					}
 				}
 			}

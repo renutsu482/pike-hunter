@@ -12,6 +12,7 @@
 namespace RodBendPrivate
 {
 	static const TCHAR* HandlePath = TEXT("/Game/Fishing/Visuals/SM_Rod_Handle.SM_Rod_Handle");
+	static const TCHAR* CrankPath = TEXT("/Game/Fishing/Visuals/SM_Rod_ReelCrank.SM_Rod_ReelCrank");
 	static const TCHAR* SegmentPaths[8] = {
 		TEXT("/Game/Fishing/Visuals/SM_Rod_Seg_0.SM_Rod_Seg_0"),
 		TEXT("/Game/Fishing/Visuals/SM_Rod_Seg_1.SM_Rod_Seg_1"),
@@ -117,8 +118,30 @@ void URodBendComponent::EnsureMeshes()
 		UE_LOG(LogPikeFishing, Warning, TEXT("URodBendComponent: failed to load SM_Rod_Handle"));
 	}
 
+	static const FName ReelSock(TEXT("Reel"));
 	static const FName SegStart(TEXT("SegStart"));
 	static const FName EndSock(TEXT("End"));
+
+	CrankMesh = NewObject<UStaticMeshComponent>(Owner, *FString::Printf(TEXT("%s_Crank"), *Prefix));
+	if (CrankMesh)
+	{
+		CrankMesh->SetMobility(EComponentMobility::Movable);
+		CrankMesh->SetupAttachment(HandleMesh, ReelSock);
+		CrankMesh->RegisterComponent();
+		ConfigureMeshVisibility(CrankMesh);
+
+		if (UStaticMesh* Crank = LoadObject<UStaticMesh>(nullptr, RodBendPrivate::CrankPath))
+		{
+			CrankMesh->SetStaticMesh(Crank);
+			CrankMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			CrankMesh->AttachToComponent(
+				HandleMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, ReelSock);
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Warning, TEXT("URodBendComponent: failed to load SM_Rod_ReelCrank"));
+		}
+	}
 
 	for (int32 i = 0; i < 8; ++i)
 	{
@@ -286,6 +309,11 @@ void URodBendComponent::SnapCastCharge(float Alpha01)
 	ApplyRootTransform();
 }
 
+void URodBendComponent::SetReelSpin(float InDegPerSec)
+{
+	ReelSpinTargetDegPerSec = FMath::Clamp(InDegPerSec, -1500.f, 1500.f);
+}
+
 void URodBendComponent::SetRodHidden(bool bHidden)
 {
 	bRodHidden = bHidden;
@@ -301,6 +329,7 @@ void URodBendComponent::SetRodHidden(bool bHidden)
 		Mesh->SetVisibility(!bHidden, true);
 	};
 	Apply(HandleMesh);
+	Apply(CrankMesh);
 	for (int32 i = 0; i < 8; ++i)
 	{
 		Apply(SegmentMeshes[i]);
@@ -322,6 +351,10 @@ int32 URodBendComponent::GetLoadedMeshCount() const
 {
 	int32 Count = 0;
 	if (HandleMesh && HandleMesh->GetStaticMesh())
+	{
+		++Count;
+	}
+	if (CrankMesh && CrankMesh->GetStaticMesh())
 	{
 		++Count;
 	}
@@ -562,6 +595,23 @@ void URodBendComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	}
 
 	SwayTime += DeltaTime;
+	if (FMath::Abs(ReelSpinTargetDegPerSec) < 0.5f)
+	{
+		ReelSpinDegPerSec = FMath::FInterpConstantTo(ReelSpinDegPerSec, 0.f, DeltaTime, 3600.f);
+	}
+	else
+	{
+		ReelSpinDegPerSec = FMath::FInterpTo(ReelSpinDegPerSec, ReelSpinTargetDegPerSec, DeltaTime, 16.f);
+	}
+	if (FMath::Abs(ReelSpinDegPerSec) < 5.f && FMath::Abs(ReelSpinTargetDegPerSec) < 0.5f)
+	{
+		ReelSpinDegPerSec = 0.f;
+	}
+	ReelAngleDeg = FMath::UnwindDegrees(ReelAngleDeg + ReelSpinDegPerSec * DeltaTime);
+	if (CrankMesh)
+	{
+		CrankMesh->SetRelativeRotation(FRotator(ReelAngleDeg, 0.f, 0.f));
+	}
 
 	const float InterpSpeed = FMath::Max(BendResponseHz, 1.f) * 2.5f;
 

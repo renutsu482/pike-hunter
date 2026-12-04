@@ -102,7 +102,7 @@ void UFishingLineComponent::SetLineHidden()
 	}
 }
 
-void UFishingLineComponent::ApplyTensionColor(float Tension)
+void UFishingLineComponent::ApplyTensionColor(float ColorTension)
 {
 	if (!LineColorMID)
 	{
@@ -111,23 +111,19 @@ void UFishingLineComponent::ApplyTensionColor(float Tension)
 
 	const FLinearColor Mono(0.62f, 0.70f, 0.58f);
 	FLinearColor Color = Mono;
-	if (Tension >= 0.9f)
+	if (ColorTension >= 0.9f)
 	{
 		Color = FLinearColor(1.f, 0.15f, 0.1f);
 	}
-	else if (Tension >= 0.75f)
+	else if (ColorTension >= 0.75f)
 	{
 		Color = FLinearColor(1.f, 0.85f, 0.15f);
-	}
-	else if (Tension >= 0.5f)
-	{
-		Color = FLinearColor::LerpUsingHSV(Mono, FLinearColor(1.f, 0.85f, 0.15f),
-			(Tension - 0.5f) / 0.25f);
 	}
 	LineColorMID->SetVectorParameterValue(TEXT("Color"), Color);
 }
 
-bool UFishingLineComponent::ResolveEndpoints(FVector& OutTip, FVector& OutLure, float& OutTension) const
+bool UFishingLineComponent::ResolveEndpoints(
+	FVector& OutTip, FVector& OutLure, float& OutCurveTension, float& OutColorTension) const
 {
 	const APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
 	if (!Char)
@@ -163,31 +159,31 @@ bool UFishingLineComponent::ResolveEndpoints(FVector& OutTip, FVector& OutLure, 
 
 	OutTip = Char->GetActiveRodTipWorldLocation();
 	OutLure = Lure->GetLineAttachWorldLocation();
-	OutTension = 0.f;
+	OutCurveTension = 0.f;
+	OutColorTension = 0.f;
 	if (State == EFishingState::Fighting)
 	{
-		OutTension = FMath::Clamp(Fishing->FightTension, 0.f, 1.f);
+		OutCurveTension = FMath::Clamp(Fishing->FightTension, 0.f, 1.f);
 		if (VisualSlack01 > 0.f)
 		{
-			OutTension *= (1.f - VisualSlack01);
+			OutCurveTension *= (1.f - VisualSlack01);
 		}
+		OutColorTension = OutCurveTension;
 	}
 	else if (State == EFishingState::LureInFlight)
 	{
-		// Early flight (tip→lure still short): heavy sag; stretches as distance grows.
+		// Flight still needs shape feedback, but it is not real fight tension.
 		const float Dist = FVector::Dist(OutTip, OutLure);
-		OutTension = FMath::Clamp(Dist / 1400.f, 0.08f, 0.92f);
-		// Slight vibration while flying.
+		OutCurveTension = FMath::Clamp(Dist / 1400.f, 0.08f, 0.92f);
 		if (GetWorld())
 		{
 			const float T = GetWorld()->GetTimeSeconds();
-			OutTension = FMath::Clamp(OutTension + 0.03f * FMath::Sin(T * 22.f), 0.05f, 0.95f);
+			OutCurveTension = FMath::Clamp(OutCurveTension + 0.03f * FMath::Sin(T * 22.f), 0.05f, 0.95f);
 		}
 	}
 	else if (State == EFishingState::LureInWater || State == EFishingState::FishBiting)
 	{
-		// Soft sag while waiting / biting.
-		OutTension = 0.12f;
+		OutCurveTension = 0.12f;
 	}
 	return true;
 }
@@ -198,7 +194,8 @@ void UFishingLineComponent::SetVisualSlack(float InSlack01, float DurationSec)
 	VisualSlackTimeLeft = FMath::Max(0.f, DurationSec);
 }
 
-void UFishingLineComponent::UpdateLineGeometry(const FVector& Tip, const FVector& Lure, float Tension)
+void UFishingLineComponent::UpdateLineGeometry(
+	const FVector& Tip, const FVector& Lure, float CurveTension, float ColorTension)
 {
 	EnsureLineMesh();
 	if (!LineISM || !LineISM->GetStaticMesh() || SegmentCount <= 0)
@@ -211,7 +208,7 @@ void UFishingLineComponent::UpdateLineGeometry(const FVector& Tip, const FVector
 	CachedLureLocation = Lure;
 
 	const float Distance = FVector::Dist(Tip, Lure);
-	float EffectiveTension = FMath::Clamp(Tension, 0.f, 1.f);
+	const float EffectiveTension = FMath::Clamp(CurveTension, 0.f, 1.f);
 	float SagAmount = Distance * SagFactor * (1.f - EffectiveTension);
 
 	// High tension: slight jitter.
@@ -307,7 +304,7 @@ void UFishingLineComponent::UpdateLineGeometry(const FVector& Tip, const FVector
 	LineISM->BatchUpdateInstancesTransforms(0, Transforms, /*bWorldSpace=*/true, true, false);
 	LineISM->SetVisibility(true, true);
 	LineISM->SetHiddenInGame(false, true);
-	ApplyTensionColor(EffectiveTension);
+	ApplyTensionColor(FMath::Clamp(ColorTension, 0.f, 1.f));
 	bLineVisible = true;
 }
 
@@ -325,12 +322,13 @@ void UFishingLineComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	}
 
 	FVector Tip, Lure;
-	float Tension = 0.f;
-	if (!ResolveEndpoints(Tip, Lure, Tension))
+	float CurveTension = 0.f;
+	float ColorTension = 0.f;
+	if (!ResolveEndpoints(Tip, Lure, CurveTension, ColorTension))
 	{
 		SetLineHidden();
 		return;
 	}
 
-	UpdateLineGeometry(Tip, Lure, Tension);
+	UpdateLineGeometry(Tip, Lure, CurveTension, ColorTension);
 }

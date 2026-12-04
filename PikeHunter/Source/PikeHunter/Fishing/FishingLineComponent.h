@@ -49,10 +49,10 @@ public:
 protected:
 
 	void EnsureLineMesh();
-	bool ResolveEndpoints(FVector& OutTip, FVector& OutLure, float& OutTension) const;
-	void UpdateLineGeometry(const FVector& Tip, const FVector& Lure, float Tension);
+	bool ResolveEndpoints(FVector& OutTip, FVector& OutLure, float& OutCurveTension, float& OutColorTension) const;
+	void UpdateLineGeometry(const FVector& Tip, const FVector& Lure, float CurveTension, float ColorTension);
 	void SetLineHidden();
-	void ApplyTensionColor(float Tension);
+	void ApplyTensionColor(float ColorTension);
 
 	UPROPERTY(VisibleAnywhere, Category="Visuals")
 	TObjectPtr<UInstancedStaticMeshComponent> LineISM;

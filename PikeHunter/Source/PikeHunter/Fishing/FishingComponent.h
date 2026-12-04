@@ -329,6 +329,9 @@ protected:
 	/** Local: apply rod bend from sim / quantized value. */
 	void UpdateRodBendVisuals(float DeltaTime);
 
+	/** Local cosmetic: reel spool/crank spin for FP/TP rod visuals. */
+	void UpdateReelSpinVisuals(float DeltaTime);
+
 	/** Local cosmetic: cast charge pose + release whip / tip blend. */
 	void UpdateCastPoseVisuals();
 
@@ -628,6 +631,9 @@ protected:
 	/** Auto-test mode 64: calm wave-only ambience (near/far water, no legacy loops, volume caps). */
 	void AutoTest_TickCalmAudio(float DeltaTime);
 
+	/** Auto-test mode 65: reel crank/spool mesh + spin + idle settle. */
+	void AutoTest_TickReelCrank(float DeltaTime);
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -755,6 +761,7 @@ protected:
 
 	/** Local: last charge alpha while Charging (used for whip power on release). */
 	float LastCastChargeAlpha = 0.f;
+	float PrevFightDistanceCmForSpin = 0.f;
 
 #if !UE_BUILD_SHIPPING
 	bool bAutoTestFinished = false;
@@ -817,6 +824,11 @@ protected:
 	FVector AutoTestCalmAudioNearLoc = FVector::ZeroVector;
 	FVector AutoTestCalmAudioFarLoc = FVector::ZeroVector;
 	uint32 AutoTestCalmAudioWaveNear = 0;
+	bool bAutoTestReelCrankQueued = false;
+	int32 AutoTestReelCrankPhase = 0;
+	double AutoTestReelCrankPhaseStart = 0.0;
+	float AutoTestReelCrankAngleStart = 0.f;
+	float AutoTestReelCrankAngleLast = 0.f;
 	bool bAutoTestModernFightQueued = false;
 	/** Mode 54 phase machine. */
 	int32 AutoTestRealInputPhase = 0;
