@@ -352,6 +352,36 @@ def snd_oar_splash(rng):
     return snd_splash(rng, 0.5, 600, 0.7)
 
 
+def snd_wave_lap(rng, dur=5.5, crest=1.3, low=160, high=950):
+    """One soft wave lapping at the shore: slow swell, gentle crest, long hiss-free fade (played as a one-shot at irregular intervals)."""
+    n = int(dur * SR)
+    body = bandpass(noise(n, rng), low, high)
+    body = lowpass(body, high)
+    t_c = crest * SR
+    env = []
+    for i in range(n):
+        if i < t_c:
+            e = (i / t_c) ** 2.2                       # slow rise
+        else:
+            e = math.exp(-(i - t_c) / (1.15 * SR))     # long soft fade
+        env.append(e)
+    # a second, smaller wavelet trailing the first one
+    t2 = (crest + 1.6) * SR
+    env2 = [0.0] * n
+    for i in range(int(t2) - int(0.9 * SR), n):
+        if i < 0:
+            continue
+        x = (i - (t2 - 0.9 * SR)) / (0.9 * SR)
+        env2[i] = 0.35 * (x ** 2 if x < 1.0 else math.exp(-(i - t2) / (0.8 * SR)))
+    swell = [a + b for a, b in zip(env, env2)]
+    bubbles = highpass(noise(n, rng), 2200)
+    bub = [0.012 * e for e in swell]                   # barely audible foam at the crest
+    fade_in = [min(1.0, i / (0.25 * SR)) for i in range(n)]
+    fade_out = [min(1.0, (n - i) / (0.6 * SR)) for i in range(n)]
+    out = mix(mul(body, swell), mul(bubbles, bub))
+    return mul(mul(out, fade_in), fade_out)
+
+
 RECIPES = [
     ("ui_click", snd_ui_click, False), ("ui_open", snd_ui_open, False), ("ui_close", snd_ui_close, False),
     ("ui_confirm", snd_ui_confirm, False), ("ui_error", snd_ui_error, False), ("coin", snd_coin, False),
@@ -363,6 +393,10 @@ RECIPES = [
     ("footstep_sand", lambda r: snd_footstep(r, "sand"), False), ("footstep_wood", lambda r: snd_footstep(r, "wood"), False),
     ("amb_wind_loop", snd_amb_wind, True), ("amb_water_loop", snd_amb_water, True), ("amb_birds_loop", snd_amb_birds, True),
     ("amb_rain_loop", snd_amb_rain, True), ("boat_motor_loop", snd_boat_motor, True), ("oar_splash", snd_oar_splash, False),
+    # calm shore waves (appended last so the seeded older sounds stay unchanged)
+    ("amb_wave_lap_a", lambda r: snd_wave_lap(r, 5.5, 1.3, 160, 900), False),
+    ("amb_wave_lap_b", lambda r: snd_wave_lap(r, 6.5, 1.7, 140, 800), False),
+    ("amb_wave_lap_c", lambda r: snd_wave_lap(r, 4.8, 1.1, 190, 1000), False),
 ]
 
 
