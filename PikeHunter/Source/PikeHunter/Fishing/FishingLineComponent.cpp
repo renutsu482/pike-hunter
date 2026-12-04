@@ -172,8 +172,15 @@ bool UFishingLineComponent::ResolveEndpoints(FVector& OutTip, FVector& OutLure, 
 	}
 	else if (State == EFishingState::LureInFlight)
 	{
-		// Cast flight: keep the line relatively taut so it reads on screen.
-		OutTension = 0.7f;
+		// Early flight (tip→lure still short): heavy sag; stretches as distance grows.
+		const float Dist = FVector::Dist(OutTip, OutLure);
+		OutTension = FMath::Clamp(Dist / 1400.f, 0.08f, 0.92f);
+		// Slight vibration while flying.
+		if (GetWorld())
+		{
+			const float T = GetWorld()->GetTimeSeconds();
+			OutTension = FMath::Clamp(OutTension + 0.03f * FMath::Sin(T * 22.f), 0.05f, 0.95f);
+		}
 	}
 	else if (State == EFishingState::LureInWater || State == EFishingState::FishBiting)
 	{

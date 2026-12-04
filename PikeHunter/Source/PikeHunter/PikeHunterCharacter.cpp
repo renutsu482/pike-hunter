@@ -180,8 +180,7 @@ void APikeHunterCharacter::ApplyVisualAttachTransforms()
 	}
 	if (ThirdPersonRodBend)
 	{
-		ThirdPersonRodBend->SetRelativeLocation(RodTPLocation);
-		ThirdPersonRodBend->SetRelativeRotation(RodTPRotation);
+		ThirdPersonRodBend->SetBaseRelativeTransform(RodTPLocation, RodTPRotation);
 	}
 	if (CapMesh)
 	{

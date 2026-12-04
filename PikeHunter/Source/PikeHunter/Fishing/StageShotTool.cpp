@@ -1094,7 +1094,9 @@ bool FStageShotTool::AdvanceAfterShot(UFishingComponent* Fish, APikeHunterCharac
 	case EStep::UnderwaterApproach: Go(EStep::UnderwaterBite); break;
 	case EStep::UnderwaterBite: Go(EStep::UnderwaterFight); break;
 	case EStep::UnderwaterFight: Go(EStep::UnderwaterClose); break;
-	case EStep::UnderwaterClose: Go(EStep::WriteReport); break;
+	case EStep::UnderwaterClose: Go(EStep::CastBackswing); break;
+	case EStep::CastBackswing: Go(EStep::CastWhip); break;
+	case EStep::CastWhip: Go(EStep::WriteReport); break;
 	default:
 		Go(EStep::WriteReport);
 		break;
@@ -1191,7 +1193,7 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			|| Step == EStep::HandsIdle || Step == EStep::LookDown || Step == EStep::Hands720
 			|| Step == EStep::PauseCard
 			|| Step == EStep::UnderwaterApproach || Step == EStep::UnderwaterBite || Step == EStep::UnderwaterFight
-			|| Step == EStep::UnderwaterClose
+			|| Step == EStep::UnderwaterClose || Step == EStep::CastBackswing || Step == EStep::CastWhip
 			|| Step == EStep::WriteReport)
 		{
 			Fish->NetTest_CancelToIdle();
@@ -1206,7 +1208,8 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			{
 				if (Step == EStep::WriteReport || Step == EStep::UnderwaterApproach
 					|| Step == EStep::UnderwaterBite || Step == EStep::UnderwaterFight
-					|| Step == EStep::UnderwaterClose)
+					|| Step == EStep::UnderwaterClose || Step == EStep::CastBackswing
+					|| Step == EStep::CastWhip)
 				{
 					UW->ForceShowForShot(false);
 					if (Step == EStep::WriteReport)
@@ -1979,6 +1982,82 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			LogReady(ShotName, bReadyOk, ReadyNote);
 			break;
 		}
+		case EStep::CastBackswing:
+		{
+			ShotName = TEXT("s39_cast_backswing");
+			if (UUnderwaterViewComponent* UW = Char->GetUnderwaterView())
+			{
+				UW->ForceShowForShot(false);
+			}
+			FPikeUnderwaterSettings::Set(EUnderwaterViewMode::Off);
+			FaceLake(Char, -8.f);
+			Fish->NetTest_CancelToIdle();
+			Fish->StartCharge();
+			Fish->NetTest_ForceChargeAlpha(1.f);
+			URodBendComponent* Rod = Char->GetFirstPersonRodBend();
+			URodBendComponent* RodTP = Char->GetThirdPersonRodBend();
+			bReadyOk = Rod && Fish->GetState() == EFishingState::Charging;
+			if (bReadyOk && Rod)
+			{
+				Rod->ViewBobScale = 0.f;
+				Rod->SnapCastCharge(1.f);
+				if (RodTP)
+				{
+					RodTP->SnapCastCharge(1.f);
+				}
+				bReadyOk = Rod->GetCastPoseRotationOffset().Pitch > 20.f
+					&& Rod->GetCastPoseLocationOffset().X < -6.f;
+			}
+			ReadyNote = bReadyOk
+				? FString::Printf(TEXT("full backswing pitch=%.1f backX=%.1f"),
+					Rod ? Rod->GetCastPoseRotationOffset().Pitch : 0.f,
+					Rod ? Rod->GetCastPoseLocationOffset().X : 0.f)
+				: FString::Printf(TEXT("cast backswing staging failed state=%d pitch=%.1f backX=%.1f"),
+					static_cast<int32>(Fish->GetState()),
+					Rod ? Rod->GetCastPoseRotationOffset().Pitch : 0.f,
+					Rod ? Rod->GetCastPoseLocationOffset().X : 0.f);
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
+		case EStep::CastWhip:
+		{
+			ShotName = TEXT("s40_cast_whip");
+			FaceLake(Char, -8.f);
+			Fish->NetTest_CancelToIdle();
+			Fish->StartCharge();
+			Fish->NetTest_ForceChargeAlpha(1.f);
+			URodBendComponent* Rod = Char->GetFirstPersonRodBend();
+			if (Rod)
+			{
+				Rod->ViewBobScale = 0.f;
+				Rod->SnapCastCharge(1.f);
+			}
+			Fish->ReleaseCast();
+			// Drive whip frames (~0.1 s after release).
+			if (Rod)
+			{
+				Rod->TriggerCastWhip(1.f);
+				for (int32 i = 0; i < 8; ++i)
+				{
+					Rod->TickComponent(0.016f, LEVELTICK_All, nullptr);
+				}
+			}
+			if (ALure* BlendLure = Fish->GetActiveLure())
+			{
+				if (Rod)
+				{
+					BlendLure->BeginCosmeticTipBlend(Rod->GetTipWorldLocation());
+				}
+			}
+			ALure* Lure = Fish->GetActiveLure();
+			bReadyOk = Rod && Rod->GetCastPoseRotationOffset().Pitch < -6.f && Lure != nullptr;
+			ReadyNote = bReadyOk
+				? FString::Printf(TEXT("whip pitch=%.1f lure=%d"),
+					Rod->GetCastPoseRotationOffset().Pitch, Lure ? 1 : 0)
+				: TEXT("cast whip staging failed");
+			LogReady(ShotName, bReadyOk, ReadyNote);
+			break;
+		}
 		default:
 			ReadyNote = TEXT("unknown step");
 			bReadyOk = false;
@@ -2019,6 +2098,23 @@ void FStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
 			if (Fish->GetState() != EFishingState::Charging)
 			{
 				Fish->StartCharge();
+			}
+		}
+		if (Step == EStep::CastBackswing)
+		{
+			if (Fish->GetState() != EFishingState::Charging)
+			{
+				Fish->StartCharge();
+			}
+			Fish->NetTest_ForceChargeAlpha(1.f);
+			if (URodBendComponent* Rod = Char->GetFirstPersonRodBend())
+			{
+				Rod->ViewBobScale = 0.f;
+				Rod->SnapCastCharge(1.f);
+			}
+			if (URodBendComponent* RodTP = Char->GetThirdPersonRodBend())
+			{
+				RodTP->SnapCastCharge(1.f);
 			}
 		}
 		// Escaped banner shot after ~1s of visibility.

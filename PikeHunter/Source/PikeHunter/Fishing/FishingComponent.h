@@ -172,6 +172,9 @@ public:
 	/** Hold FightSim still and pin FightTension for staged fight screenshots. */
 	void NetTest_SetStageFightHold(bool bHold, float Tension = 0.85f);
 
+	/** While Charging: rewrite ChargeStartServerTime so ComputeChargeAlpha ≈ Alpha01. */
+	void NetTest_ForceChargeAlpha(float Alpha01);
+
 	/** Local fight / catch widgets (null on remote pawns / -nullrhi). */
 	UFishingHUDWidget* GetFightHUDWidget() const { return FightHUD; }
 	UCatchScreenWidget* GetCatchScreenWidget() const { return CatchHUD; }
@@ -325,6 +328,9 @@ protected:
 
 	/** Local: apply rod bend from sim / quantized value. */
 	void UpdateRodBendVisuals(float DeltaTime);
+
+	/** Local cosmetic: cast charge pose + release whip / tip blend. */
+	void UpdateCastPoseVisuals();
 
 	/** Server: schedule / fire cosmetic fish jumps during fight. */
 	void UpdateFishJumpTimer(float DeltaTime);
@@ -613,6 +619,9 @@ protected:
 	/** Auto-test mode 61: underwater PiP, approach phases, capture limits (Lvl_Lake01). */
 	void AutoTest_RunUnderwater();
 
+	/** Auto-test mode 62: cast pose backswing / whip on FP+TP rods (Lvl_Lake01). */
+	void AutoTest_TickCastPose(float DeltaTime);
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -735,6 +744,12 @@ protected:
 	float FishJumpCooldownLeft = 0.f;
 	EFishingState PrevCosmeticState = EFishingState::Idle;
 
+	/** Local: previous fishing state for cast pose / whip edge detect. */
+	EFishingState CastPosePrevState = EFishingState::Idle;
+
+	/** Local: last charge alpha while Charging (used for whip power on release). */
+	float LastCastChargeAlpha = 0.f;
+
 #if !UE_BUILD_SHIPPING
 	bool bAutoTestFinished = false;
 	bool bAutoTestCastQueued = false;
@@ -771,6 +786,9 @@ protected:
 	bool bAutoTestHandsQueued = false;
 	bool bAutoTestAudioQueued = false;
 	bool bAutoTestUnderwaterQueued = false;
+	bool bAutoTestCastPoseQueued = false;
+	int32 AutoTestCastPosePhase = 0;
+	double AutoTestCastPosePhaseStart = 0.0;
 	bool bAutoTestModernFightQueued = false;
 	/** Mode 54 phase machine. */
 	int32 AutoTestRealInputPhase = 0;

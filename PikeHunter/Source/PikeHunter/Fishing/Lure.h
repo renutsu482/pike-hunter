@@ -81,6 +81,20 @@ public:
 	/** World point for the fishing line end (Eye / Line socket or actor location). */
 	FVector GetLineAttachWorldLocation() const;
 
+	/**
+	 * Cosmetic only: slide VisualMesh from TipWorldLoc to actor origin over ~0.12 s
+	 * so the lure appears to leave the rod tip. Collision / launch stay unchanged.
+	 */
+	void BeginCosmeticTipBlend(const FVector& TipWorldLoc);
+
+	bool IsCosmeticTipBlendActive() const { return bTipBlendActive; }
+
+	/** True after the first BeginCosmeticTipBlend call this flight. */
+	bool HasCosmeticTipBlendStarted() const { return bTipBlendStarted; }
+
+	/** Last water-entry speed (cm/s) for splash intensity (local). */
+	float GetLastWaterEntrySpeed() const { return LastWaterEntrySpeed; }
+
 #if !UE_BUILD_SHIPPING
 	/**
 	 * Stage-shot helper: stop physics and freeze at Loc.
@@ -114,6 +128,8 @@ protected:
 	void ApplyLureVisualMesh();
 	void HideBlueprintMeshes();
 	void UpdateVisualOrientation(float DeltaSeconds);
+	void UpdateCosmeticTipBlend(float DeltaSeconds);
+	void PlayLocalWaterEnterFx(float EntrySpeedCm);
 	enum class ELureMeshKind : uint8 { Float, Spoon, Jerkbait };
 	ELureMeshKind ResolveMeshKind() const;
 
@@ -147,4 +163,19 @@ protected:
 
 	float WaterBobTime = 0.f;
 	ELureMeshKind MeshKind = ELureMeshKind::Float;
+
+	/** Cosmetic tip blend (VisualMesh relative only). */
+	bool bTipBlendActive = false;
+	bool bTipBlendStarted = false;
+	float TipBlendElapsed = 0.f;
+	FVector TipBlendStartRelative = FVector::ZeroVector;
+	static constexpr float TipBlendDuration = 0.12f;
+
+	/** Cosmetic entry dip (VisualMesh Z only; does not move WaterSurfaceZ / BiteBase). */
+	float EntryDipOffsetZ = 0.f;
+	float EntryDipVelZ = 0.f;
+	bool bEntryDipActive = false;
+
+	float LastWaterEntrySpeed = 0.f;
+	float SurfaceRippleCooldown = 0.f;
 };

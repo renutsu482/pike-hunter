@@ -33,8 +33,40 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Visuals")
 	void Kick(float Strength);
 
+	/**
+	 * Cosmetic cast charge pose (0 = neutral, 1 = full backswing).
+	 * Springs toward the pose; call every tick while Charging, else 0.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Visuals")
+	void SetCastCharge(float Alpha01);
+
+	/**
+	 * Cosmetic cast release: forward whip + tip Kick. Power 0..1.
+	 * Call once on Charging → LureInFlight.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Visuals")
+	void TriggerCastWhip(float Power01);
+
+	/** Clear whip/charge springs and snap pose to Alpha (stage shots / tests). */
+	UFUNCTION(BlueprintCallable, Category="Visuals")
+	void SnapCastCharge(float Alpha01);
+
 	UFUNCTION(BlueprintPure, Category="Visuals")
 	FVector GetTipWorldLocation() const;
+
+	/** Cast-pose root offsets (before view bob). Autotest / debug. */
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	FVector GetCastPoseLocationOffset() const { return CastPoseLoc; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	FRotator GetCastPoseRotationOffset() const { return CastPoseRot; }
+
+	/** Cosmetic camera pitch lean/recoil (degrees). Does not touch ControlRotation. */
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	float GetCastCameraPitchOffset() const { return CastCameraPitch; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	bool IsCastWhipActive() const { return CastWhipAge >= 0.f; }
 
 	UFUNCTION(BlueprintPure, Category="Visuals")
 	int32 GetLoadedMeshCount() const;
@@ -150,6 +182,7 @@ protected:
 	void EnsureHands();
 	void ConfigureMeshVisibility(UStaticMeshComponent* Mesh) const;
 	float SegmentWeight(int32 SegmentIndex) const;
+	void UpdateCastPose(float DeltaTime);
 	void UpdateViewBob(float DeltaTime);
 	void ApplyRootTransform();
 
@@ -201,4 +234,21 @@ protected:
 	bool bHavePrevControlRot = false;
 	float LookSwayYaw = 0.f;
 	float LookSwayPitch = 0.f;
+
+	/** Desired charge alpha 0..1 (set by FishingComponent). */
+	float CastChargeTarget = 0.f;
+	float CastChargeSmoothed = 0.f;
+	float CastChargeVel = 0.f;
+
+	/** Whip: Age from trigger; <0 = idle. */
+	float CastWhipAge = -1.f;
+	float CastWhipPower = 0.f;
+	float CastWhipStartPitch = 0.f;
+	float CastWhipPitch = 0.f;
+	float CastWhipPitchVel = 0.f;
+
+	FVector CastPoseLoc = FVector::ZeroVector;
+	FRotator CastPoseRot = FRotator::ZeroRotator;
+	float CastCameraPitch = 0.f;
+	float CastCameraRecoil = 0.f;
 };

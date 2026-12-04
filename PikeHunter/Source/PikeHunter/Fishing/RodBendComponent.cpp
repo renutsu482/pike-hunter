@@ -239,6 +239,53 @@ void URodBendComponent::Kick(float Strength)
 	KickTimeLeft = FMath::Max(KickTimeLeft, 0.45f);
 }
 
+void URodBendComponent::SetCastCharge(float Alpha01)
+{
+	CastChargeTarget = FMath::Clamp(Alpha01, 0.f, 1.f);
+}
+
+void URodBendComponent::TriggerCastWhip(float Power01)
+{
+	CastWhipPower = FMath::Clamp(Power01, 0.f, 1.f);
+	CastWhipAge = 0.f;
+	CastWhipStartPitch = CastPoseRot.Pitch;
+	CastWhipPitch = CastWhipStartPitch;
+	CastWhipPitchVel = 0.f;
+	CastChargeTarget = 0.f;
+	CastChargeSmoothed = 0.f;
+	CastChargeVel = 0.f;
+	// Tip kick scales with power (0.6..1.4).
+	Kick(FMath::Lerp(0.6f, 1.4f, CastWhipPower));
+	// Camera recoil −0.6…−1.2° × Power (returns in ~0.2 s).
+	CastCameraRecoil = -FMath::Lerp(0.6f, 1.2f, CastWhipPower);
+}
+
+void URodBendComponent::SnapCastCharge(float Alpha01)
+{
+	const float A = FMath::Clamp(Alpha01, 0.f, 1.f);
+	CastWhipAge = -1.f;
+	CastWhipPitch = 0.f;
+	CastWhipPitchVel = 0.f;
+	CastWhipPower = 0.f;
+	CastChargeTarget = A;
+	CastChargeSmoothed = A;
+	CastChargeVel = 0.f;
+	CastCameraRecoil = 0.f;
+	if (A > 0.001f)
+	{
+		CastPoseRot = FRotator(FMath::Lerp(10.f, 38.f, A), 0.f, 4.f * A);
+		CastPoseLoc = FVector(FMath::Lerp(-6.f, -14.f, A), 0.f, 0.f);
+		CastCameraPitch = -0.3f * A;
+	}
+	else
+	{
+		CastPoseRot = FRotator::ZeroRotator;
+		CastPoseLoc = FVector::ZeroVector;
+		CastCameraPitch = 0.f;
+	}
+	ApplyRootTransform();
+}
+
 void URodBendComponent::SetRodHidden(bool bHidden)
 {
 	bRodHidden = bHidden;
@@ -307,8 +354,97 @@ void URodBendComponent::ApplyRootTransform()
 	{
 		return;
 	}
-	SetRelativeLocation(BaseRelativeLocation + ViewBobLocOffset);
-	SetRelativeRotation(BaseRelativeRotation + ViewBobRotOffset);
+	SetRelativeLocation(BaseRelativeLocation + ViewBobLocOffset + CastPoseLoc);
+	SetRelativeRotation(BaseRelativeRotation + ViewBobRotOffset + CastPoseRot);
+}
+
+void URodBendComponent::UpdateCastPose(float DeltaTime)
+{
+	if (DeltaTime <= 0.f)
+	{
+		return;
+	}
+
+	// Critically-damped spring toward charge alpha (~0.35 s settle).
+	const float ChargeHz = 3.2f;
+	const float Omega = 2.f * PI * ChargeHz;
+	const float Accel = Omega * Omega * (CastChargeTarget - CastChargeSmoothed) - 2.f * Omega * CastChargeVel;
+	CastChargeVel += Accel * DeltaTime;
+	CastChargeSmoothed = FMath::Clamp(CastChargeSmoothed + CastChargeVel * DeltaTime, 0.f, 1.f);
+
+	float ChargePitch = 0.f;
+	float ChargeRoll = 0.f;
+	FVector ChargeLoc = FVector::ZeroVector;
+	float ChargeCamPitch = 0.f;
+
+	if (CastWhipAge < 0.f)
+	{
+		const float A = CastChargeSmoothed;
+		if (A > 0.001f)
+		{
+			// Pitch +10…+38°, back −6…−14 cm (local −X toward shoulder), roll +4°.
+			ChargePitch = FMath::Lerp(10.f, 38.f, A);
+			ChargeLoc.X = FMath::Lerp(-6.f, -14.f, A);
+			ChargeRoll = 4.f * A;
+			ChargeCamPitch = -0.3f * A;
+
+			if (A > 0.85f)
+			{
+				const float Tremor = 0.3f * FMath::Sin(SwayTime * 2.f * PI * 9.f);
+				ChargePitch += Tremor;
+				ChargeRoll += Tremor * 0.5f;
+			}
+		}
+	}
+
+	float WhipPitch = 0.f;
+	if (CastWhipAge >= 0.f)
+	{
+		CastWhipAge += DeltaTime;
+		const float Power = CastWhipPower;
+		const float SnapDur = FMath::Lerp(0.10f, 0.14f, Power);
+		const float TargetWhipPitch = -FMath::Lerp(14.f, 28.f, Power);
+
+		if (CastWhipAge <= SnapDur)
+		{
+			// Ease-in toward forward whip pitch.
+			const float T = FMath::Clamp(CastWhipAge / SnapDur, 0.f, 1.f);
+			const float EaseIn = T * T;
+			WhipPitch = FMath::Lerp(CastWhipStartPitch, TargetWhipPitch, EaseIn);
+			CastWhipPitch = WhipPitch;
+			CastWhipPitchVel = (TargetWhipPitch - CastWhipStartPitch) / FMath::Max(SnapDur, 0.05f);
+		}
+		else
+		{
+			// Damped spring back to neutral (~0.55 s, 1–2 overshoots).
+			const float SpringHz = 2.4f;
+			const float Damp = 0.55f;
+			const float W = 2.f * PI * SpringHz;
+			const float SpringAcc = -W * W * CastWhipPitch - 2.f * Damp * W * CastWhipPitchVel;
+			CastWhipPitchVel += SpringAcc * DeltaTime;
+			CastWhipPitch += CastWhipPitchVel * DeltaTime;
+			WhipPitch = CastWhipPitch;
+
+			if (CastWhipAge > 1.2f && FMath::Abs(CastWhipPitch) < 0.4f && FMath::Abs(CastWhipPitchVel) < 1.f)
+			{
+				CastWhipAge = -1.f;
+				CastWhipPitch = 0.f;
+				CastWhipPitchVel = 0.f;
+				WhipPitch = 0.f;
+			}
+		}
+
+		// Camera recoil decays in ~0.2 s.
+		CastCameraRecoil = FMath::FInterpTo(CastCameraRecoil, 0.f, DeltaTime, 10.f);
+	}
+	else
+	{
+		CastCameraRecoil = FMath::FInterpTo(CastCameraRecoil, 0.f, DeltaTime, 12.f);
+	}
+
+	CastPoseLoc = ChargeLoc;
+	CastPoseRot = FRotator(ChargePitch + WhipPitch, 0.f, ChargeRoll);
+	CastCameraPitch = ChargeCamPitch + CastCameraRecoil;
 }
 
 void URodBendComponent::UpdateViewBob(float DeltaTime)
@@ -477,6 +613,7 @@ void URodBendComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		}
 	}
 
-	// FP view motion on the root (rod + hands move together).
+	// Cast backswing / whip on the root (FP + TP), then FP view bob.
+	UpdateCastPose(DeltaTime);
 	UpdateViewBob(DeltaTime);
 }

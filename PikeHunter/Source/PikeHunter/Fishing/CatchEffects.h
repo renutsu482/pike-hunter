@@ -76,6 +76,9 @@ public:
 	void TriggerFovPunch(float Degrees, float DurationSec);
 	void TriggerGamepadPulse(float DurationSec, float Strength);
 
+	/** Soft surface ripple (expanding ring). EndRadiusCm ≈ mesh scale * ~20. */
+	void SpawnSurfaceRipple(const FVector& WorldLoc, float EndRadiusCm = 60.f, float LifeSec = 2.5f);
+
 	bool WasCameraShakeActive() const { return bCameraShakeWasActive; }
 	void ClearCameraShakeFlag() { bCameraShakeWasActive = false; }
 
@@ -147,4 +150,7 @@ protected:
 	bool bStoredBaseFov = false;
 
 	float GamepadPulseLeft = 0.f;
+
+	/** True after we wrote cast lean into camera relative rotation. */
+	bool bCastCamPitchApplied = false;
 };

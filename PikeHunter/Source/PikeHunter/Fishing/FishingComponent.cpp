@@ -2102,6 +2102,70 @@ void UFishingComponent::UpdateRodBendVisuals(float /*DeltaTime*/)
 	}
 }
 
+void UFishingComponent::UpdateCastPoseVisuals()
+{
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	if (!Char)
+	{
+		CastPosePrevState = State;
+		return;
+	}
+
+	URodBendComponent* FP = Char->GetFirstPersonRodBend();
+	URodBendComponent* TP = Char->GetThirdPersonRodBend();
+
+	if (State == EFishingState::Charging)
+	{
+		LastCastChargeAlpha = ComputeChargeAlpha();
+		if (FP)
+		{
+			FP->SetCastCharge(LastCastChargeAlpha);
+		}
+		if (TP)
+		{
+			TP->SetCastCharge(LastCastChargeAlpha);
+		}
+	}
+	else
+	{
+		if (FP)
+		{
+			FP->SetCastCharge(0.f);
+		}
+		if (TP)
+		{
+			TP->SetCastCharge(0.f);
+		}
+	}
+
+	if (CastPosePrevState == EFishingState::Charging && State == EFishingState::LureInFlight)
+	{
+		const float Power = FMath::Clamp(LastCastChargeAlpha, 0.f, 1.f);
+		const bool bAlreadyWhipping = (FP && FP->IsCastWhipActive()) || (TP && TP->IsCastWhipActive());
+		if (!bAlreadyWhipping)
+		{
+			if (FP)
+			{
+				FP->TriggerCastWhip(Power);
+			}
+			if (TP)
+			{
+				TP->TriggerCastWhip(Power);
+			}
+		}
+		if (IsValid(ActiveLure) && !ActiveLure->HasCosmeticTipBlendStarted())
+		{
+			const FVector Tip = Char->GetActiveRodTipWorldLocation();
+			if (!Tip.IsNearlyZero())
+			{
+				ActiveLure->BeginCosmeticTipBlend(Tip);
+			}
+		}
+	}
+
+	CastPosePrevState = State;
+}
+
 void UFishingComponent::UpdateFishJumpTimer(float DeltaTime)
 {
 	AActor* OwnerActor = GetOwner();
@@ -2778,6 +2842,19 @@ void UFishingComponent::NetTest_SetStageFightHold(bool bHold, float Tension)
 	FightSlackSeconds = 0.f;
 	RodBendQuantized = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt(T * 255.f), 0, 255));
 	MarkFishingNetDirty();
+}
+
+void UFishingComponent::NetTest_ForceChargeAlpha(float Alpha01)
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->HasAuthority() || State != EFishingState::Charging || !RodData)
+	{
+		return;
+	}
+
+	const float A = FMath::Clamp(Alpha01, 0.f, 1.f);
+	const float ChargeSec = FMath::Max(RodData->ChargeTimeSeconds, 0.01f);
+	ChargeStartServerTime = static_cast<float>(GetServerNow()) - A * ChargeSec;
 }
 
 void UFishingComponent::AutoTest_ReleaseCast()
@@ -8942,6 +9019,166 @@ void UFishingComponent::AutoTest_RunUnderwater()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_TickCastPose(float DeltaTime)
+{
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!Char || !World || bAutoTestFinished)
+	{
+		return;
+	}
+
+	URodBendComponent* FP = Char->GetFirstPersonRodBend();
+	URodBendComponent* TP = Char->GetThirdPersonRodBend();
+	if (!FP || !TP)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: CASTPOSE FAIL missing FP/TP rod"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: CASTPOSE FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	// Phase 0: idle pose ≈ 0, then start charge.
+	if (AutoTestCastPosePhase == 0)
+	{
+		NetTest_CancelToIdle();
+		FP->ViewBobScale = 0.f;
+		FP->SetCastCharge(0.f);
+		TP->SetCastCharge(0.f);
+		for (int32 i = 0; i < 20; ++i)
+		{
+			FP->TickComponent(0.05f, LEVELTICK_All, nullptr);
+			TP->TickComponent(0.05f, LEVELTICK_All, nullptr);
+		}
+		if (FMath::Abs(FP->GetCastPoseRotationOffset().Pitch) > 1.f
+			|| FP->GetCastPoseLocationOffset().Size() > 1.f)
+		{
+			Fail(*FString::Printf(TEXT("idle pose not zero pitch=%.2f loc=%s"),
+				FP->GetCastPoseRotationOffset().Pitch,
+				*FP->GetCastPoseLocationOffset().ToCompactString()));
+		}
+
+		Server_StartCharge_Implementation();
+		AutoTestCastPosePhase = 1;
+		AutoTestCastPosePhaseStart = Now;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: CASTPOSE charge started"));
+		if (!bOk)
+		{
+			bAutoTestFinished = true;
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		}
+		return;
+	}
+
+	// Phase 1: after 0.6 s charging, expect backswing.
+	if (AutoTestCastPosePhase == 1)
+	{
+		UpdateCastPoseVisuals();
+		FP->TickComponent(DeltaTime, LEVELTICK_All, nullptr);
+		TP->TickComponent(DeltaTime, LEVELTICK_All, nullptr);
+
+		if ((Now - AutoTestCastPosePhaseStart) < 0.6)
+		{
+			return;
+		}
+
+		const float Pitch = FP->GetCastPoseRotationOffset().Pitch;
+		const float BackX = FP->GetCastPoseLocationOffset().X;
+		const float TpPitch = TP->GetCastPoseRotationOffset().Pitch;
+		if (Pitch <= 20.f)
+		{
+			Fail(*FString::Printf(TEXT("charge pitch %.2f want >20"), Pitch));
+		}
+		if (BackX > -6.f)
+		{
+			Fail(*FString::Printf(TEXT("charge back X %.2f want < -6"), BackX));
+		}
+		if (TpPitch <= 10.f)
+		{
+			Fail(*FString::Printf(TEXT("TP charge pitch %.2f want >10 (same direction)"), TpPitch));
+		}
+
+		Server_ReleaseCast_Implementation();
+		UpdateCastPoseVisuals();
+		AutoTestCastPosePhase = 2;
+		AutoTestCastPosePhaseStart = Now;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: CASTPOSE whip released pitch=%.1f backX=%.1f"), Pitch, BackX);
+		if (!bOk)
+		{
+			bAutoTestFinished = true;
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: CASTPOSE FAIL"));
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		}
+		return;
+	}
+
+	// Phase 2: within 0.2 s pitch < -8° (whip).
+	if (AutoTestCastPosePhase == 2)
+	{
+		UpdateCastPoseVisuals();
+		FP->TickComponent(DeltaTime, LEVELTICK_All, nullptr);
+		TP->TickComponent(DeltaTime, LEVELTICK_All, nullptr);
+
+		const float Pitch = FP->GetCastPoseRotationOffset().Pitch;
+		if (Pitch < -8.f)
+		{
+			// Keep phase-start = release time for the 1.2 s settle check.
+			AutoTestCastPosePhase = 3;
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: CASTPOSE whip seen pitch=%.1f"), Pitch);
+			return;
+		}
+		if ((Now - AutoTestCastPosePhaseStart) > 0.25)
+		{
+			Fail(*FString::Printf(TEXT("whip pitch %.2f not < -8 within 0.2s"), Pitch));
+			bAutoTestFinished = true;
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: CASTPOSE FAIL"));
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		}
+		return;
+	}
+
+	// Phase 3: 1.2 s after release, |pitch| < 3°.
+	if (AutoTestCastPosePhase == 3)
+	{
+		UpdateCastPoseVisuals();
+		FP->TickComponent(DeltaTime, LEVELTICK_All, nullptr);
+		TP->TickComponent(DeltaTime, LEVELTICK_All, nullptr);
+
+		if ((Now - AutoTestCastPosePhaseStart) < 1.2)
+		{
+			return;
+		}
+
+		const float Pitch = FP->GetCastPoseRotationOffset().Pitch;
+		if (FMath::Abs(Pitch) >= 3.f)
+		{
+			Fail(*FString::Printf(TEXT("neutral pitch %.2f want |p|<3 after 1.2s"), Pitch));
+		}
+
+		FP->ViewBobScale = 1.f;
+		NetTest_CancelToIdle();
+
+		if (bOk)
+		{
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: CASTPOSE OK"));
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: CASTPOSE FAIL"));
+		}
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	}
+}
+
 void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
 {
 	UWorld* World = GetWorld();
@@ -13909,6 +14146,7 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	}
 
 	UpdateRodBendVisuals(DeltaTime);
+	UpdateCastPoseVisuals();
 
 #if !UE_BUILD_SHIPPING
 	PikeTryStartStageShots(this);
@@ -14419,6 +14657,23 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestUnderwaterQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running underwater PiP checks"));
 					AutoTest_RunUnderwater();
+				}
+			}
+			else if (AutoTestMode == 62)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestCastPoseQueued)
+					{
+						bAutoTestCastPoseQueued = true;
+						AutoTestCastPosePhase = 0;
+						AutoTestCastPosePhaseStart = WorldTime;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running cast pose checks"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickCastPose(DeltaTime);
+					}
 				}
 			}
 			else

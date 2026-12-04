@@ -1,6 +1,7 @@
 // Pike Hunter - pooled splash rings / droplets and catch banner state.
 
 #include "Fishing/CatchEffects.h"
+#include "Fishing/RodBendComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -130,6 +131,27 @@ FLinearColor UCatchEffectsComponent::RarityColor(EFishRarity Rarity)
 	case EFishRarity::Rare: return FLinearColor(0.3f, 0.55f, 1.f);
 	case EFishRarity::Legendary: return FLinearColor(1.f, 0.82f, 0.2f);
 	default: return FLinearColor::White;
+	}
+}
+
+void UCatchEffectsComponent::SpawnSurfaceRipple(const FVector& WorldLoc, float EndRadiusCm, float LifeSec)
+{
+	EnsurePools();
+	for (int32 i = 0; i < MaxRings; ++i)
+	{
+		if (Rings[i].bActive)
+		{
+			continue;
+		}
+		// SM_SplashRing ≈ 20 cm across at scale 1.
+		const float EndScale = FMath::Clamp(EndRadiusCm / 20.f, 0.5f, 8.f);
+		Rings[i].bActive = true;
+		Rings[i].Location = WorldLoc + FVector(0.f, 0.f, 1.5f);
+		Rings[i].Age = 0.f;
+		Rings[i].Life = FMath::Clamp(LifeSec, 0.4f, 4.f);
+		Rings[i].StartScale = 0.25f;
+		Rings[i].EndScale = EndScale;
+		return;
 	}
 }
 
@@ -409,6 +431,12 @@ void UCatchEffectsComponent::ApplyCameraFx(float DeltaTime)
 		return;
 	}
 
+	float CastCamPitch = 0.f;
+	if (URodBendComponent* FP = Char->GetFirstPersonRodBend())
+	{
+		CastCamPitch = FP->GetCastCameraPitchOffset();
+	}
+
 	if (CameraShakeTimeLeft > 0.f)
 	{
 		CameraShakeTimeLeft = FMath::Max(0.f, CameraShakeTimeLeft - DeltaTime);
@@ -416,15 +444,31 @@ void UCatchEffectsComponent::ApplyCameraFx(float DeltaTime)
 			? (CameraShakeTimeLeft / CameraShakeDuration)
 			: 0.f;
 		const float Wave = FMath::Sin(GetWorld()->GetTimeSeconds() * 55.f) * T;
-		Cam->SetRelativeRotation(FRotator(CameraShakeRotDeg * Wave, CameraShakeRotDeg * 0.5f * Wave, 0.f));
+		Cam->SetRelativeRotation(FRotator(
+			CameraShakeRotDeg * Wave + CastCamPitch,
+			CameraShakeRotDeg * 0.5f * Wave,
+			0.f));
 		Cam->SetRelativeLocation(FVector(
 			-2.8f + CameraShakeLocCm * Wave * 0.3f,
 			5.89f,
 			CameraShakeLocCm * Wave));
 		if (CameraShakeTimeLeft <= 0.f)
 		{
-			Cam->SetRelativeLocationAndRotation(FVector(-2.8f, 5.89f, 0.0f), FRotator(0.f, 90.f, -90.f));
+			Cam->SetRelativeLocationAndRotation(
+				FVector(-2.8f, 5.89f, 0.0f),
+				FRotator(CastCamPitch, 90.f, -90.f));
 		}
+	}
+	else if (FMath::Abs(CastCamPitch) > 0.01f)
+	{
+		// Cosmetic cast lean/recoil only — does not change ControlRotation.
+		Cam->SetRelativeRotation(FRotator(CastCamPitch, 90.f, -90.f));
+		bCastCamPitchApplied = true;
+	}
+	else if (bCastCamPitchApplied)
+	{
+		Cam->SetRelativeRotation(FRotator(0.f, 90.f, -90.f));
+		bCastCamPitchApplied = false;
 	}
 
 	if (FovPunchTimeLeft > 0.f)
