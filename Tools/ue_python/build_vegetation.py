@@ -259,8 +259,89 @@ def flower(seed, petal, centre):
     return b
 
 
+def build_static_material():
+    """Plain vertex-colour PBR material for pebbles and driftwood (no wind). Needs the instanced-meshes usage flag for foliage."""
+    path = OUT + "/M_Veg_Static"
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        unreal.EditorAssetLibrary.delete_asset(path)
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    mat = tools.create_asset("M_Veg_Static", OUT, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    vc = lib.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -600, 0)
+    k = lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -600, 200)
+    k.set_editor_property("r", 0.88)
+    rough = lib.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 200)
+    rough.set_editor_property("r", 0.9)
+    mul = lib.create_material_expression(mat, unreal.MaterialExpressionMultiply, -300, 0)
+    lib.connect_material_expressions(vc, "", mul, "A")
+    lib.connect_material_expressions(k, "", mul, "B")
+    lib.connect_material_property(mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    lib.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    lib.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return mat
+
+
+def pebble(seed, size):
+    """Rounded, flattened lumpy stone: latitude rings with low-frequency radius noise, grey/brown speckled vertex colours."""
+    rng = random.Random(seed)
+    b = fa.Builder()
+    base = rng.choice(((0.30, 0.29, 0.27), (0.36, 0.33, 0.28), (0.24, 0.24, 0.25), (0.42, 0.38, 0.31)))
+    lumps = [(rng.uniform(0, 6.28), rng.uniform(0.8, 2.2), rng.uniform(0.08, 0.2)) for _ in range(3)]
+    rings = []
+    for i in range(1, 8):
+        phi = math.pi * i / 8.0
+        ring = []
+        for k in range(12):
+            th = 2.0 * math.pi * k / 12
+            r = size * (1.0 + sum(a * math.sin(f * th + p + phi) for p, f, a in lumps))
+            shade = 0.85 + 0.3 * rng.random()
+            ring.append(((r * math.sin(phi) * math.cos(th), r * math.sin(phi) * math.sin(th) * 0.8, r * 0.45 * math.cos(phi) + size * 0.25), tuple(c * shade for c in base)))
+        rings.append(ring)
+    b.loft(rings)
+    return b
+
+
+def driftwood(seed, length, radius):
+    """Weathered log lying on the ground: slightly bent, knobbly bark, pale cut ends."""
+    rng = random.Random(seed)
+    b = fa.Builder()
+    bark = (0.20, 0.15, 0.10)
+    pale = (0.42, 0.36, 0.28)
+    n = 10
+    bend = rng.uniform(-0.12, 0.12) * length
+    rings = []
+    for i in range(n + 1):
+        t = i / float(n)
+        x = (t - 0.5) * length
+        r = radius * (1.0 - 0.25 * t) * (1.0 + 0.10 * math.sin(t * 14.0 + seed))
+        cy = bend * math.sin(t * math.pi)
+        col = pale if i in (0, n) else tuple(c * (0.8 + 0.4 * rng.random()) for c in bark)
+        ring = []
+        for k in range(10):
+            a = 2.0 * math.pi * k / 10
+            rr = r * (1.0 + 0.12 * math.sin(a * 3 + t * 9.0 + seed) + 0.05 * rng.random())
+            ring.append(((x, cy + math.cos(a) * rr, radius + math.sin(a) * rr * 0.9), col))
+        rings.append(ring)
+    b.loft(rings)
+    # a couple of broken branch stubs
+    for _ in range(2):
+        t = rng.uniform(0.2, 0.7)
+        x = (t - 0.5) * length
+        a = rng.uniform(0.3, 1.2) * rng.choice((-1, 1))
+        swept = [(x, bend * math.sin(t * math.pi), radius * 1.3), (x + 4.0, bend * math.sin(t * math.pi) + math.sin(a) * radius * 1.6, radius * 1.3 + math.cos(a) * radius * 1.8)]
+        lures_mod = load_module("lures_v", BASE + "build_lures.py")
+        lures_mod.swept_tube(b, swept, radius * 0.28, bark, n=6, taper_end=True)
+    return b
+
+
 def build_meshes(mat):
     made = {}
+    static_mat = build_static_material()
+    for name, builder in (("SM_Veg_Pebble_A", pebble(1, 5.0)), ("SM_Veg_Pebble_B", pebble(2, 8.0)), ("SM_Veg_Pebble_C", pebble(3, 3.2)),
+                          ("SM_Veg_Log_A", driftwood(1, 210.0, 7.5)), ("SM_Veg_Log_B", driftwood(2, 130.0, 5.0))):
+        fa.to_static_mesh(builder, OUT, name, static_mat)
+        made[name] = unreal.EditorAssetLibrary.load_asset(OUT + "/" + name)
     specs = {
         "SM_Veg_Grass_A": tuft(11, 26, 24.0, 46.0, 13.0, 2.2, 3.6),
         "SM_Veg_Grass_B": tuft(23, 32, 45.0, 92.0, 17.0, 2.6, 4.2, dry=0.2),
@@ -448,6 +529,45 @@ def scatter(key, meshes):
             if wz - 55.0 < z < wz + 40.0:
                 add("SM_Veg_Reed", x, y, z - 6.0, rng.uniform(0.8, 1.35), rng.uniform(0.0, 360.0), 9000)
                 counts["reed"] += 1
+
+    # shoreline detail: pebble clusters on the wet band and the odd piece of driftwood on the bank
+    def shore_point(a):
+        dx, dy = math.cos(a), math.sin(a)
+        lo, hi = 0.0, max(rx, ry) * 2.2
+        for _ in range(36):
+            mid = 0.5 * (lo + hi)
+            if terrain.height_and_color(cx + dx * mid, cy + dy * mid)[0] < wz:
+                lo = mid
+            else:
+                hi = mid
+        d = 0.5 * (lo + hi)
+        return cx + dx * d, cy + dy * d, dx, dy
+
+    counts["pebble"] = 0
+    counts["log"] = 0
+    n = 900
+    for k in range(n):
+        a = 2.0 * math.pi * k / n
+        if vnoise(a * 3000.0, 31.0, 900.0, 8) < 0.35 or rng.random() > 0.5 * DENSITY:
+            continue
+        sx, sy, dx, dy = shore_point(a)
+        for _ in range(rng.randint(5, 14)):
+            back = rng.gauss(10.0, 45.0)                      # + = up the bank
+            x, y = sx + dx * back + rng.gauss(0, 35), sy + dy * back + rng.gauss(0, 35)
+            z = terrain.height_and_color(x, y)[0]
+            if wz - 30.0 < z < wz + 55.0 and not near_dock(x, y, 180.0):
+                add(rng.choice(("SM_Veg_Pebble_A", "SM_Veg_Pebble_A", "SM_Veg_Pebble_B", "SM_Veg_Pebble_C", "SM_Veg_Pebble_C")), x, y, z - 1.5, rng.uniform(0.6, 1.5), rng.uniform(0.0, 360.0), 5000)
+                counts["pebble"] += 1
+    for _ in range(14):
+        a = rng.uniform(0.0, 2.0 * math.pi)
+        sx, sy, dx, dy = shore_point(a)
+        back = rng.uniform(60.0, 220.0)
+        x, y = sx + dx * back, sy + dy * back
+        z = terrain.height_and_color(x, y)[0]
+        if wz + 8.0 < z < wz + 110.0 and not near_dock(x, y, 900.0):
+            add(rng.choice(("SM_Veg_Log_A", "SM_Veg_Log_B")), x, y, z - 3.0, rng.uniform(0.8, 1.25), math.degrees(a) + 90.0 + rng.uniform(-40, 40), 9000)
+            counts["log"] += 1
+    log("%s: pebbles %d, logs %d" % (key, counts["pebble"], counts["log"]))
 
     for ft, transforms in batches.items():
         unreal.InstancedFoliageActor.add_instances(world, ft, transforms)
