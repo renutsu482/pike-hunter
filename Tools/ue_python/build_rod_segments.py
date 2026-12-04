@@ -82,21 +82,31 @@ def build_handle():
     cyl_y(b, rx, -2.6, 2.6, rz, 2.45, (0.10, 0.10, 0.11, 0.5))                                         # frame / body
     disc_y(b, rx, -2.75, rz, 2.85, 0.5, ANODIZED)                                                      # left plate
     disc_y(b, rx, 2.75, rz, 2.85, 0.5, ANODIZED)                                                       # right plate
-    cyl_y(b, rx, -1.6, 1.6, rz, 1.9, (0.88, 0.89, 0.92, 0.5))                                          # spool (line wound on it)
-    cyl_y(b, rx, -1.5, 1.5, rz, 1.78, (0.90, 0.92, 0.94))                                              # line layer
     swept_tube(b, [(rx - 3.3, 0.0, rz + 2.6), (rx + 2.3, 0.0, rz + 2.9)], 0.45, (0.08, 0.08, 0.09, 0.4), n=6)      # thumb bar on top
-    # star drag wheel (gold) between handle and body
+    # (spool, line layer, star drag, crank handle + knob are a separate rotating mesh: SM_Rod_ReelCrank)
+    return b, [("Reel", (rx, 0.0, rz)), ("SegStart", (HANDLE_LEN, 0.0, 0.0))]
+
+
+def build_crank():
+    """Rotating part of the baitcaster, centred on the spool axis (rotate around local Y): spool + line, gold star drag, crank arm + knob."""
+    b = fa.Builder()
+    cyl_y(b, 0.0, -1.6, 1.6, 0.0, 1.9, (0.88, 0.89, 0.92, 0.5))                                         # spool
+    cyl_y(b, 0.0, -1.5, 1.5, 0.0, 1.78, (0.90, 0.92, 0.94))                                             # line layer
+    for k in range(6):                                                                                  # dark spokes on the spool ends so the rotation is visible
+        a = math.pi * k / 6.0
+        for y in (-1.63, 1.63):
+            swept_tube(b, [(math.cos(a) * 0.4, y, math.sin(a) * 0.4), (math.cos(a) * 1.75, y, math.sin(a) * 1.75)], 0.13, (0.10, 0.10, 0.12), n=5)
+            swept_tube(b, [(-math.cos(a) * 0.4, y, -math.sin(a) * 0.4), (-math.cos(a) * 1.75, y, -math.sin(a) * 1.75)], 0.13, (0.10, 0.10, 0.12), n=5)
     star = []
     for k in range(20):
         a = 2 * math.pi * k / 20
         rad = 1.55 if k % 2 == 0 else 1.15
-        star.append(((rx - 1.6 + math.cos(a) * rad, 3.5, rz - 1.9 + math.sin(a) * rad), GOLD))
+        star.append(((-1.6 + math.cos(a) * rad, 3.5, -1.9 + math.sin(a) * rad), GOLD))
     star_back = [((p[0], 3.0, p[2]), c) for (p, c) in star]
     b.loft([star_back, star])
-    # handle arm + power knob on the right side
-    swept_tube(b, [(rx - 1.6, 3.1, rz - 1.9), (rx - 1.6, 4.4, rz - 1.9), (rx - 5.0, 4.4, rz - 5.8)], 0.42, STEEL, n=8)
-    cyl_y(b, rx - 5.0, 4.4, 6.9, rz - 5.8, 0.85, (0.04, 0.04, 0.045))
-    return b, [("Reel", (rx, 0.0, rz)), ("SegStart", (HANDLE_LEN, 0.0, 0.0))]
+    swept_tube(b, [(-1.6, 3.1, -1.9), (-1.6, 4.4, -1.9), (-5.0, 4.4, -5.8)], 0.42, STEEL, n=8)          # crank arm
+    cyl_y(b, -5.0, 4.4, 6.9, -5.8, 0.85, (0.04, 0.04, 0.045))                                           # power knob
+    return b, [("Axis", (0.0, 0.0, 0.0))]
 
 
 def build_segment(i):
@@ -122,6 +132,8 @@ def main():
         mat = fa.build_material()
     b, s = build_handle()
     fa.to_static_mesh(b, fa.OUT, "SM_Rod_Handle", mat, s)
+    b, s = build_crank()
+    fa.to_static_mesh(b, fa.OUT, "SM_Rod_ReelCrank", mat, s)
     for i in range(SEGMENTS):
         b, s = build_segment(i)
         fa.to_static_mesh(b, fa.OUT, "SM_Rod_Seg_%d" % i, mat, s)
