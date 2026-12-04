@@ -9,8 +9,10 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Net/UnrealNetwork.h"
+#include "WorldCollision.h"
 
 ALure::ALure()
 {
@@ -35,6 +37,11 @@ ALure::ALure()
 	ProjectileMovement->InitialSpeed = 0.f;
 	ProjectileMovement->bRotationFollowsVelocity = false;
 	ProjectileMovement->bShouldBounce = false;
+	// High-speed casts can tunnel past thin water volumes without sub-stepping.
+	ProjectileMovement->bForceSubStepping = true;
+	ProjectileMovement->MaxSimulationTimeStep = 0.016f;
+	ProjectileMovement->MaxSimulationIterations = 8;
+	ProjectileMovement->BounceVelocityStopSimulatingThreshold = 5.f;
 
 	VisualMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("VisualMesh"));
 	VisualMesh->SetupAttachment(CollisionSphere);
@@ -252,9 +259,31 @@ void ALure::Launch(const FVector& InVelocity, float InGravityScale, AActor* InCa
 	}
 
 	bLanded = false;
+	HangAirSeconds = 0.f;
+	bHangAirWarned = false;
+	StuckFallGraceSeconds = 0.f;
+	bTipBlendActive = false;
+	bTipBlendStarted = false;
+	TipBlendElapsed = 0.f;
+	if (VisualMesh)
+	{
+		VisualMesh->SetRelativeLocation(FVector::ZeroVector);
+	}
+#if !UE_BUILD_SHIPPING
+	bHungInAirThisFlight = false;
+	LastStopActorName.Reset();
+	LastStopCompName.Reset();
+#endif
+
+	ProjectileMovement->SetUpdatedComponent(CollisionSphere);
 	ProjectileMovement->ProjectileGravityScale = InGravityScale;
+	ProjectileMovement->bForceSubStepping = true;
+	ProjectileMovement->MaxSimulationTimeStep = 0.016f;
+	ProjectileMovement->MaxSimulationIterations = 8;
 	ProjectileMovement->Velocity = InVelocity;
 	ProjectileMovement->UpdateComponentVelocity();
+	ProjectileMovement->SetActive(true);
+	ProjectileMovement->SetComponentTickEnabled(true);
 	SetActorTickEnabled(true);
 }
 
@@ -446,14 +475,260 @@ void ALure::Tick(float DeltaSeconds)
 		// Bite bob driven in UpdateVisualOrientation via bBiting.
 	}
 
+	if (HasAuthority())
+	{
+		UpdateFlightSafety(DeltaSeconds);
+	}
+
 	UpdateCosmeticTipBlend(DeltaSeconds);
 	UpdateVisualOrientation(DeltaSeconds);
+}
+
+bool ALure::ActorOrCompLooksLikeWater(const AActor* Actor, const UPrimitiveComponent* Comp)
+{
+	auto NameLooksWater = [](const FString& Name) -> bool
+	{
+		return Name.Contains(TEXT("Water"), ESearchCase::IgnoreCase)
+			|| Name.Contains(TEXT("LakeWater"), ESearchCase::IgnoreCase)
+			|| Name.Contains(TEXT("WaterZone"), ESearchCase::IgnoreCase)
+			|| Name.Contains(TEXT("WaterBody"), ESearchCase::IgnoreCase)
+			|| Name.Contains(TEXT("SurfaceMesh"), ESearchCase::IgnoreCase);
+	};
+
+	if (Actor)
+	{
+		if (NameLooksWater(Actor->GetName()) || NameLooksWater(Actor->GetClass()->GetName()))
+		{
+			return true;
+		}
+	}
+	if (Comp && NameLooksWater(Comp->GetName()))
+	{
+		return true;
+	}
+	return false;
+}
+
+AFishingWater* ALure::FindWaterForLocation(const FVector& WorldLoc) const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	AFishingWater* Best = nullptr;
+	float BestDistSq = TNumericLimits<float>::Max();
+	for (TActorIterator<AFishingWater> It(World); It; ++It)
+	{
+		AFishingWater* Water = *It;
+		if (!Water)
+		{
+			continue;
+		}
+		FVector Origin, Extent;
+		Water->GetActorBounds(false, Origin, Extent);
+		const float Dx = FMath::Max(0.f, FMath::Abs(WorldLoc.X - Origin.X) - Extent.X);
+		const float Dy = FMath::Max(0.f, FMath::Abs(WorldLoc.Y - Origin.Y) - Extent.Y);
+		const float DistSq = Dx * Dx + Dy * Dy;
+		if (DistSq < BestDistSq)
+		{
+			BestDistSq = DistSq;
+			Best = Water;
+		}
+	}
+	return Best;
+}
+
+bool ALure::TraceGroundZ(float& OutGroundZ) const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	const FVector Loc = GetActorLocation();
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(LureGroundTrace), false, this);
+	Params.AddIgnoredActor(this);
+	const FVector Start = Loc + FVector(0.f, 0.f, 10.f);
+	const FVector End = Loc - FVector(0.f, 0.f, 20000.f);
+	if (World->LineTraceSingleByChannel(Hit, Start, End, ECC_WorldStatic, Params))
+	{
+		OutGroundZ = Hit.ImpactPoint.Z;
+		return true;
+	}
+	if (World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+	{
+		OutGroundZ = Hit.ImpactPoint.Z;
+		return true;
+	}
+	return false;
+}
+
+void ALure::ForceResumeFall(AActor* IgnoreHitActor)
+{
+	if (!HasAuthority() || !ProjectileMovement || !CollisionSphere || bInWater || bLanded)
+	{
+		return;
+	}
+
+	if (IgnoreHitActor)
+	{
+		CollisionSphere->IgnoreActorWhenMoving(IgnoreHitActor, true);
+	}
+
+	StuckFallGraceSeconds = 0.35f;
+	ProjectileMovement->SetUpdatedComponent(CollisionSphere);
+	ProjectileMovement->ProjectileGravityScale = FMath::Max(ProjectileMovement->ProjectileGravityScale, 1.f);
+	ProjectileMovement->Velocity = FVector(0.f, 0.f, -250.f);
+	ProjectileMovement->UpdateComponentVelocity();
+	ProjectileMovement->SetActive(true);
+	ProjectileMovement->SetComponentTickEnabled(true);
+	SetActorTickEnabled(true);
+
+	UE_LOG(LogPikeFishing, Warning, TEXT("Lure '%s' force-resume fall (ignore=%s)"),
+		*GetName(), IgnoreHitActor ? *IgnoreHitActor->GetName() : TEXT("None"));
+}
+
+void ALure::UpdateFlightSafety(float DeltaSeconds)
+{
+	if (bInWater || bLanded || StuckFallGraceSeconds > 0.f)
+	{
+		if (StuckFallGraceSeconds > 0.f)
+		{
+			StuckFallGraceSeconds = FMath::Max(0.f, StuckFallGraceSeconds - DeltaSeconds);
+		}
+		HangAirSeconds = 0.f;
+		return;
+	}
+
+	const FVector Loc = GetActorLocation();
+	const float Speed = ProjectileMovement ? ProjectileMovement->Velocity.Size() : 0.f;
+
+	// Reliable water entry when Z drops through the surface (overlap tunnel fallback).
+	if (AFishingWater* Water = FindWaterForLocation(Loc))
+	{
+		const float SurfaceZ = Water->GetSurfaceWorldZ();
+		FVector Origin, Extent;
+		Water->GetActorBounds(false, Origin, Extent);
+		const bool bOverWaterXY =
+			FMath::Abs(Loc.X - Origin.X) <= Extent.X + 50.f
+			&& FMath::Abs(Loc.Y - Origin.Y) <= Extent.Y + 50.f;
+		if (bOverWaterXY && Loc.Z <= SurfaceZ + 5.f)
+		{
+			EnterWater(Water);
+			return;
+		}
+	}
+
+	float GroundZ = Loc.Z;
+	const bool bHasGround = TraceGroundZ(GroundZ);
+	const float HeightAbove = bHasGround ? (Loc.Z - GroundZ) : 0.f;
+
+	if (bHasGround && HeightAbove > 80.f && Speed < 30.f)
+	{
+		HangAirSeconds += DeltaSeconds;
+		if (!bHangAirWarned && HangAirSeconds >= 1.f)
+		{
+			bHangAirWarned = true;
+#if !UE_BUILD_SHIPPING
+			bHungInAirThisFlight = true;
+#endif
+			UE_LOG(LogPikeFishing, Warning,
+				TEXT("Lure '%s' stuck in air: height=%.0f cm speed=%.1f Z=%.1f groundZ=%.1f"),
+				*GetName(), HeightAbove, Speed, Loc.Z, GroundZ);
+		}
+		if (HangAirSeconds >= 0.5f && HeightAbove > 60.f)
+		{
+			if (AFishingWater* Water = FindWaterForLocation(Loc))
+			{
+				FVector Origin, Extent;
+				Water->GetActorBounds(false, Origin, Extent);
+				const bool bOverWaterXY =
+					FMath::Abs(Loc.X - Origin.X) <= Extent.X + 80.f
+					&& FMath::Abs(Loc.Y - Origin.Y) <= Extent.Y + 80.f;
+				if (bOverWaterXY)
+				{
+					EnterWater(Water);
+					return;
+				}
+			}
+			ForceResumeFall(nullptr);
+		}
+	}
+	else
+	{
+		HangAirSeconds = 0.f;
+	}
 }
 
 void ALure::HandleProjectileStop(const FHitResult& ImpactResult)
 {
 	if (!HasAuthority() || bLanded || bInWater)
 	{
+		return;
+	}
+
+	AActor* HitActor = ImpactResult.GetActor();
+	UPrimitiveComponent* HitComp = ImpactResult.GetComponent();
+	const FVector Loc = GetActorLocation();
+	const float Speed = ProjectileMovement ? ProjectileMovement->Velocity.Size() : 0.f;
+
+	UE_LOG(LogPikeFishing, Warning,
+		TEXT("Lure '%s' projectile stop: actor=%s comp=%s impact=%s lureZ=%.1f speed=%.1f bInWater=%d bLanded=%d"),
+		*GetName(),
+		HitActor ? *HitActor->GetName() : TEXT("None"),
+		HitComp ? *HitComp->GetName() : TEXT("None"),
+		*ImpactResult.ImpactPoint.ToCompactString(),
+		Loc.Z,
+		Speed,
+		bInWater ? 1 : 0,
+		bLanded ? 1 : 0);
+
+#if !UE_BUILD_SHIPPING
+	LastStopActorName = HitActor ? HitActor->GetName() : TEXT("None");
+	LastStopCompName = HitComp ? HitComp->GetName() : TEXT("None");
+#endif
+
+	// Water plugin meshes / old LakeWater planes: treat as water entry when plausible.
+	if (AFishingWater* Water = FindWaterForLocation(Loc))
+	{
+		const float SurfaceZ = Water->GetSurfaceWorldZ();
+		const bool bLooksWater = ActorOrCompLooksLikeWater(HitActor, HitComp);
+		FVector Origin, Extent;
+		Water->GetActorBounds(false, Origin, Extent);
+		const bool bOverWaterXY =
+			FMath::Abs(Loc.X - Origin.X) <= Extent.X + 100.f
+			&& FMath::Abs(Loc.Y - Origin.Y) <= Extent.Y + 100.f;
+		if (bLooksWater || (bOverWaterXY && Loc.Z <= SurfaceZ + 80.f))
+		{
+			EnterWater(Water);
+			return;
+		}
+	}
+
+	float GroundZ = Loc.Z;
+	const bool bHasGround = TraceGroundZ(GroundZ);
+	const float HeightAbove = bHasGround ? (Loc.Z - GroundZ) : 0.f;
+	if (bHasGround && HeightAbove > 60.f)
+	{
+		// Hit a wall/prop mid-air — ignore it and fall, or snap into water if over the lake.
+		if (AFishingWater* Water = FindWaterForLocation(Loc))
+		{
+			FVector Origin, Extent;
+			Water->GetActorBounds(false, Origin, Extent);
+			const bool bOverWaterXY =
+				FMath::Abs(Loc.X - Origin.X) <= Extent.X + 80.f
+				&& FMath::Abs(Loc.Y - Origin.Y) <= Extent.Y + 80.f;
+			if (bOverWaterXY)
+			{
+				EnterWater(Water);
+				return;
+			}
+		}
+		ForceResumeFall(HitActor);
 		return;
 	}
 

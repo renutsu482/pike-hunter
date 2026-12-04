@@ -44,6 +44,9 @@ enum class EPikeSound : uint8
 	AmbWaterLoop,
 	AmbBirdsLoop,
 	AmbRainLoop,
+	AmbWaveLapA,
+	AmbWaveLapB,
+	AmbWaveLapC,
 	BoatMotorLoop,
 	OarSplash,
 	COUNT UMETA(Hidden)

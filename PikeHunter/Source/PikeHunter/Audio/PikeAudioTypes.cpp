@@ -38,37 +38,42 @@ namespace PikeAudioTable
 			OutDefs[i] = FPikeSoundDef();
 		}
 
-		Set(OutDefs[static_cast<int32>(EPikeSound::UiClick)], TEXT("ui_click"), 0.55f, EPikeSoundBus::Ui, false, false, 0.95f, 1.05f);
-		Set(OutDefs[static_cast<int32>(EPikeSound::UiOpen)], TEXT("ui_open"), 0.65f, EPikeSoundBus::Ui, false, false);
-		Set(OutDefs[static_cast<int32>(EPikeSound::UiClose)], TEXT("ui_close"), 0.6f, EPikeSoundBus::Ui, false, false);
-		Set(OutDefs[static_cast<int32>(EPikeSound::UiConfirm)], TEXT("ui_confirm"), 0.7f, EPikeSoundBus::Ui, false, false);
-		Set(OutDefs[static_cast<int32>(EPikeSound::UiError)], TEXT("ui_error"), 0.65f, EPikeSoundBus::Ui, false, false);
-		Set(OutDefs[static_cast<int32>(EPikeSound::Coin)], TEXT("coin"), 0.75f, EPikeSoundBus::Ui, false, false, 0.97f, 1.03f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::UiClick)], TEXT("ui_click"), 0.22f, EPikeSoundBus::Ui, false, false, 0.95f, 1.05f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::UiOpen)], TEXT("ui_open"), 0.25f, EPikeSoundBus::Ui, false, false);
+		Set(OutDefs[static_cast<int32>(EPikeSound::UiClose)], TEXT("ui_close"), 0.22f, EPikeSoundBus::Ui, false, false);
+		Set(OutDefs[static_cast<int32>(EPikeSound::UiConfirm)], TEXT("ui_confirm"), 0.28f, EPikeSoundBus::Ui, false, false);
+		Set(OutDefs[static_cast<int32>(EPikeSound::UiError)], TEXT("ui_error"), 0.25f, EPikeSoundBus::Ui, false, false);
+		Set(OutDefs[static_cast<int32>(EPikeSound::Coin)], TEXT("coin"), 0.30f, EPikeSoundBus::Ui, false, false, 0.97f, 1.03f);
 
-		Set(OutDefs[static_cast<int32>(EPikeSound::CastWhoosh)], TEXT("cast_whoosh"), 0.85f, EPikeSoundBus::Sfx, false, false, 0.9f, 1.1f, 0.f);
-		Set(OutDefs[static_cast<int32>(EPikeSound::ReelLoop)], TEXT("reel_loop"), 0.6f, EPikeSoundBus::Sfx, false, true, 0.8f, 1.3f, 0.f);
-		Set(OutDefs[static_cast<int32>(EPikeSound::LineCreakLoop)], TEXT("line_creak_loop"), 0.7f, EPikeSoundBus::Sfx, false, true, 1.0f, 1.3f, 0.f);
-		Set(OutDefs[static_cast<int32>(EPikeSound::SplashLure)], TEXT("splash_lure"), 0.9f, EPikeSoundBus::Sfx, true, false, 0.95f, 1.05f);
-		Set(OutDefs[static_cast<int32>(EPikeSound::SplashBig)], TEXT("splash_big"), 1.0f, EPikeSoundBus::Sfx, true, false, 0.9f, 1.05f);
-		Set(OutDefs[static_cast<int32>(EPikeSound::BitePlop)], TEXT("bite_plop"), 0.95f, EPikeSoundBus::Sfx, true, false);
-		Set(OutDefs[static_cast<int32>(EPikeSound::HookSet)], TEXT("hook_set"), 0.9f, EPikeSoundBus::Sfx, false, false);
-		Set(OutDefs[static_cast<int32>(EPikeSound::FishThrash)], TEXT("fish_thrash"), 0.8f, EPikeSoundBus::Sfx, true, false, 0.95f, 1.08f);
-		Set(OutDefs[static_cast<int32>(EPikeSound::CatchFanfare)], TEXT("catch_fanfare"), 0.85f, EPikeSoundBus::Ui, false, false);
-		Set(OutDefs[static_cast<int32>(EPikeSound::LevelUp)], TEXT("level_up"), 0.9f, EPikeSoundBus::Ui, false, false);
-		Set(OutDefs[static_cast<int32>(EPikeSound::LineSnap)], TEXT("line_snap"), 1.0f, EPikeSoundBus::Sfx, true, false);
+		Set(OutDefs[static_cast<int32>(EPikeSound::CastWhoosh)], TEXT("cast_whoosh"), 0.30f, EPikeSoundBus::Sfx, false, false, 0.9f, 1.1f, 0.f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::ReelLoop)], TEXT("reel_loop"), 0.18f, EPikeSoundBus::Sfx, false, true, 0.8f, 1.3f, 0.f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::LineCreakLoop)], TEXT("line_creak_loop"), 0.16f, EPikeSoundBus::Sfx, false, true, 1.0f, 1.3f, 0.f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::SplashLure)], TEXT("splash_lure"), 0.35f, EPikeSoundBus::Sfx, true, false, 0.95f, 1.05f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::SplashBig)], TEXT("splash_big"), 0.55f, EPikeSoundBus::Sfx, true, false, 0.9f, 1.05f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::BitePlop)], TEXT("bite_plop"), 0.35f, EPikeSoundBus::Sfx, true, false);
+		Set(OutDefs[static_cast<int32>(EPikeSound::HookSet)], TEXT("hook_set"), 0.35f, EPikeSoundBus::Sfx, false, false);
+		Set(OutDefs[static_cast<int32>(EPikeSound::FishThrash)], TEXT("fish_thrash"), 0.30f, EPikeSoundBus::Sfx, true, false, 0.95f, 1.08f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::CatchFanfare)], TEXT("catch_fanfare"), 0.30f, EPikeSoundBus::Ui, false, false);
+		Set(OutDefs[static_cast<int32>(EPikeSound::LevelUp)], TEXT("level_up"), 0.35f, EPikeSoundBus::Ui, false, false);
+		Set(OutDefs[static_cast<int32>(EPikeSound::LineSnap)], TEXT("line_snap"), 0.50f, EPikeSoundBus::Sfx, true, false);
 
-		Set(OutDefs[static_cast<int32>(EPikeSound::FootstepGrassA)], TEXT("footstep_grass_a"), 0.55f, EPikeSoundBus::Sfx, true, false, 0.92f, 1.08f, 0.08f);
-		Set(OutDefs[static_cast<int32>(EPikeSound::FootstepGrassB)], TEXT("footstep_grass_b"), 0.55f, EPikeSoundBus::Sfx, true, false, 0.92f, 1.08f, 0.08f);
-		Set(OutDefs[static_cast<int32>(EPikeSound::FootstepSand)], TEXT("footstep_sand"), 0.5f, EPikeSoundBus::Sfx, true, false, 0.94f, 1.06f, 0.08f);
-		Set(OutDefs[static_cast<int32>(EPikeSound::FootstepWood)], TEXT("footstep_wood"), 0.6f, EPikeSoundBus::Sfx, true, false, 0.95f, 1.05f, 0.06f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::FootstepGrassA)], TEXT("footstep_grass_a"), 0.16f, EPikeSoundBus::Sfx, true, false, 0.92f, 1.08f, 0.08f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::FootstepGrassB)], TEXT("footstep_grass_b"), 0.16f, EPikeSoundBus::Sfx, true, false, 0.92f, 1.08f, 0.08f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::FootstepSand)], TEXT("footstep_sand"), 0.16f, EPikeSoundBus::Sfx, true, false, 0.94f, 1.06f, 0.08f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::FootstepWood)], TEXT("footstep_wood"), 0.16f, EPikeSoundBus::Sfx, true, false, 0.95f, 1.05f, 0.06f);
 
+		// Legacy ambient loops kept in table but not started (wave laps replace continuous water).
 		Set(OutDefs[static_cast<int32>(EPikeSound::AmbWindLoop)], TEXT("amb_wind_loop"), 0.35f, EPikeSoundBus::Ambient, false, true, 1.f, 1.f, 0.f);
 		Set(OutDefs[static_cast<int32>(EPikeSound::AmbWaterLoop)], TEXT("amb_water_loop"), 0.6f, EPikeSoundBus::Ambient, false, true, 1.f, 1.f, 0.f);
 		Set(OutDefs[static_cast<int32>(EPikeSound::AmbBirdsLoop)], TEXT("amb_birds_loop"), 0.28f, EPikeSoundBus::Ambient, false, true, 1.f, 1.f, 0.f);
-		Set(OutDefs[static_cast<int32>(EPikeSound::AmbRainLoop)], TEXT("amb_rain_loop"), 0.55f, EPikeSoundBus::Ambient, false, true, 1.f, 1.f, 0.f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::AmbRainLoop)], TEXT("amb_rain_loop"), 0.12f, EPikeSoundBus::Ambient, false, true, 1.f, 1.f, 0.f);
 
-		Set(OutDefs[static_cast<int32>(EPikeSound::BoatMotorLoop)], TEXT("boat_motor_loop"), 0.75f, EPikeSoundBus::Boat, true, true, 0.8f, 1.5f, 0.f);
-		Set(OutDefs[static_cast<int32>(EPikeSound::OarSplash)], TEXT("oar_splash"), 0.4f, EPikeSoundBus::Boat, true, false, 0.95f, 1.05f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::AmbWaveLapA)], TEXT("amb_wave_lap_a"), 0.28f, EPikeSoundBus::Ambient, true, false, 0.93f, 1.07f, 0.f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::AmbWaveLapB)], TEXT("amb_wave_lap_b"), 0.28f, EPikeSoundBus::Ambient, true, false, 0.93f, 1.07f, 0.f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::AmbWaveLapC)], TEXT("amb_wave_lap_c"), 0.28f, EPikeSoundBus::Ambient, true, false, 0.93f, 1.07f, 0.f);
+
+		Set(OutDefs[static_cast<int32>(EPikeSound::BoatMotorLoop)], TEXT("boat_motor_loop"), 0.35f, EPikeSoundBus::Boat, true, true, 0.8f, 1.5f, 0.f);
+		Set(OutDefs[static_cast<int32>(EPikeSound::OarSplash)], TEXT("oar_splash"), 0.2f, EPikeSoundBus::Boat, true, false, 0.95f, 1.05f);
 	}
 
 	const TCHAR* ToString(EPikeSound Sound)
@@ -100,6 +105,9 @@ namespace PikeAudioTable
 		case EPikeSound::AmbWaterLoop: return TEXT("amb_water_loop");
 		case EPikeSound::AmbBirdsLoop: return TEXT("amb_birds_loop");
 		case EPikeSound::AmbRainLoop: return TEXT("amb_rain_loop");
+		case EPikeSound::AmbWaveLapA: return TEXT("amb_wave_lap_a");
+		case EPikeSound::AmbWaveLapB: return TEXT("amb_wave_lap_b");
+		case EPikeSound::AmbWaveLapC: return TEXT("amb_wave_lap_c");
 		case EPikeSound::BoatMotorLoop: return TEXT("boat_motor_loop");
 		case EPikeSound::OarSplash: return TEXT("oar_splash");
 		default: return TEXT("unknown");

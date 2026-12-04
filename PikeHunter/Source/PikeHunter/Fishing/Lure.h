@@ -101,6 +101,11 @@ public:
 	 * bAir clears water flags so orientation uses flight pose; else float on SurfaceZ.
 	 */
 	void StageFreezeAt(const FVector& Loc, bool bAir, float SurfaceZ);
+
+	/** Autotest: true if this flight was rescued from a hang / flagged as stuck in air. */
+	bool bHungInAirThisFlight = false;
+	FString LastStopActorName;
+	FString LastStopCompName;
 #endif
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -130,6 +135,11 @@ protected:
 	void UpdateVisualOrientation(float DeltaSeconds);
 	void UpdateCosmeticTipBlend(float DeltaSeconds);
 	void PlayLocalWaterEnterFx(float EntrySpeedCm);
+	void UpdateFlightSafety(float DeltaSeconds);
+	void ForceResumeFall(AActor* IgnoreHitActor);
+	AFishingWater* FindWaterForLocation(const FVector& WorldLoc) const;
+	bool TraceGroundZ(float& OutGroundZ) const;
+	static bool ActorOrCompLooksLikeWater(const AActor* Actor, const UPrimitiveComponent* Comp);
 	enum class ELureMeshKind : uint8 { Float, Spoon, Jerkbait };
 	ELureMeshKind ResolveMeshKind() const;
 
@@ -178,4 +188,9 @@ protected:
 
 	float LastWaterEntrySpeed = 0.f;
 	float SurfaceRippleCooldown = 0.f;
+
+	/** Seconds the lure has been nearly still high above ground (authority, in-flight). */
+	float HangAirSeconds = 0.f;
+	bool bHangAirWarned = false;
+	float StuckFallGraceSeconds = 0.f;
 };

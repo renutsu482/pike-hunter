@@ -25,11 +25,11 @@ public:
 
 	/** Lure launch speed at zero power (cm/s). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Casting", meta=(ClampMin="0.0"))
-	float MinCastSpeed = 600.f;
+	float MinCastSpeed = 900.f;
 
-	/** Lure launch speed at full power (cm/s). */
+	/** Lure launch speed at full power (cm/s). ~2900 ≈ 50–70 m at ~24° launch pitch. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Casting", meta=(ClampMin="0.0"))
-	float MaxCastSpeed = 2200.f;
+	float MaxCastSpeed = 2900.f;
 
 	/** Extra upward angle (degrees) added on top of the aim direction. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Casting")
@@ -41,7 +41,7 @@ public:
 
 	/** If the lure does not land on the ground or reach water within this time, it is reeled in automatically (seconds). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Casting", meta=(ClampMin="0.5"))
-	float MaxLureFlightTimeSeconds = 6.f;
+	float MaxLureFlightTimeSeconds = 7.5f;
 
 	/** Distance in front of the view location where the lure spawns (cm). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Casting")
@@ -87,7 +87,7 @@ public:
 
 	/** Hard cap on line length; reaching it loses the fish (cm). Tuned so a passive fight can pay out before the fish exhausts. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="100.0"))
-	float MaxLineLengthCm = 5500.f;
+	float MaxLineLengthCm = 10000.f;
 
 	/** Distance at which an exhausted fish can be landed (cm). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="1.0"))

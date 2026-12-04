@@ -688,7 +688,7 @@ namespace InventoryWidgetPrivate
 		Add(NSLOCTEXT("PikeUI", "Stat_ReelPower", "Reel power"), &FEquipmentStats::ReelPowerMultiplier, 1.f, 2.f, false, EStatFmt::Mult);
 		Add(NSLOCTEXT("PikeUI", "Stat_ReelSpeed", "Reel speed"), &FEquipmentStats::ReelSpeedMultiplier, 1.f, 2.f, false, EStatFmt::Mult);
 		Add(NSLOCTEXT("PikeUI", "Stat_LineBreak", "Line break"), &FEquipmentStats::LineBreakKg, 0.f, 30.f, false, EStatFmt::Kg);
-		Add(NSLOCTEXT("PikeUI", "Stat_MaxLine", "Max line"), &FEquipmentStats::MaxLineLengthCm, 0.f, 8000.f, false, EStatFmt::Cm);
+		Add(NSLOCTEXT("PikeUI", "Stat_MaxLine", "Max line"), &FEquipmentStats::MaxLineLengthCm, 0.f, 13000.f, false, EStatFmt::Cm);
 		Add(NSLOCTEXT("PikeUI", "Stat_BiteWait", "Bite wait"), &FEquipmentStats::BiteWaitMultiplier, 1.f, 1.5f, true, EStatFmt::Mult);
 		Add(NSLOCTEXT("PikeUI", "Stat_SizeBias", "Size bias"), &FEquipmentStats::SizeBias, 0.f, 1.f, false, EStatFmt::Signed);
 		Add(NSLOCTEXT("PikeUI", "Stat_ToothProof", "Tooth proof"), &FEquipmentStats::ToothProof, 0.f, 1.f, false, EStatFmt::Percent);

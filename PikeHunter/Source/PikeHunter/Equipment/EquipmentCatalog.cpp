@@ -79,7 +79,7 @@ UEquipmentCatalog::UEquipmentCatalog()
 
 	FEquipmentStats LineMono;
 	LineMono.LineBreakKg = 10.f;
-	LineMono.MaxLineLengthCm = 5500.f;
+	LineMono.MaxLineLengthCm = 10000.f;
 	Items.Add(MakeDef(
 		FName(TEXT("line_mono")), TEXT("10 kg Mono"),
 		TEXT("Standard mono line with a 10 kg break strength."),
@@ -87,7 +87,7 @@ UEquipmentCatalog::UEquipmentCatalog()
 
 	FEquipmentStats LineBraid;
 	LineBraid.LineBreakKg = 16.f;
-	LineBraid.MaxLineLengthCm = 6500.f;
+	LineBraid.MaxLineLengthCm = 11000.f;
 	Items.Add(MakeDef(
 		FName(TEXT("line_braid")), TEXT("16 kg Braid"),
 		TEXT("Stronger braid that reaches farther from the shore."),
@@ -95,7 +95,7 @@ UEquipmentCatalog::UEquipmentCatalog()
 
 	FEquipmentStats LineFluoro;
 	LineFluoro.LineBreakKg = 22.f;
-	LineFluoro.MaxLineLengthCm = 7200.f;
+	LineFluoro.MaxLineLengthCm = 12000.f;
 	Items.Add(MakeDef(
 		FName(TEXT("line_fluoro")), TEXT("22 kg Fluoro Braid"),
 		TEXT("Heavy fluoro braid for big fish and long casts."),

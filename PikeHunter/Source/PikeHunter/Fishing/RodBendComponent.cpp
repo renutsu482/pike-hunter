@@ -382,9 +382,9 @@ void URodBendComponent::UpdateCastPose(float DeltaTime)
 		const float A = CastChargeSmoothed;
 		if (A > 0.001f)
 		{
-			// Pitch +10…+38°, back −6…−14 cm (local −X toward shoulder), roll +4°.
-			ChargePitch = FMath::Lerp(10.f, 38.f, A);
-			ChargeLoc.X = FMath::Lerp(-6.f, -14.f, A);
+			// Pitch +10…+28°, back −6…−10 cm (local −X toward shoulder), roll +4°.
+			ChargePitch = FMath::Lerp(10.f, 28.f, A);
+			ChargeLoc.X = FMath::Lerp(-6.f, -10.f, A);
 			ChargeRoll = 4.f * A;
 			ChargeCamPitch = -0.3f * A;
 

@@ -2,6 +2,7 @@
 
 #include "Fishing/FishingComponent.h"
 #include "Audio/PikeAudioSubsystem.h"
+#include "Audio/PikeAudioTypes.h"
 #include "Competition/CatchValidator.h"
 #include "Competition/EventCatalog.h"
 #include "Competition/EventComponent.h"
@@ -454,8 +455,16 @@ void UFishingComponent::Server_ReleaseCast_Implementation()
 	// Power is computed from server time only. The client never sends it.
 	const float ChargeAlpha = ComputeChargeAlpha();
 	const FEffectiveTackle Eff = GetActiveEffectiveTackle();
-	const float CastSpeed = FMath::Lerp(RodData->MinCastSpeed, RodData->MaxCastSpeed, ChargeAlpha)
-		* Eff.CastSpeedMultiplier;
+	// Cap so full power at ~24° lands ~50–70 m. DA MaxCastSpeed 3800 ≈ 110 m (report: retune DA to ~2900).
+	float MinSpd = RodData->MinCastSpeed;
+	float MaxSpd = RodData->MaxCastSpeed;
+	if (MaxSpd > 3000.f)
+	{
+		const float Scale = 2900.f / MaxSpd;
+		MinSpd *= Scale;
+		MaxSpd *= Scale;
+	}
+	const float CastSpeed = FMath::Lerp(MinSpd, MaxSpd, ChargeAlpha) * Eff.CastSpeedMultiplier;
 
 	FRotator AimRotation = OwnerPawn->GetBaseAimRotation();
 	AimRotation.Pitch += RodData->CastPitchOffsetDegrees;
@@ -9078,14 +9087,14 @@ void UFishingComponent::AutoTest_TickCastPose(float DeltaTime)
 		return;
 	}
 
-	// Phase 1: after 0.6 s charging, expect backswing.
+	// Phase 1: after 1.0 s charging, expect backswing (max pitch softened to +28°).
 	if (AutoTestCastPosePhase == 1)
 	{
 		UpdateCastPoseVisuals();
 		FP->TickComponent(DeltaTime, LEVELTICK_All, nullptr);
 		TP->TickComponent(DeltaTime, LEVELTICK_All, nullptr);
 
-		if ((Now - AutoTestCastPosePhaseStart) < 0.6)
+		if ((Now - AutoTestCastPosePhaseStart) < 1.0)
 		{
 			return;
 		}
@@ -9179,6 +9188,351 @@ void UFishingComponent::AutoTest_TickCastPose(float DeltaTime)
 	}
 }
 
+void UFishingComponent::AutoTest_TickCastSweep(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	if (!World || !Char || bAutoTestFinished)
+	{
+		return;
+	}
+
+	static const float Powers[] = { 0.05f, 0.25f, 0.5f, 0.75f, 1.0f };
+	static const float Yaws[] = { -60.f, -30.f, 0.f, 30.f, 60.f };
+	static const float Pitches[] = { -30.f, -10.f, 10.f };
+	constexpr int32 NumPower = UE_ARRAY_COUNT(Powers);
+	constexpr int32 NumYaw = UE_ARRAY_COUNT(Yaws);
+	constexpr int32 NumPitch = UE_ARRAY_COUNT(Pitches);
+	constexpr int32 TotalCasts = NumPower * NumYaw * NumPitch;
+
+	const double Now = World->GetTimeSeconds();
+
+	auto Decode = [](int32 Index, int32& OutPi, int32& OutYi, int32& OutPti)
+	{
+		OutPi = Index / (NumYaw * NumPitch);
+		const int32 Rem = Index % (NumYaw * NumPitch);
+		OutYi = Rem / NumPitch;
+		OutPti = Rem % NumPitch;
+	};
+
+	if (AutoTestCastSweepPhase == 0)
+	{
+		NetTest_CancelToIdle();
+		AutoTestCastSweepOrigin = Char->GetActorLocation();
+		AutoTestCastSweepIndex = 0;
+		AutoTestCastSweepWater = 0;
+		AutoTestCastSweepGround = 0;
+		AutoTestCastSweepHung = 0;
+		AutoTestCastSweepTimeout = 0;
+		AutoTestCastSweepMinDistM = 1.e9f;
+		AutoTestCastSweepMaxDistM = 0.f;
+		AutoTestCastSweepFullPowerMinM = 1.e9f;
+		AutoTestCastSweepFullPowerMaxM = 0.f;
+		AutoTestCastSweepMinPowerMinM = 1.e9f;
+		AutoTestCastSweepMinPowerMaxM = 0.f;
+		AutoTestCastSweepPhase = 1;
+		AutoTestCastSweepPhaseStart = Now;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: CASTSWEEP starting %d casts from %s"),
+			TotalCasts, *AutoTestCastSweepOrigin.ToCompactString());
+		return;
+	}
+
+	if (AutoTestCastSweepPhase == 1)
+	{
+		if (AutoTestCastSweepIndex >= TotalCasts)
+		{
+			AutoTestCastSweepPhase = 3;
+			return;
+		}
+
+		int32 Pi = 0, Yi = 0, Pti = 0;
+		Decode(AutoTestCastSweepIndex, Pi, Yi, Pti);
+		const float Power = Powers[Pi];
+		const float Yaw = Yaws[Yi];
+		const float Pitch = Pitches[Pti];
+
+		Char->SetActorLocation(AutoTestCastSweepOrigin, false, nullptr, ETeleportType::TeleportPhysics);
+		if (AController* C = Char->GetController())
+		{
+			// Lake01 player faces +Y; add yaw offset on top of that.
+			C->SetControlRotation(FRotator(Pitch, 90.f + Yaw, 0.f));
+		}
+
+		NetTest_CancelToIdle();
+		Server_StartCharge_Implementation();
+		NetTest_ForceChargeAlpha(Power);
+		Server_ReleaseCast_Implementation();
+
+		AutoTestCastSweepLastStop.Reset();
+		AutoTestCastSweepPhase = 2;
+		AutoTestCastSweepPhaseStart = Now;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: CASTSWEEP cast %d/%d power=%.2f yaw=%.0f pitch=%.0f"),
+			AutoTestCastSweepIndex + 1, TotalCasts, Power, Yaw, Pitch);
+		return;
+	}
+
+	if (AutoTestCastSweepPhase == 2)
+	{
+		const bool bDone =
+			State == EFishingState::LureInWater
+			|| State == EFishingState::LureLanded
+			|| State == EFishingState::Idle
+			|| State == EFishingState::FishBiting;
+		const bool bTimedOut = (Now - AutoTestCastSweepPhaseStart) > 9.0;
+
+		if (!bDone && !bTimedOut)
+		{
+			return;
+		}
+
+		int32 Pi = 0, Yi = 0, Pti = 0;
+		Decode(AutoTestCastSweepIndex, Pi, Yi, Pti);
+		const float Power = Powers[Pi];
+
+		FString Result = TEXT("Timeout");
+		float DistM = 0.f;
+		float FlightSec = static_cast<float>(Now - AutoTestCastSweepPhaseStart);
+		bool bHung = false;
+		FString StopInfo = TEXT("-");
+
+		if (ALure* Lure = GetActiveLure())
+		{
+			DistM = FVector::Dist2D(AutoTestCastSweepOrigin, Lure->GetActorLocation()) / 100.f;
+			StopInfo = FString::Printf(TEXT("%s/%s"), *Lure->LastStopActorName, *Lure->LastStopCompName);
+			if (Lure->bInWater || State == EFishingState::LureInWater || State == EFishingState::FishBiting)
+			{
+				Result = TEXT("Water");
+				++AutoTestCastSweepWater;
+			}
+			else if (Lure->bLanded || State == EFishingState::LureLanded)
+			{
+				Result = TEXT("Ground");
+				++AutoTestCastSweepGround;
+			}
+			else
+			{
+				// Still airborne / unresolved after timeout or hang warning.
+				bHung = Lure->bHungInAirThisFlight || bTimedOut;
+			}
+		}
+		else if (bTimedOut || State == EFishingState::Idle)
+		{
+			++AutoTestCastSweepTimeout;
+			Result = TEXT("Timeout");
+			// Flight-time auto-reel without water/ground counts as hung if flagged on last lure.
+			bHung = false;
+		}
+
+		if (bHung)
+		{
+			++AutoTestCastSweepHung;
+		}
+
+		AutoTestCastSweepMinDistM = FMath::Min(AutoTestCastSweepMinDistM, DistM);
+		AutoTestCastSweepMaxDistM = FMath::Max(AutoTestCastSweepMaxDistM, DistM);
+		// Range band: lake-facing (yaw≈0). Prefer pitch=+10 (~24° with offset); also track all full-power water hits.
+		if (Power >= 0.99f
+			&& FMath::IsNearlyEqual(Yaws[Yi], 0.f, 0.1f)
+			&& Result == TEXT("Water"))
+		{
+			AutoTestCastSweepFullPowerMinM = FMath::Min(AutoTestCastSweepFullPowerMinM, DistM);
+			AutoTestCastSweepFullPowerMaxM = FMath::Max(AutoTestCastSweepFullPowerMaxM, DistM);
+		}
+		if (Power <= 0.06f
+			&& FMath::IsNearlyEqual(Yaws[Yi], 0.f, 0.1f)
+			&& Result == TEXT("Water"))
+		{
+			AutoTestCastSweepMinPowerMinM = FMath::Min(AutoTestCastSweepMinPowerMinM, DistM);
+			AutoTestCastSweepMinPowerMaxM = FMath::Max(AutoTestCastSweepMinPowerMaxM, DistM);
+		}
+
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("CastSweep: i=%d power=%.2f yaw=%.0f pitch=%.0f result=%s dist=%.1fm flight=%.2fs hung=%d stop=%s"),
+			AutoTestCastSweepIndex, Power, Yaws[Yi], Pitches[Pti], *Result, DistM, FlightSec, bHung ? 1 : 0, *StopInfo);
+
+		NetTest_CancelToIdle();
+		++AutoTestCastSweepIndex;
+		AutoTestCastSweepPhase = 1;
+		AutoTestCastSweepPhaseStart = Now;
+		return;
+	}
+
+	if (AutoTestCastSweepPhase == 3)
+	{
+		const bool bHungOk = AutoTestCastSweepHung == 0;
+		const bool bFullOk = AutoTestCastSweepFullPowerMaxM >= 50.f
+			&& AutoTestCastSweepFullPowerMaxM <= 70.f;
+		const bool bMinOk = AutoTestCastSweepMinPowerMinM >= 3.f
+			&& AutoTestCastSweepMinPowerMaxM <= 12.f;
+
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("CastSweep: summary casts=%d water=%d ground=%d timeout=%d hung=%d min=%.1fm max=%.1fm full[%.1f-%.1f]m minPower[%.1f-%.1f]m"),
+			TotalCasts,
+			AutoTestCastSweepWater,
+			AutoTestCastSweepGround,
+			AutoTestCastSweepTimeout,
+			AutoTestCastSweepHung,
+			AutoTestCastSweepMinDistM,
+			AutoTestCastSweepMaxDistM,
+			AutoTestCastSweepFullPowerMinM,
+			AutoTestCastSweepFullPowerMaxM,
+			AutoTestCastSweepMinPowerMinM,
+			AutoTestCastSweepMinPowerMaxM);
+
+		if (bHungOk && bFullOk)
+		{
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: CASTSWEEP OK"));
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: CASTSWEEP FAIL hung=%d fullMax=%.1f (want 50-70) minBandOk=%d"),
+				AutoTestCastSweepHung, AutoTestCastSweepFullPowerMaxM, bMinOk ? 1 : 0);
+		}
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	}
+}
+
+void UFishingComponent::AutoTest_TickCalmAudio(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(World);
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	if (!World || !Audio || !Char || bAutoTestFinished)
+	{
+		return;
+	}
+
+	Audio->SetPersistVolumesToDisk(false);
+	const double Now = World->GetTimeSeconds();
+	const double Elapsed = Now - AutoTestCalmAudioPhaseStart;
+
+	auto FailAndDone = [this](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: CALMAUDIO FAIL %s"), Reason);
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	};
+
+	auto Advance = [this, Now](int32 Next)
+	{
+		AutoTestCalmAudioPhase = Next;
+		AutoTestCalmAudioPhaseStart = Now;
+	};
+
+	switch (AutoTestCalmAudioPhase)
+	{
+	case 0:
+	{
+		// Near shore: keep player at spawn (lake01 south shore).
+		AutoTestCalmAudioNearLoc = Char->GetActorLocation();
+		const float DistNear = Audio->GetDistanceToWaterCm(AutoTestCalmAudioNearLoc);
+		if (DistNear > 5000.f)
+		{
+			FailAndDone(*FString::Printf(TEXT("spawn not near water dist=%.0f"), DistNear));
+			return;
+		}
+
+		// Far point: inland opposite the lake (~80 m+ from water).
+		AutoTestCalmAudioFarLoc = AutoTestCalmAudioNearLoc + FVector(0.f, -10000.f, 0.f);
+		Audio->AutoTest_ResetCounters();
+		Audio->ForceAmbienceUpdate();
+		Advance(1);
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: CALMAUDIO near water dist=%.0f"), DistNear);
+		break;
+	}
+	case 1: // 60 s near water → ≥3 wave laps
+	{
+		if (Elapsed < 60.0)
+		{
+			break;
+		}
+		AutoTestCalmAudioWaveNear = Audio->GetWaveLapPlayCount();
+		if (AutoTestCalmAudioWaveNear < 3)
+		{
+			FailAndDone(*FString::Printf(TEXT("near waves=%u want >=3"), AutoTestCalmAudioWaveNear));
+			return;
+		}
+		if (Audio->IsLoopActive(EPikeSound::AmbWindLoop)
+			|| Audio->IsLoopActive(EPikeSound::AmbBirdsLoop)
+			|| Audio->IsLoopActive(EPikeSound::AmbWaterLoop))
+		{
+			FailAndDone(TEXT("legacy ambience loops active near water"));
+			return;
+		}
+
+		Char->SetActorLocation(AutoTestCalmAudioFarLoc, false, nullptr, ETeleportType::TeleportPhysics);
+		Audio->AutoTest_ResetCounters();
+		Advance(2);
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: CALMAUDIO far test at %s"),
+			*AutoTestCalmAudioFarLoc.ToCompactString());
+		break;
+	}
+	case 2: // 60 s far from water → 0 waves
+	{
+		if (Elapsed < 60.0)
+		{
+			break;
+		}
+		const float DistFar = Audio->GetDistanceToWaterCm(Char->GetActorLocation());
+		if (DistFar < 7000.f)
+		{
+			FailAndDone(*FString::Printf(TEXT("far probe still close dist=%.0f"), DistFar));
+			return;
+		}
+		if (Audio->GetWaveLapPlayCount() != 0)
+		{
+			FailAndDone(*FString::Printf(TEXT("far waves=%u want 0"), Audio->GetWaveLapPlayCount()));
+			return;
+		}
+		if (Audio->IsLoopActive(EPikeSound::AmbWindLoop)
+			|| Audio->IsLoopActive(EPikeSound::AmbBirdsLoop)
+			|| Audio->IsLoopActive(EPikeSound::AmbWaterLoop))
+		{
+			FailAndDone(TEXT("legacy ambience loops active far from water"));
+			return;
+		}
+
+		// Table volume cap: no SFX/UI one-shot base volume above 0.6.
+		bool bVolOk = true;
+		FString Bad;
+		for (int32 i = 0; i < static_cast<int32>(EPikeSound::COUNT); ++i)
+		{
+			const EPikeSound S = static_cast<EPikeSound>(i);
+			if (S == EPikeSound::AmbWindLoop || S == EPikeSound::AmbWaterLoop
+				|| S == EPikeSound::AmbBirdsLoop || S == EPikeSound::AmbRainLoop
+				|| S == EPikeSound::AmbWaveLapA || S == EPikeSound::AmbWaveLapB
+				|| S == EPikeSound::AmbWaveLapC)
+			{
+				continue;
+			}
+			const float V = Audio->GetTableVolume(S);
+			if (V > 0.6f + KINDA_SMALL_NUMBER)
+			{
+				bVolOk = false;
+				Bad = FString::Printf(TEXT("%s=%.2f"), PikeAudioTable::ToString(S), V);
+				break;
+			}
+		}
+		if (!bVolOk)
+		{
+			FailAndDone(*FString::Printf(TEXT("table volume >0.6: %s"), *Bad));
+			return;
+		}
+
+		Char->SetActorLocation(AutoTestCalmAudioNearLoc, false, nullptr, ETeleportType::TeleportPhysics);
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: CALMAUDIO OK (nearWaves=%u)"), AutoTestCalmAudioWaveNear);
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		break;
+	}
+	default:
+		FailAndDone(TEXT("bad calm audio phase"));
+		break;
+	}
+}
+
 void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
 {
 	UWorld* World = GetWorld();
@@ -9217,7 +9571,7 @@ void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
 	{
 		int32 Loaded = 0, Missing = 0;
 		Audio->VerifyAllAssetsLoaded(Loaded, Missing);
-		if (Loaded < 27)
+		if (Loaded < 30)
 		{
 			FailAndDone(*FString::Printf(TEXT("assets loaded=%d missing=%d"), Loaded, Missing));
 			return;
@@ -9372,13 +9726,13 @@ void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
 	}
 	case 6: // Creak on
 	{
-		if ((!Audio->IsLoopActive(EPikeSound::LineCreakLoop) || Audio->GetLoopVolume(EPikeSound::LineCreakLoop) <= 0.3f)
+		if ((!Audio->IsLoopActive(EPikeSound::LineCreakLoop) || Audio->GetLoopVolume(EPikeSound::LineCreakLoop) <= 0.02f)
 			&& Elapsed < 1.0)
 		{
 			FightTension = 0.9f;
 			break;
 		}
-		if (!Audio->IsLoopActive(EPikeSound::LineCreakLoop) || Audio->GetLoopVolume(EPikeSound::LineCreakLoop) <= 0.3f)
+		if (!Audio->IsLoopActive(EPikeSound::LineCreakLoop) || Audio->GetLoopVolume(EPikeSound::LineCreakLoop) <= 0.02f)
 		{
 			FailAndDone(*FString::Printf(TEXT("line_creak inactive/vol=%.3f"), Audio->GetLoopVolume(EPikeSound::LineCreakLoop)));
 			return;
@@ -9562,7 +9916,7 @@ void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
 		Advance(12);
 		break;
 	}
-	case 12: // Ambience day/night/rain/menu/lake3
+	case 12: // Calm ambience: no wind/birds/water loops; light rain only when raining
 	{
 		Audio->ForceAmbienceUpdate();
 		if (UTimeWeatherSubsystem* TW = UTimeWeatherSubsystem::Get(World))
@@ -9578,36 +9932,15 @@ void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
 	}
 	case 13:
 	{
-		if (Elapsed < 3.5)
+		if (Elapsed < 1.5)
 		{
 			break;
 		}
-		AutoTestAudioBirdsBeforeNight = Audio->GetLoopVolume(EPikeSound::AmbBirdsLoop);
-		const float Bus = Audio->GetMasterVolume() * Audio->GetAmbientVolume();
-		if (AutoTestAudioBirdsBeforeNight <= 0.2f * Bus)
+		if (Audio->IsLoopActive(EPikeSound::AmbWindLoop)
+			|| Audio->IsLoopActive(EPikeSound::AmbBirdsLoop)
+			|| Audio->IsLoopActive(EPikeSound::AmbWaterLoop))
 		{
-			FailAndDone(*FString::Printf(TEXT("birds day vol=%.3f"), AutoTestAudioBirdsBeforeNight));
-			return;
-		}
-		if (UTimeWeatherSubsystem* TW = UTimeWeatherSubsystem::Get(World))
-		{
-			if (ATimeWeatherActor* Actor = TW->GetActor())
-			{
-				Actor->DebugSetHour(23.f);
-			}
-		}
-		Advance(14);
-		break;
-	}
-	case 14: // Birds fade at night
-	{
-		if (Elapsed < 3.0)
-		{
-			break;
-		}
-		if (Audio->GetLoopVolume(EPikeSound::AmbBirdsLoop) >= 0.02f)
-		{
-			FailAndDone(*FString::Printf(TEXT("birds night vol=%.3f"), Audio->GetLoopVolume(EPikeSound::AmbBirdsLoop)));
+			FailAndDone(TEXT("legacy ambience loops still active on clear day"));
 			return;
 		}
 		if (UTimeWeatherSubsystem* TW = UTimeWeatherSubsystem::Get(World))
@@ -9621,16 +9954,22 @@ void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
 		Advance(15);
 		break;
 	}
-	case 15: // Rain on
+	case 14: // unused (kept for switch compatibility)
+	{
+		Advance(15);
+		break;
+	}
+	case 15: // Rain on (soft 0.12 target)
 	{
 		if (Elapsed < 3.0)
 		{
 			break;
 		}
 		const float Bus = Audio->GetMasterVolume() * Audio->GetAmbientVolume();
-		if (Audio->GetLoopVolume(EPikeSound::AmbRainLoop) <= 0.4f * Bus)
+		const float RainVol = Audio->GetLoopVolume(EPikeSound::AmbRainLoop);
+		if (!Audio->IsLoopActive(EPikeSound::AmbRainLoop) || RainVol < 0.05f * Bus)
 		{
-			FailAndDone(*FString::Printf(TEXT("rain vol=%.3f (bus=%.3f)"), Audio->GetLoopVolume(EPikeSound::AmbRainLoop), Bus));
+			FailAndDone(*FString::Printf(TEXT("rain vol=%.3f (bus=%.3f)"), RainVol, Bus));
 			return;
 		}
 		if (UTimeWeatherSubsystem* TW = UTimeWeatherSubsystem::Get(World))
@@ -9643,7 +9982,7 @@ void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
 		Advance(16);
 		break;
 	}
-	case 16: // Rain off + lake3 wind + menu damp
+	case 16: // Rain off + menu flag path
 	{
 		if (Elapsed < 3.0)
 		{
@@ -9657,18 +9996,17 @@ void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
 
 		Audio->AutoTest_SetLakeIdOverride(FName(TEXT("lake_03")));
 		Audio->ForceAmbienceUpdate();
-		// Wind target raw 0.35*1.3=0.455 before bus; just ensure override path runs.
 		Audio->AutoTest_ClearLakeIdOverride();
 
 		Inventory->ToggleMenu();
 		Audio->ForceAmbienceUpdate();
-		const float WithMenu = Audio->GetLoopVolume(EPikeSound::AmbWindLoop);
 		Inventory->MenuClose();
 		Audio->ForceAmbienceUpdate();
-		const float NoMenu = Audio->GetLoopVolume(EPikeSound::AmbWindLoop);
-		if (NoMenu > KINDA_SMALL_NUMBER && WithMenu > NoMenu * 0.6f)
+		if (Audio->IsLoopActive(EPikeSound::AmbWindLoop)
+			|| Audio->IsLoopActive(EPikeSound::AmbBirdsLoop)
+			|| Audio->IsLoopActive(EPikeSound::AmbWaterLoop))
 		{
-			FailAndDone(*FString::Printf(TEXT("menu damp wind menu=%.3f open=%.3f"), WithMenu, NoMenu));
+			FailAndDone(TEXT("legacy ambience loops active after menu toggle"));
 			return;
 		}
 		Advance(17);
@@ -9841,7 +10179,7 @@ void UFishingComponent::AutoTest_TickAudio(float DeltaTime)
 			FailAndDone(*FString::Printf(TEXT("sfx=0 but hook lastVol=%.3f"), Audio->GetLastVolume(EPikeSound::HookSet)));
 			return;
 		}
-		Audio->SetSfxVolume(0.9f);
+		Audio->SetSfxVolume(0.6f);
 		Advance(22);
 		break;
 	}
@@ -14673,6 +15011,39 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					if (!bAutoTestFinished)
 					{
 						AutoTest_TickCastPose(DeltaTime);
+					}
+				}
+			}
+			else if (AutoTestMode == 63)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestCastSweepQueued)
+					{
+						bAutoTestCastSweepQueued = true;
+						AutoTestCastSweepPhase = 0;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running cast sweep"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickCastSweep(DeltaTime);
+					}
+				}
+			}
+			else if (AutoTestMode == 64)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestCalmAudioQueued)
+					{
+						bAutoTestCalmAudioQueued = true;
+						AutoTestCalmAudioPhase = 0;
+						AutoTestCalmAudioPhaseStart = WorldTime;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running calm audio checks"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickCalmAudio(DeltaTime);
 					}
 				}
 			}

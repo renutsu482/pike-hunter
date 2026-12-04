@@ -622,6 +622,12 @@ protected:
 	/** Auto-test mode 62: cast pose backswing / whip on FP+TP rods (Lvl_Lake01). */
 	void AutoTest_TickCastPose(float DeltaTime);
 
+	/** Auto-test mode 63: cast sweep grid (power×yaw×pitch) — no hung lures, range band. */
+	void AutoTest_TickCastSweep(float DeltaTime);
+
+	/** Auto-test mode 64: calm wave-only ambience (near/far water, no legacy loops, volume caps). */
+	void AutoTest_TickCalmAudio(float DeltaTime);
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -789,6 +795,28 @@ protected:
 	bool bAutoTestCastPoseQueued = false;
 	int32 AutoTestCastPosePhase = 0;
 	double AutoTestCastPosePhaseStart = 0.0;
+	bool bAutoTestCastSweepQueued = false;
+	int32 AutoTestCastSweepPhase = 0;
+	int32 AutoTestCastSweepIndex = 0;
+	double AutoTestCastSweepPhaseStart = 0.0;
+	FVector AutoTestCastSweepOrigin = FVector::ZeroVector;
+	int32 AutoTestCastSweepWater = 0;
+	int32 AutoTestCastSweepGround = 0;
+	int32 AutoTestCastSweepHung = 0;
+	int32 AutoTestCastSweepTimeout = 0;
+	float AutoTestCastSweepMinDistM = 1.e9f;
+	float AutoTestCastSweepMaxDistM = 0.f;
+	float AutoTestCastSweepFullPowerMinM = 1.e9f;
+	float AutoTestCastSweepFullPowerMaxM = 0.f;
+	float AutoTestCastSweepMinPowerMinM = 1.e9f;
+	float AutoTestCastSweepMinPowerMaxM = 0.f;
+	FString AutoTestCastSweepLastStop;
+	bool bAutoTestCalmAudioQueued = false;
+	int32 AutoTestCalmAudioPhase = 0;
+	double AutoTestCalmAudioPhaseStart = 0.0;
+	FVector AutoTestCalmAudioNearLoc = FVector::ZeroVector;
+	FVector AutoTestCalmAudioFarLoc = FVector::ZeroVector;
+	uint32 AutoTestCalmAudioWaveNear = 0;
 	bool bAutoTestModernFightQueued = false;
 	/** Mode 54 phase machine. */
 	int32 AutoTestRealInputPhase = 0;

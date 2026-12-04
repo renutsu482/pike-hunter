@@ -76,7 +76,8 @@ void UFishingLineComponent::EnsureLineMesh()
 	{
 		if (UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(BaseMat, LineISM))
 		{
-			Mid->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.88f, 0.9f));
+			// Pale mono: light grey-green, not shiny.
+			Mid->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.62f, 0.70f, 0.58f));
 			LineColorMID = Mid;
 			LineISM->SetMaterial(0, Mid);
 		}
@@ -108,7 +109,8 @@ void UFishingLineComponent::ApplyTensionColor(float Tension)
 		return;
 	}
 
-	FLinearColor Color(0.85f, 0.88f, 0.9f);
+	const FLinearColor Mono(0.62f, 0.70f, 0.58f);
+	FLinearColor Color = Mono;
 	if (Tension >= 0.9f)
 	{
 		Color = FLinearColor(1.f, 0.15f, 0.1f);
@@ -119,7 +121,7 @@ void UFishingLineComponent::ApplyTensionColor(float Tension)
 	}
 	else if (Tension >= 0.5f)
 	{
-		Color = FLinearColor::LerpUsingHSV(FLinearColor(0.85f, 0.88f, 0.9f), FLinearColor(1.f, 0.85f, 0.15f),
+		Color = FLinearColor::LerpUsingHSV(Mono, FLinearColor(1.f, 0.85f, 0.15f),
 			(Tension - 0.5f) / 0.25f);
 	}
 	LineColorMID->SetVectorParameterValue(TEXT("Color"), Color);
@@ -280,8 +282,15 @@ void UFishingLineComponent::UpdateLineGeometry(const FVector& Tip, const FVector
 		const float Len = Delta.Size();
 		const FVector Mid = (A + B) * 0.5f;
 		const float Dist = FVector::Dist(CamLoc, Mid);
-		float WorldRadius = 0.5f * LineThicknessPx * (2.f * Dist * TanHalfFov / ViewportHeight);
-		WorldRadius = FMath::Clamp(WorldRadius, 0.08f, 1.2f);
+		float ThicknessPx = LineThicknessPx;
+		if (EffectiveTension >= 0.6f)
+		{
+			// Slight thicken under fight load (×1.3 at full tension).
+			const float FightT = FMath::Clamp((EffectiveTension - 0.6f) / 0.4f, 0.f, 1.f);
+			ThicknessPx *= FMath::Lerp(1.f, 1.3f, FightT);
+		}
+		float WorldRadius = 0.5f * ThicknessPx * (2.f * Dist * TanHalfFov / ViewportHeight);
+		WorldRadius = FMath::Clamp(WorldRadius, 0.025f, 1.2f);
 		const float RadiusScale = WorldRadius / 50.f;
 		if (Len < KINDA_SMALL_NUMBER)
 		{

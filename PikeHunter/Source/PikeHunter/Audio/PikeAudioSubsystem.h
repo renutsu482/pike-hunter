@@ -142,6 +142,12 @@ public:
 	/** Distance to lake water XY (cm); large if no water. */
 	float GetDistanceToWaterCm(const FVector& WorldLoc) const;
 
+	/** Autotest / debug: how many shore wave-lap one-shots have played. */
+	uint32 GetWaveLapPlayCount() const { return WaveLapPlayCount; }
+
+	/** Table volume for a sound id (mix defaults; for autotest volume caps). */
+	float GetTableVolume(EPikeSound Sound) const;
+
 	/** After LandSplash: up to 2 fish_thrash plays 1.2 s apart at Location. */
 	void ScheduleLandThrash(const FVector& Location, bool bPlay2D);
 
@@ -203,9 +209,9 @@ private:
 	UPROPERTY()
 	TMap<uint8, FPikeLoopRecord> Loops;
 
-	float MasterVolume = 0.8f;
+	float MasterVolume = 0.6f;
 	float UiVolume = 0.7f;
-	float SfxVolume = 0.9f;
+	float SfxVolume = 0.6f;
 	float AmbientVolume = 0.6f;
 
 	bool bMenuOpen = false;
@@ -221,6 +227,11 @@ private:
 	float AmbWaterTarget = 0.f;
 	float AmbBirdsTarget = 0.f;
 	float AmbRainTarget = 0.f;
+
+	/** Shore wave-lap one-shots (replaces continuous AmbWaterLoop). */
+	float WaveLapCooldownLeft = 0.f;
+	int32 LastWaveLapVariant = -1;
+	uint32 WaveLapPlayCount = 0;
 
 	/** Footstep accumulators keyed by pawn unique id. */
 	TMap<uint32, float> FootstepDistanceAccum;

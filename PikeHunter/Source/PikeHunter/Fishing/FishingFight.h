@@ -39,7 +39,7 @@ struct FFightTackle
 	float ReelPowerKg = 6.f;
 	float ReelSpeedCmPerSec = 180.f;
 	float LineBreakKg = 10.f;
-	float MaxLineLengthCm = 5500.f;
+	float MaxLineLengthCm = 10000.f;
 	float SlipSpeedMaxCmPerSec = 700.f;
 	float LandDistanceCm = 350.f;
 	float BreakTensionThreshold = 0.9f;

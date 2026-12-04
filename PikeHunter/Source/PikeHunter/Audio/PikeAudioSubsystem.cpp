@@ -793,9 +793,18 @@ EPikeSound UPikeAudioSubsystem::ClassifyFootstep(const APawn* Pawn) const
 void UPikeAudioSubsystem::ScheduleLandThrash(const FVector& Location, bool bPlay2D)
 {
 	ThrashLocation = Location;
-	ThrashPlaysLeft = 2;
+	ThrashPlaysLeft = 1; // at most one thrash (calm mix)
 	ThrashCooldownLeft = 0.f; // play first immediately
 	bThrashPlay2D = bPlay2D;
+}
+
+float UPikeAudioSubsystem::GetTableVolume(EPikeSound Sound) const
+{
+	if (const FPikeSoundDef* Def = GetDef(Sound))
+	{
+		return Def->Volume;
+	}
+	return 0.f;
 }
 
 EPikeSound UPikeAudioSubsystem::ClassifyFootstepAt(const FVector& FeetLoc) const
@@ -839,10 +848,9 @@ void UPikeAudioSubsystem::EnsureAmbienceLoops()
 		return;
 	}
 	bAmbienceStarted = true;
-	StartLoop(EPikeSound::AmbWindLoop, nullptr);
-	StartLoop(EPikeSound::AmbWaterLoop, nullptr);
-	StartLoop(EPikeSound::AmbBirdsLoop, nullptr);
-	StartLoop(EPikeSound::AmbRainLoop, nullptr);
+	// Calm mix: no continuous wind / birds / water loops. Rain starts on demand.
+	// Shore wave laps are one-shots driven by UpdateAmbience.
+	WaveLapCooldownLeft = FMath::FRandRange(2.f, 6.f);
 	RefreshAmbientVolumes();
 }
 
@@ -865,19 +873,32 @@ void UPikeAudioSubsystem::RefreshAmbientVolumes()
 	const float MenuMul = bMenuOpen ? 0.5f : 1.f;
 	const float Bus = MasterVolume * AmbientVolume * MenuMul;
 
-	auto Apply = [this, Bus](EPikeSound Sound, float CurrentTarget)
+	// Keep legacy loops silent / stopped.
+	if (IsLoopActive(EPikeSound::AmbWindLoop))
 	{
-		if (!IsLoopActive(Sound) && CurrentTarget > 0.f)
-		{
-			StartLoop(Sound, nullptr);
-		}
-		SetLoopVolume(Sound, CurrentTarget * Bus);
-	};
+		StopLoop(EPikeSound::AmbWindLoop, 0.1f);
+	}
+	if (IsLoopActive(EPikeSound::AmbWaterLoop))
+	{
+		StopLoop(EPikeSound::AmbWaterLoop, 0.1f);
+	}
+	if (IsLoopActive(EPikeSound::AmbBirdsLoop))
+	{
+		StopLoop(EPikeSound::AmbBirdsLoop, 0.1f);
+	}
 
-	Apply(EPikeSound::AmbWindLoop, AmbWindCurrent > 0.f ? AmbWindCurrent : AmbWindTarget);
-	Apply(EPikeSound::AmbWaterLoop, AmbWaterCurrent > 0.f ? AmbWaterCurrent : AmbWaterTarget);
-	Apply(EPikeSound::AmbBirdsLoop, AmbBirdsCurrent > 0.f ? AmbBirdsCurrent : AmbBirdsTarget);
-	Apply(EPikeSound::AmbRainLoop, AmbRainCurrent > 0.f ? AmbRainCurrent : AmbRainTarget);
+	if (AmbRainTarget > 0.f)
+	{
+		if (!IsLoopActive(EPikeSound::AmbRainLoop))
+		{
+			StartLoop(EPikeSound::AmbRainLoop, nullptr);
+		}
+		SetLoopVolume(EPikeSound::AmbRainLoop, AmbRainCurrent * Bus);
+	}
+	else if (IsLoopActive(EPikeSound::AmbRainLoop))
+	{
+		SetLoopVolume(EPikeSound::AmbRainLoop, 0.f);
+	}
 }
 
 void UPikeAudioSubsystem::ForceAmbienceUpdate()
@@ -888,63 +909,15 @@ void UPikeAudioSubsystem::ForceAmbienceUpdate()
 		return;
 	}
 
-	float WindMul, BirdMul, WaterMul;
-	PikeAudioPrivate::GetLakeAmbientMults(ResolveLakeId(), WindMul, BirdMul, WaterMul);
-
 	const UTimeWeatherSubsystem* TimeWeather = UTimeWeatherSubsystem::Get(World);
-	const float Hours = TimeWeather ? TimeWeather->GetGameHours() : 12.f;
 	const FName WeatherId = TimeWeather ? TimeWeather->GetWeatherId() : FName(TEXT("clear"));
 	const bool bRain = WeatherId == FName(TEXT("rain"));
-	const bool bFog = WeatherId == FName(TEXT("fog"));
-	const bool bDayBirds = (Hours >= 6.f && Hours < 19.f) && !bRain;
 
-	AmbWindTarget = 0.35f * WindMul * (bFog ? 1.4f : 1.f);
-	AmbRainTarget = bRain ? 0.55f : 0.f;
-	AmbBirdsTarget = bDayBirds ? (0.28f * BirdMul) : 0.f;
-
-	// Water by distance / boat.
-	APawn* LocalPawn = nullptr;
-	if (APlayerController* PC = World->GetFirstPlayerController())
-	{
-		LocalPawn = PC->GetPawn();
-	}
-
-	bool bOnBoat = false;
-	FVector PawnLoc = FVector::ZeroVector;
-	if (LocalPawn)
-	{
-		PawnLoc = LocalPawn->GetActorLocation();
-		if (const APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(LocalPawn))
-		{
-			if (UBoatRiderComponent* Rider = Char->FindComponentByClass<UBoatRiderComponent>())
-			{
-				bOnBoat = Rider->IsOnBoat();
-			}
-		}
-	}
-
-	if (bOnBoat)
-	{
-		AmbWaterTarget = 0.5f * WaterMul;
-	}
-	else
-	{
-		const float Dist = GetDistanceToWaterCm(PawnLoc);
-		if (Dist <= 1500.f)
-		{
-			const float T = Dist / 1500.f;
-			AmbWaterTarget = FMath::Lerp(0.6f, 0.15f, T) * WaterMul;
-		}
-		else if (Dist <= 3000.f)
-		{
-			const float T = (Dist - 1500.f) / 1500.f;
-			AmbWaterTarget = FMath::Lerp(0.15f, 0.05f, T) * WaterMul;
-		}
-		else
-		{
-			AmbWaterTarget = 0.05f * WaterMul;
-		}
-	}
+	// Continuous wind / birds / water ambience disabled (calm shore wave-laps only).
+	AmbWindTarget = 0.f;
+	AmbBirdsTarget = 0.f;
+	AmbWaterTarget = 0.f;
+	AmbRainTarget = bRain ? 0.12f : 0.f;
 }
 
 void UPikeAudioSubsystem::UpdateAmbience(float DeltaTime)
@@ -958,19 +931,165 @@ void UPikeAudioSubsystem::UpdateAmbience(float DeltaTime)
 	const float MenuMul = bMenuOpen ? 0.5f : 1.f;
 	const float Bus = MasterVolume * AmbientVolume * MenuMul;
 
-	auto Apply = [this, Bus](EPikeSound Sound, float Current)
+	if (IsLoopActive(EPikeSound::AmbWindLoop))
 	{
-		if (!IsLoopActive(Sound))
-		{
-			StartLoop(Sound, nullptr);
-		}
-		SetLoopVolume(Sound, Current * Bus);
-	};
+		StopLoop(EPikeSound::AmbWindLoop, 0.15f);
+	}
+	if (IsLoopActive(EPikeSound::AmbWaterLoop))
+	{
+		StopLoop(EPikeSound::AmbWaterLoop, 0.15f);
+	}
+	if (IsLoopActive(EPikeSound::AmbBirdsLoop))
+	{
+		StopLoop(EPikeSound::AmbBirdsLoop, 0.15f);
+	}
 
-	Apply(EPikeSound::AmbWindLoop, AmbWindCurrent);
-	Apply(EPikeSound::AmbWaterLoop, AmbWaterCurrent);
-	Apply(EPikeSound::AmbBirdsLoop, AmbBirdsCurrent);
-	Apply(EPikeSound::AmbRainLoop, AmbRainCurrent);
+	if (AmbRainTarget > 0.f || AmbRainCurrent > 0.01f)
+	{
+		if (!IsLoopActive(EPikeSound::AmbRainLoop) && AmbRainTarget > 0.f)
+		{
+			StartLoop(EPikeSound::AmbRainLoop, nullptr);
+		}
+		if (IsLoopActive(EPikeSound::AmbRainLoop))
+		{
+			SetLoopVolume(EPikeSound::AmbRainLoop, AmbRainCurrent * Bus);
+		}
+	}
+	else if (IsLoopActive(EPikeSound::AmbRainLoop))
+	{
+		StopLoop(EPikeSound::AmbRainLoop, 0.4f);
+	}
+
+	// Shore wave-lap one-shots near water; silence beyond 60 m.
+	UWorld* World = GetWorld();
+	if (!World || !IsAudioWorld())
+	{
+		return;
+	}
+
+	APawn* LocalPawn = nullptr;
+	if (APlayerController* PC = World->GetFirstPlayerController())
+	{
+		LocalPawn = PC->GetPawn();
+	}
+	if (!LocalPawn)
+	{
+		return;
+	}
+
+	const FVector PawnLoc = LocalPawn->GetActorLocation();
+	const float DistWater = GetDistanceToWaterCm(PawnLoc);
+	bool bOnBoat = false;
+	if (const APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(LocalPawn))
+	{
+		if (const UBoatRiderComponent* Rider = Char->FindComponentByClass<UBoatRiderComponent>())
+		{
+			bOnBoat = Rider->IsOnBoat();
+		}
+	}
+
+	const float MaxDist = 6000.f;
+	if (DistWater > MaxDist)
+	{
+		WaveLapCooldownLeft = FMath::Max(WaveLapCooldownLeft, 1.f);
+		return;
+	}
+
+	WaveLapCooldownLeft -= DeltaTime;
+	if (WaveLapCooldownLeft > 0.f)
+	{
+		return;
+	}
+
+	const float IntervalMin = bOnBoat ? 10.f : 8.f;
+	const float IntervalMax = bOnBoat ? 18.f : 16.f;
+	WaveLapCooldownLeft = FMath::FRandRange(IntervalMin, IntervalMax);
+
+	// Pick shore point: nearest water rim, 6–25 m from player with slight lateral jitter.
+	AFishingWater* Water = nullptr;
+	FVector WaterOrigin = FVector::ZeroVector;
+	FVector WaterExtent = FVector::ZeroVector;
+	float Best = 1.e9f;
+	for (TActorIterator<AFishingWater> It(World); It; ++It)
+	{
+		AFishingWater* Candidate = *It;
+		if (!Candidate)
+		{
+			continue;
+		}
+		FVector OriginB, ExtentB;
+		Candidate->GetActorBounds(false, OriginB, ExtentB);
+		const float Dx = FMath::Max(0.f, FMath::Abs(PawnLoc.X - OriginB.X) - ExtentB.X);
+		const float Dy = FMath::Max(0.f, FMath::Abs(PawnLoc.Y - OriginB.Y) - ExtentB.Y);
+		const float D = FMath::Sqrt(Dx * Dx + Dy * Dy);
+		if (D < Best)
+		{
+			Best = D;
+			Water = Candidate;
+			WaterOrigin = OriginB;
+			WaterExtent = ExtentB;
+		}
+	}
+	if (!Water)
+	{
+		return;
+	}
+
+	FVector Toward = PawnLoc - WaterOrigin;
+	Toward.Z = 0.f;
+	if (Toward.SizeSquared() < 1.f)
+	{
+		Toward = FVector(1.f, 0.f, 0.f);
+	}
+	Toward.Normalize();
+	const FVector Lateral(-Toward.Y, Toward.X, 0.f);
+	const float EdgeX = FMath::Clamp(PawnLoc.X, WaterOrigin.X - WaterExtent.X, WaterOrigin.X + WaterExtent.X);
+	const float EdgeY = FMath::Clamp(PawnLoc.Y, WaterOrigin.Y - WaterExtent.Y, WaterOrigin.Y + WaterExtent.Y);
+	FVector Shore(EdgeX, EdgeY, Water->GetSurfaceWorldZ());
+	// Push slightly offshore along rim, then offset toward player distance band.
+	const float Along = FMath::FRandRange(600.f, 2500.f);
+	Shore = Shore + Toward * FMath::FRandRange(-200.f, 200.f) + Lateral * FMath::FRandRange(-400.f, 400.f);
+	Shore.Z = Water->GetSurfaceWorldZ();
+	const FVector ToPawn = (PawnLoc - Shore).GetSafeNormal2D();
+	Shore = Shore + ToPawn * FMath::FRandRange(0.f, 100.f);
+	(void)Along;
+
+	float WeatherMul = 1.f;
+	const UTimeWeatherSubsystem* TimeWeather = UTimeWeatherSubsystem::Get(World);
+	const FName WeatherId = TimeWeather ? TimeWeather->GetWeatherId() : FName(TEXT("clear"));
+	if (WeatherId == FName(TEXT("fog")))
+	{
+		WeatherMul = 0.8f;
+	}
+	else if (WeatherId == FName(TEXT("rain")))
+	{
+		WeatherMul = 1.2f;
+	}
+
+	const float Dist01 = 1.f - FMath::Clamp(DistWater / MaxDist, 0.f, 1.f);
+	float VolMul = FMath::Lerp(0.55f, 1.0f, Dist01) * WeatherMul;
+	if (bOnBoat)
+	{
+		VolMul *= 0.7f;
+	}
+	if (bMenuOpen)
+	{
+		VolMul *= 0.5f;
+	}
+
+	int32 Variant = FMath::RandRange(0, 2);
+	if (Variant == LastWaveLapVariant)
+	{
+		Variant = (Variant + 1 + FMath::RandRange(0, 1)) % 3;
+	}
+	LastWaveLapVariant = Variant;
+	const EPikeSound WaveSound = static_cast<EPikeSound>(
+		static_cast<int32>(EPikeSound::AmbWaveLapA) + Variant);
+
+	PlayAt(WaveSound, Shore, VolMul, 1.f);
+	++WaveLapPlayCount;
+	UE_LOG(LogPikeAudio, Log, TEXT("PikeAudio: wave lap %s at %s volMul=%.2f dist=%.0f"),
+		PikeAudioTable::ToString(WaveSound), *Shore.ToCompactString(), VolMul, DistWater);
 }
 
 void UPikeAudioSubsystem::UpdateFootsteps(float DeltaTime)
@@ -1180,7 +1299,8 @@ void UPikeAudioSubsystem::UpdateFightLoops(float DeltaTime)
 			StartLoop(EPikeSound::ReelLoop, nullptr);
 		}
 		const float Pitch = 0.8f + 0.5f * 1.f; // simple: full reel rate while held
-		const float Vol = 0.6f * MasterVolume * SfxVolume;
+		const float ReelBase = GetTableVolume(EPikeSound::ReelLoop);
+		const float Vol = ReelBase * MasterVolume * SfxVolume;
 		SetLoopVolume(EPikeSound::ReelLoop, Vol);
 		SetLoopPitch(EPikeSound::ReelLoop, Pitch);
 		FightReelFadeLeft = -1.f;
@@ -1199,7 +1319,8 @@ void UPikeAudioSubsystem::UpdateFightLoops(float DeltaTime)
 			StartLoop(EPikeSound::LineCreakLoop, nullptr);
 		}
 		const float T = PikeAudioPrivate::Smooth01((Tension - 0.6f) / 0.4f);
-		const float Vol = T * 0.7f * MasterVolume * SfxVolume;
+		const float CreakBase = GetTableVolume(EPikeSound::LineCreakLoop);
+		const float Vol = T * CreakBase * MasterVolume * SfxVolume;
 		const float Pitch = 1.f + 0.3f * (Tension - 0.6f);
 		SetLoopVolume(EPikeSound::LineCreakLoop, Vol);
 		SetLoopPitch(EPikeSound::LineCreakLoop, Pitch);
@@ -1242,6 +1363,9 @@ void UPikeAudioSubsystem::AutoTest_ResetCounters()
 	{
 		PlayRecords[i] = FPikeSoundPlayRecord();
 	}
+	WaveLapPlayCount = 0;
+	LastWaveLapVariant = -1;
+	WaveLapCooldownLeft = 0.5f;
 }
 
 void UPikeAudioSubsystem::AutoTest_SetLakeIdOverride(FName LakeId)

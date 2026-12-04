@@ -75,6 +75,16 @@ void AFishingWater::HandleWaterBeginOverlap(UPrimitiveComponent* OverlappedCompo
 
 	if (ALure* Lure = Cast<ALure>(OtherActor))
 	{
+		// Tall water volumes cover air above the lake; only accept entry near/below the surface.
+		const float SurfaceZ = GetSurfaceWorldZ();
+		const float LureZ = Lure->GetActorLocation().Z;
+		if (LureZ > SurfaceZ + 25.f)
+		{
+			UE_LOG(LogPikeFishing, Verbose,
+				TEXT("Lure '%s' overlapped water '%s' but is still %.0f cm above surface — ignore."),
+				*Lure->GetName(), *GetName(), LureZ - SurfaceZ);
+			return;
+		}
 		UE_LOG(LogPikeFishing, Verbose, TEXT("Lure '%s' overlapped water '%s'."), *Lure->GetName(), *GetName());
 		Lure->EnterWater(this);
 	}
