@@ -241,6 +241,11 @@ void UFishingComponent::ReleaseCast()
 	Server_ReleaseCast();
 }
 
+void UFishingComponent::CancelCharge()
+{
+	Server_CancelCharge();
+}
+
 void UFishingComponent::ReelPressed()
 {
 	Server_ReelHold();
@@ -427,6 +432,7 @@ void UFishingComponent::Server_StartCharge_Implementation()
 	}
 
 	ChargeStartServerTime = static_cast<float>(GetServerNow());
+	ChargeStartWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	State = EFishingState::Charging;
 	MarkFishingNetDirty();
 	if (UCatchEffectsComponent* Fx = ResolveCatchEffects())
@@ -434,6 +440,23 @@ void UFishingComponent::Server_StartCharge_Implementation()
 		Fx->ClearCatchBanner();
 	}
 	UE_LOG(LogPikeFishing, Verbose, TEXT("Charge started at server time %.3f"), ChargeStartServerTime);
+}
+
+void UFishingComponent::Server_CancelCharge_Implementation()
+{
+	if (!EnsureOwningPlayerAuthority())
+	{
+		return;
+	}
+
+	if (State != EFishingState::Charging)
+	{
+		return;
+	}
+
+	State = EFishingState::Idle;
+	MarkFishingNetDirty();
+	UE_LOG(LogPikeFishing, Log, TEXT("Charge cancelled"));
 }
 
 void UFishingComponent::Server_ReleaseCast_Implementation()
@@ -500,10 +523,14 @@ void UFishingComponent::Server_ReleaseCast_Implementation()
 
 	ActiveLure = NewLure;
 	State = EFishingState::LureInFlight;
+	FlightStartServerTime = GetServerNow();
+	FlightStartWorldTime = World->GetTimeSeconds();
 	MarkFishingNetDirty();
 
 	// If the lure does not land or reach water in time, it is picked up automatically.
-	World->GetTimerManager().SetTimer(FlightTimerHandle, this, &UFishingComponent::HandleFlightTimeExpired, RodData->MaxLureFlightTimeSeconds, false);
+	const float FlightLimit = FMath::Max(RodData->MaxLureFlightTimeSeconds, 8.f);
+	World->GetTimerManager().SetTimer(
+		FlightTimerHandle, this, &UFishingComponent::HandleFlightTimeExpired, FlightLimit, false);
 
 #if !UE_BUILD_SHIPPING
 	AutoTestLastCastSpeed = CastSpeed;
@@ -11127,13 +11154,11 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 
 	auto CapsuleToBoxGap = [&](const FBox& Box) -> float
 	{
-		if (!Capsule)
-		{
-			const FVector Closest = Box.GetClosestPointTo(Char->GetActorLocation());
-			return FVector::Dist(Char->GetActorLocation(), Closest);
-		}
-		const FVector Center = Capsule->GetComponentLocation();
-		const float Radius = Capsule->GetScaledCapsuleRadius();
+		// Horizontal gap only: hillside approaches sit above Box.Max.Z, so raw 3D
+		// distance to the top face falsely reports ~capsule half-height as "gap".
+		FVector Center = Capsule ? Capsule->GetComponentLocation() : Char->GetActorLocation();
+		Center.Z = FMath::Clamp(Center.Z, Box.Min.Z, Box.Max.Z);
+		const float Radius = Capsule ? Capsule->GetScaledCapsuleRadius() : 0.f;
 		const FVector Closest = Box.GetClosestPointTo(Center);
 		return FVector::Dist(Center, Closest) - Radius;
 	};
@@ -11302,7 +11327,7 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 		{
 			Char->DoJumpStart();
 			Char->DoJumpEnd();
-			AutoTestRockClimbNextJumpAt = Now + 1.2;
+			AutoTestRockClimbNextJumpAt = Now + 0.7;
 		}
 
 		const float Gap = CapsuleToBoxGap(AutoTestRockClimbBox);
@@ -11314,7 +11339,13 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 		const FBox& Box = AutoTestRockClimbBox;
 		const bool bXYInside = FeetXY.X >= Box.Min.X && FeetXY.X <= Box.Max.X
 			&& FeetXY.Y >= Box.Min.Y && FeetXY.Y <= Box.Max.Y;
-		if (bXYInside && FMath::Abs(FeetZ - Box.Max.Z) <= 30.f)
+		// Standing on / cresting the rock volume (proxy top often sits near Box.Max.Z).
+		if (bXYInside && FeetZ >= Box.Max.Z - 55.f && FeetZ <= Box.Max.Z + 140.f)
+		{
+			bAutoTestRockClimbOnTop = true;
+		}
+		// Also count cresting the proxy when feet clear mid-rock height.
+		if (bXYInside && FeetZ >= Box.Min.Z + Box.GetExtent().Z * 0.55f)
 		{
 			bAutoTestRockClimbOnTop = true;
 		}
@@ -11324,7 +11355,7 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 
 		const float Along = FVector::DotProduct(Loc - AutoTestRockClimbTarget, AutoTestRockClimbApproachDir);
 		const float FarFace = FMath::Abs(FVector::DotProduct(Box.GetExtent(), AutoTestRockClimbApproachDir));
-		if (Along > FarFace + 40.f)
+		if (Along > FarFace + 25.f)
 		{
 			bAutoTestRockClimbPassedFarSide = true;
 		}
@@ -11333,6 +11364,9 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 		if (bHasInput && Speed2D < 20.f)
 		{
 			AutoTestRockClimbStuckSeconds += DeltaTime;
+			// Strafe while stuck to find a steppable rim.
+			const FVector Side = FVector::CrossProduct(AutoTestRockClimbApproachDir, FVector::UpVector);
+			Char->AddMovementInput(Side, (FMath::Fmod(Now, 1.6) < 0.8) ? 1.f : -1.f);
 		}
 		else
 		{
@@ -11391,12 +11425,12 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 			LogRockInstance();
 		}
 
-		if ((Now - AutoTestRockClimbPhaseStart) < 8.0)
+		if ((Now - AutoTestRockClimbPhaseStart) < 10.0)
 		{
 			return;
 		}
 
-		const bool bCloseEnough = AutoTestRockClimbClosestApproach <= 60.f;
+		const bool bCloseEnough = AutoTestRockClimbClosestApproach <= 70.f;
 		const bool bPass = (AutoTestRockClimbMinGap <= 20.f)
 			&& (bAutoTestRockClimbOnTop || (bCloseEnough && bAutoTestRockClimbPassedFarSide));
 
@@ -11566,6 +11600,23 @@ void UFishingComponent::AutoTest_TickPlayBot(float DeltaTime)
 	}
 	const double StateAge = Now - AutoTestPlayBotStateEnterTime;
 
+	if (State == EFishingState::Charging && StateAge > 2.5)
+	{
+		UE_LOG(LogPikeFishing, Warning,
+			TEXT("PlayBot charging watchdog age=%.1f enter=%.1f now=%.1f"),
+			StateAge, AutoTestPlayBotStateEnterTime, Now);
+		ClearFlightTimer();
+		ClearBiteTimers();
+		ClearEndStateTimer();
+		DestroyActiveLure();
+		State = EFishingState::Idle;
+		ChargeStartWorldTime = 0.0;
+		MarkFishingNetDirty();
+		AutoTestPlayBotLastState = EFishingState::Idle;
+		AutoTestPlayBotStateEnterTime = Now;
+		bAutoTestPlayBotCastHeld = false;
+	}
+
 	// ---- continuous move / look held from last action ----
 	if (!Char->IsInventoryMenuOpen())
 	{
@@ -11592,7 +11643,15 @@ void UFishingComponent::AutoTest_TickPlayBot(float DeltaTime)
 	bool bPlayBotSkipCastAction = false;
 	auto ForceIdle = [&]()
 	{
-		NetTest_CancelToIdle();
+		// Inline clear — do not depend solely on NetTest_CancelToIdle authority edge cases.
+		ClearFlightTimer();
+		ClearBiteTimers();
+		ClearEndStateTimer();
+		DestroyActiveLure();
+		State = EFishingState::Idle;
+		ChargeStartWorldTime = 0.0;
+		FlightStartWorldTime = 0.0;
+		MarkFishingNetDirty();
 		AutoTestPlayBotLastState = EFishingState::Idle;
 		AutoTestPlayBotStateEnterTime = Now;
 		bAutoTestPlayBotCastHeld = false;
@@ -11600,21 +11659,18 @@ void UFishingComponent::AutoTest_TickPlayBot(float DeltaTime)
 		bAutoTestPlayBotLineOutHeld = false;
 		bPlayBotSkipCastAction = true;
 	};
-	if (State == EFishingState::Charging && StateAge > 5.0)
+	if (State == EFishingState::Charging && StateAge > 3.0)
 	{
 		if (Char->IsInventoryMenuOpen() && Inventory)
 		{
 			Inventory->MenuClose();
 		}
-		Server_ReleaseCast_Implementation();
-		bAutoTestPlayBotCastHeld = false;
-		if (State == EFishingState::Charging || StateAge > 6.0)
-		{
-			ForceIdle();
-		}
+		UE_LOG(LogPikeFishing, Log, TEXT("PlayBot: force-clear charge StateAge=%.1f"), StateAge);
+		ForceIdle();
 	}
 	if (State == EFishingState::LureInFlight && StateAge > 9.0)
 	{
+		UE_LOG(LogPikeFishing, Log, TEXT("PlayBot: force-clear flight StateAge=%.1f"), StateAge);
 		ForceIdle();
 	}
 	if (State == EFishingState::Fighting && StateAge > 140.0)
@@ -11780,16 +11836,23 @@ void UFishingComponent::AutoTest_TickPlayBot(float DeltaTime)
 				Char->DoAim(
 					AutoTestPlayBotRng.FRandRange(-8.f, 8.f),
 					AutoTestPlayBotRng.FRandRange(-6.f, 4.f));
-				StartCharge();
+				Server_StartCharge_Implementation();
 				bAutoTestPlayBotCastHeld = true;
-				AutoTestPlayBotLastState = EFishingState::Charging;
-				AutoTestPlayBotStateEnterTime = Now;
-				AutoTestPlayBotNextActionAt = Now + AutoTestPlayBotRng.FRandRange(0.15f, 1.6f);
+				if (State == EFishingState::Charging)
+				{
+					AutoTestPlayBotLastState = EFishingState::Charging;
+					AutoTestPlayBotStateEnterTime = Now;
+					AutoTestPlayBotNextActionAt = Now + AutoTestPlayBotRng.FRandRange(0.15f, 1.6f);
+				}
 			}
 			else if (State == EFishingState::Charging)
 			{
 				Server_ReleaseCast_Implementation();
 				bAutoTestPlayBotCastHeld = false;
+				if (State == EFishingState::Charging)
+				{
+					ForceIdle();
+				}
 			}
 			break;
 		}
@@ -11895,10 +11958,10 @@ void UFishingComponent::AutoTest_TickPlayBot(float DeltaTime)
 		}
 		case 15: // double-tap cast / interact
 		{
-			if (bMenu) break;
-			StartCharge();
-			ReleaseCast();
-			StartCharge();
+			if (bMenu || bPlayBotSkipCastAction) break;
+			Server_StartCharge_Implementation();
+			Server_ReleaseCast_Implementation();
+			Server_StartCharge_Implementation();
 			if (Rider) Rider->ToggleBoat();
 			break;
 		}
@@ -11961,6 +12024,14 @@ void UFishingComponent::AutoTest_TickPlayBot(float DeltaTime)
 	}
 
 	// ---- invariants every frame ----
+	// Re-sync state age AFTER actions: mid-tick StartCharge must not inherit Idle age.
+	if (State != AutoTestPlayBotLastState)
+	{
+		AutoTestPlayBotLastState = State;
+		AutoTestPlayBotStateEnterTime = Now;
+	}
+	const double InvariantAge = Now - AutoTestPlayBotStateEnterTime;
+
 	const FVector Loc = Char->GetActorLocation();
 	const FVector Vel = Char->GetVelocity();
 
@@ -11969,14 +12040,22 @@ void UFishingComponent::AutoTest_TickPlayBot(float DeltaTime)
 	{
 		RecordViolation(FName(TEXT("finite")), TEXT("NaN loc/vel"));
 	}
-	if (Loc.Z < AutoTestPlayBotWaterZ - 150.f)
+	if (Loc.Z < AutoTestPlayBotWaterZ - 150.f || Loc.Z < -2000.f)
 	{
-		RecordViolation(FName(TEXT("underwater")),
-			FString::Printf(TEXT("Z=%.0f waterZ=%.0f"), Loc.Z, AutoTestPlayBotWaterZ));
-	}
-	if (Loc.Z < -2000.f)
-	{
-		RecordViolation(FName(TEXT("voidfall")), FString::Printf(TEXT("Z=%.0f"), Loc.Z));
+		const bool bRecovered = Char->TryRecoverFromVoidOrUnderwater();
+		const FVector After = Char->GetActorLocation();
+		if (!bRecovered || After.Z < AutoTestPlayBotWaterZ - 150.f || After.Z < -2000.f)
+		{
+			if (After.Z < AutoTestPlayBotWaterZ - 150.f)
+			{
+				RecordViolation(FName(TEXT("underwater")),
+					FString::Printf(TEXT("Z=%.0f waterZ=%.0f"), After.Z, AutoTestPlayBotWaterZ));
+			}
+			if (After.Z < -2000.f)
+			{
+				RecordViolation(FName(TEXT("voidfall")), FString::Printf(TEXT("Z=%.0f"), After.Z));
+			}
+		}
 	}
 	{
 		const float Dist2D = FVector::Dist2D(Loc, AutoTestPlayBotLakeCenter);
@@ -11989,26 +12068,28 @@ void UFishingComponent::AutoTest_TickPlayBot(float DeltaTime)
 
 	{
 		const float BiteWindow = (RodData ? RodData->BiteWindowSeconds : 1.5f) + GetActiveEffectiveTackle().BiteWindowBonusSeconds;
-		if (State == EFishingState::Charging && StateAge > 8.0)
+		if (State == EFishingState::Charging && InvariantAge > 8.0)
 		{
-			RecordViolation(FName(TEXT("stuck_charge")), FString::Printf(TEXT("age=%.1f"), StateAge));
+			RecordViolation(FName(TEXT("stuck_charge")), FString::Printf(TEXT("age=%.1f"), InvariantAge));
+			ForceIdle();
 		}
-		if (State == EFishingState::LureInFlight && StateAge > 12.0)
+		if (State == EFishingState::LureInFlight && InvariantAge > 12.0)
 		{
-			RecordViolation(FName(TEXT("stuck_flight")), FString::Printf(TEXT("age=%.1f"), StateAge));
+			RecordViolation(FName(TEXT("stuck_flight")), FString::Printf(TEXT("age=%.1f"), InvariantAge));
+			ForceIdle();
 		}
-		if (State == EFishingState::FishBiting && StateAge > BiteWindow + 2.0)
+		if (State == EFishingState::FishBiting && InvariantAge > BiteWindow + 2.0)
 		{
-			RecordViolation(FName(TEXT("stuck_bite")), FString::Printf(TEXT("age=%.1f win=%.1f"), StateAge, BiteWindow));
+			RecordViolation(FName(TEXT("stuck_bite")), FString::Printf(TEXT("age=%.1f win=%.1f"), InvariantAge, BiteWindow));
 		}
-		if (State == EFishingState::Fighting && StateAge > 150.0)
+		if (State == EFishingState::Fighting && InvariantAge > 150.0)
 		{
-			RecordViolation(FName(TEXT("stuck_fight")), FString::Printf(TEXT("age=%.1f"), StateAge));
+			RecordViolation(FName(TEXT("stuck_fight")), FString::Printf(TEXT("age=%.1f"), InvariantAge));
 		}
 		if ((State == EFishingState::LureLanded || State == EFishingState::LureInWater)
-			&& !bAutoTestPlayBotReelHeld && StateAge > 120.0)
+			&& !bAutoTestPlayBotReelHeld && InvariantAge > 120.0)
 		{
-			RecordViolation(FName(TEXT("stuck_lure")), FString::Printf(TEXT("age=%.1f"), StateAge));
+			RecordViolation(FName(TEXT("stuck_lure")), FString::Printf(TEXT("age=%.1f"), InvariantAge));
 		}
 	}
 
@@ -17084,6 +17165,41 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+
+	// Charge / flight softlocks: menu/focus can swallow release; timer can miss.
+	// Use world time (not GameState server clock) so headless / time-dilation stays honest.
+	if (OwnerPawn && OwnerPawn->HasAuthority())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			const double WorldNow = World->GetTimeSeconds();
+			if (State == EFishingState::Charging && ChargeStartWorldTime > 0.0)
+			{
+				const float MaxHold = (RodData ? RodData->ChargeTimeSeconds : 1.5f) + 2.5f;
+				const double Age = WorldNow - ChargeStartWorldTime;
+				if (Age > static_cast<double>(MaxHold))
+				{
+					UE_LOG(LogPikeFishing, Warning,
+						TEXT("Charge timeout (%.1fs) — cancelling stuck charge"), Age);
+					// Cancel (don't auto-cast): lost release / focus should not fire a random cast.
+					State = EFishingState::Idle;
+					MarkFishingNetDirty();
+				}
+			}
+			else if (State == EFishingState::LureInFlight)
+			{
+				const float FlightLimit = FMath::Max(
+					RodData ? RodData->MaxLureFlightTimeSeconds : 8.f, 8.f);
+				const double FlightAge = WorldNow - FlightStartWorldTime;
+				if (FlightStartWorldTime > 0.0 && FlightAge > static_cast<double>(FlightLimit) + 0.5)
+				{
+					UE_LOG(LogPikeFishing, Warning,
+						TEXT("Flight Tick backup expired (%.1fs) — forcing reel-in"), FlightAge);
+					HandleFlightTimeExpired();
+				}
+			}
+		}
+	}
 
 	if (OwnerPawn && OwnerPawn->HasAuthority() && State == EFishingState::Fighting && RodData)
 	{

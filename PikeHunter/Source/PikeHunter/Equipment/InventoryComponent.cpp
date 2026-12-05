@@ -717,15 +717,24 @@ void UInventoryComponent::ToggleMenu()
 		return;
 	}
 
-	const UFishingComponent* Fishing = ResolveFishing();
-	if (Fishing && Fishing->GetState() != EFishingState::Idle)
+	UFishingComponent* Fishing = ResolveFishing();
+	if (Fishing)
 	{
-		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+		const EFishingState FishState = Fishing->GetState();
+		// Charging: cancel charge then open (release can be swallowed by UI/focus).
+		if (FishState == EFishingState::Charging)
 		{
-			Audio->Play2D(EPikeSound::UiError, 1.f, 1.f);
+			Fishing->CancelCharge();
 		}
-		SetMenuMessage(NSLOCTEXT("Inventory", "LockedFishing", "Inventory locked while fishing"));
-		return;
+		else if (FishState != EFishingState::Idle)
+		{
+			if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+			{
+				Audio->Play2D(EPikeSound::UiError, 1.f, 1.f);
+			}
+			SetMenuMessage(NSLOCTEXT("Inventory", "LockedFishing", "Inventory locked while fishing"));
+			return;
+		}
 	}
 
 	bMenuOpen = true;

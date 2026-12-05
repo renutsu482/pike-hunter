@@ -31,6 +31,9 @@ public:
 
 protected:
 
-	/** Ensure rock InstancedStaticMesh components block pawns (idempotent). */
+	/**
+	 * Ensure rock InstancedStaticMesh components block pawns (idempotent).
+	 * Spawns flattened sphere proxies sized to each rock instance (no oversized cubes).
+	 */
 	void EnsureRockFoliageBlocksPawns();
 };

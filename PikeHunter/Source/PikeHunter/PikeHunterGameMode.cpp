@@ -39,13 +39,16 @@ void APikeHunterGameMode::EnsureRockFoliageBlocksPawns()
 		TEXT("SM_Mossy_Rock_Formation")
 	};
 
-	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(
-		nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (!CubeMesh)
+	// Low climbable dome proxies sized to each rock (never oversized cubes).
+	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(
+		nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (!SphereMesh)
 	{
-		UE_LOG(LogPikeGameMode, Error, TEXT("EnsureRockFoliageBlocksPawns: missing Engine cube"));
+		UE_LOG(LogPikeGameMode, Error, TEXT("EnsureRockFoliageBlocksPawns: missing Engine sphere"));
 		return;
 	}
+
+	constexpr float EngineSphereRadius = 50.f; // BasicShapes/Sphere diameter 100
 
 	int32 FixedComponents = 0;
 	int32 ProxyActors = 0;
@@ -75,15 +78,16 @@ void APikeHunterGameMode::EnsureRockFoliageBlocksPawns()
 				continue;
 			}
 
+			// Pawn collision comes from sized sphere proxies only.
 			ISM->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 			ISM->SetCollisionObjectType(ECC_WorldStatic);
 			ISM->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 			ISM->SetCollisionResponseToAllChannels(ECR_Block);
-			ISM->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+			ISM->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 			ISM->RecreatePhysicsState();
 			++FixedComponents;
 
-			const float SphereR = ISM->GetStaticMesh()->GetBounds().SphereRadius;
+			const FBoxSphereBounds MeshBounds = ISM->GetStaticMesh()->GetBounds();
 			const int32 Count = ISM->GetInstanceCount();
 			for (int32 Idx = 0; Idx < Count; ++Idx)
 			{
@@ -93,26 +97,37 @@ void APikeHunterGameMode::EnsureRockFoliageBlocksPawns()
 					continue;
 				}
 
-				const float ScaleMax = Xform.GetScale3D().GetAbsMax();
-				// Large enough that pawn sweeps cannot step over (MaxStepHeight ~45).
-				const float Radius = FMath::Clamp(SphereR * ScaleMax * 0.55f, 140.f, 450.f);
-				const float CubeScale = (Radius * 2.f) / 100.f;
+				const FVector AbsScale = Xform.GetScale3D().GetAbs();
+				const FVector Extent(
+					MeshBounds.BoxExtent.X * AbsScale.X,
+					MeshBounds.BoxExtent.Y * AbsScale.Y,
+					MeshBounds.BoxExtent.Z * AbsScale.Z);
 
+				// Wide footprint, short height: full proxy height stays under MaxStepHeight
+				// so the pawn steps onto the dome instead of hitting a vertical equator wall.
+				const float HorizR = FMath::Max(FMath::Max(static_cast<float>(Extent.X), static_cast<float>(Extent.Y)), 10.f) * 0.88f;
+				const float RockHalfH = FMath::Max(static_cast<float>(Extent.Z), 10.f);
+				const float VertR = FMath::Clamp(RockHalfH * 0.45f, 18.f, 32.f); // full H ≤ 64 cm
+
+				const float XYScale = HorizR / EngineSphereRadius;
+				const float ZScale = VertR / EngineSphereRadius;
+
+				// Keep XY on the instance; settle Z so the short dome sits on local ground.
 				FVector Loc = Xform.GetLocation();
 				FHitResult GroundHit;
 				FCollisionQueryParams GroundParams(SCENE_QUERY_STAT(RockProxyGround), false);
 				if (World->LineTraceSingleByChannel(
 					GroundHit,
-					Loc + FVector(0.f, 0.f, 500.f),
-					Loc + FVector(0.f, 0.f, -2000.f),
+					FVector(Loc.X, Loc.Y, Loc.Z + FMath::Max(RockHalfH, 100.f) + 200.f),
+					FVector(Loc.X, Loc.Y, Loc.Z - 2500.f),
 					ECC_Visibility,
 					GroundParams))
 				{
-					Loc.Z = GroundHit.ImpactPoint.Z + Radius;
+					Loc.Z = GroundHit.ImpactPoint.Z + VertR;
 				}
 				else
 				{
-					Loc.Z += Radius * 0.5f;
+					Loc.Z = Loc.Z - RockHalfH + VertR;
 				}
 
 				FActorSpawnParameters Params;
@@ -129,17 +144,20 @@ void APikeHunterGameMode::EnsureRockFoliageBlocksPawns()
 				Proxy->SetActorLabel(TEXT("RockCollisionProxy"));
 				Proxy->SetActorHiddenInGame(true);
 				Proxy->SetActorEnableCollision(true);
-				Proxy->SetActorScale3D(FVector(CubeScale));
+				Proxy->SetActorScale3D(FVector(XYScale, XYScale, ZScale));
 
 				UStaticMeshComponent* MeshComp = Proxy->GetStaticMeshComponent();
 				if (MeshComp)
 				{
 					MeshComp->SetMobility(EComponentMobility::Movable);
-					MeshComp->SetStaticMesh(CubeMesh);
+					MeshComp->SetStaticMesh(SphereMesh);
 					MeshComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 					MeshComp->SetCollisionObjectType(ECC_WorldStatic);
-					MeshComp->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-					MeshComp->SetCollisionResponseToAllChannels(ECR_Block);
+					// Pawn (+ physics bodies) only — do not clip fishing line traces / visibility.
+					MeshComp->SetCollisionResponseToAllChannels(ECR_Ignore);
+					MeshComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+					MeshComp->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+					MeshComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 					MeshComp->SetGenerateOverlapEvents(false);
 					MeshComp->SetCastShadow(false);
 					MeshComp->SetHiddenInGame(true);
@@ -151,7 +169,7 @@ void APikeHunterGameMode::EnsureRockFoliageBlocksPawns()
 	}
 
 	UE_LOG(LogPikeGameMode, Log,
-		TEXT("EnsureRockFoliageBlocksPawns: ISMs=%d proxyActors=%d"),
+		TEXT("EnsureRockFoliageBlocksPawns: ISMs=%d proxyActors=%d (sphere dome)"),
 		FixedComponents, ProxyActors);
 }
 

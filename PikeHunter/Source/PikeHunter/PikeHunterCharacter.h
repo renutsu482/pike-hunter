@@ -189,6 +189,7 @@ public:
 	APikeHunterCharacter();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void Landed(const FHitResult& Hit) override;
 
@@ -331,6 +332,9 @@ public:
 	/** Current bob envelope 0..1 after stop ease (autotest). */
 	float GetCameraWalkBobAmount() const { return WalkBobAmount; }
 
+	/** Authority: force void/underwater teleport (playbot / softlock recovery). Returns true if teleported. */
+	bool TryRecoverFromVoidOrUnderwater();
+
 private:
 
 	/** Re-apply angler walk speeds (BP may override C++ constructor defaults). */
@@ -338,6 +342,12 @@ private:
 
 	/** Apply walk vs sprint MaxWalkSpeed + sprint FOV (local). */
 	void UpdateSprintMovement(float DeltaSeconds);
+
+	/** Authority: remember grounded shore/dock spots; teleport back if void/underwater. */
+	void UpdateSafeGroundAndRecover();
+
+	/** Focus/app deactivate: cancel stuck Charging. */
+	void HandleAppDeactivate();
 
 	void OnSprintPressed();
 	void OnSprintReleased();
@@ -373,5 +383,12 @@ private:
 	float SprintFovOffset = 0.f;
 	/** Last MoveInput stick (X=strafe, Y=forward). Used to gate sprint to forward/strafe. */
 	FVector2D LastMoveInput2D = FVector2D::ZeroVector;
+
+	/** Authority: last grounded location above water (void/underwater recovery). */
+	FVector LastSafeGroundLocation = FVector::ZeroVector;
+	bool bHasLastSafeGround = false;
+	float VoidRecoverCooldownLeft = 0.f;
+
+	FDelegateHandle AppDeactivateHandle;
 
 };

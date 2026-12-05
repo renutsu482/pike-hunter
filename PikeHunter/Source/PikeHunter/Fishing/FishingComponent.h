@@ -55,6 +55,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Fishing")
 	void ReleaseCast();
 
+	/**
+	 * Local API: cancel an in-progress charge (menu open, focus loss, timeout).
+	 * No-op unless State == Charging.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Fishing")
+	void CancelCharge();
+
 	/** Local API: reel pressed (hold while fighting, or collect / set hook otherwise). */
 	UFUNCTION(BlueprintCallable, Category="Fishing")
 	void ReelPressed();
@@ -283,6 +290,9 @@ protected:
 
 	UFUNCTION(Server, Reliable)
 	void Server_ReleaseCast();
+
+	UFUNCTION(Server, Reliable)
+	void Server_CancelCharge();
 
 	UFUNCTION(Server, Reliable)
 	void Server_ReelHold();
@@ -776,6 +786,13 @@ protected:
 
 	/** Server only. Fires when the lure has been in the air for too long. */
 	FTimerHandle FlightTimerHandle;
+
+	/** Server only. World time when LureInFlight began (Tick backup if timer misses). */
+	double FlightStartServerTime = 0.0;
+
+	/** Server only. UWorld::GetTimeSeconds anchors for softlock timeouts. */
+	double ChargeStartWorldTime = 0.0;
+	double FlightStartWorldTime = 0.0;
 
 	/** Server only. Fires when the random bite wait elapses. */
 	FTimerHandle BiteWaitTimerHandle;

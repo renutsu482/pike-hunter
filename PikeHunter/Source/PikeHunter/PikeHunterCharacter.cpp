@@ -11,8 +11,13 @@
 #include "Components/InputComponent.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerStart.h"
 #include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CoreDelegates.h"
 #include "PikeHunter.h"
+#include "Boats/Boat.h"
 #include "Boats/BoatRiderComponent.h"
 #include "Competition/EventComponent.h"
 #include "Competition/TournamentManager.h"
@@ -141,6 +146,30 @@ void APikeHunterCharacter::BeginPlay()
 	{
 		ATournamentManager::GetOrSpawn(GetWorld());
 	}
+
+	if (IsLocallyControlled())
+	{
+		AppDeactivateHandle = FCoreDelegates::ApplicationWillDeactivateDelegate.AddUObject(
+			this, &APikeHunterCharacter::HandleAppDeactivate);
+	}
+}
+
+void APikeHunterCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (AppDeactivateHandle.IsValid())
+	{
+		FCoreDelegates::ApplicationWillDeactivateDelegate.Remove(AppDeactivateHandle);
+		AppDeactivateHandle.Reset();
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void APikeHunterCharacter::HandleAppDeactivate()
+{
+	if (FishingComponent && FishingComponent->GetState() == EFishingState::Charging)
+	{
+		FishingComponent->CancelCharge();
+	}
 }
 
 void APikeHunterCharacter::ApplyAnglerMovementDefaults()
@@ -153,10 +182,10 @@ void APikeHunterCharacter::ApplyAnglerMovementDefaults()
 		Move->MaxAcceleration = 1800.f;
 		Move->BrakingDecelerationWalking = 2000.f;
 		Move->GroundFriction = 8.f;
-		Move->JumpZVelocity = 420.f;
+		Move->JumpZVelocity = 500.f; // ~127 cm apex — keep ≥120 cm rock crest
 		Move->AirControl = 0.35f;
-		Move->MaxStepHeight = 60.f;
-		Move->SetWalkableFloorAngle(55.f);
+		Move->MaxStepHeight = 70.f;
+		Move->SetWalkableFloorAngle(58.f);
 	}
 }
 
@@ -170,6 +199,12 @@ void APikeHunterCharacter::Tick(float DeltaSeconds)
 		{
 			LastFallingVelocityZ = GetVelocity().Z;
 		}
+	}
+
+	if (HasAuthority())
+	{
+		VoidRecoverCooldownLeft = FMath::Max(0.f, VoidRecoverCooldownLeft - DeltaSeconds);
+		UpdateSafeGroundAndRecover();
 	}
 
 	UpdateSprintMovement(DeltaSeconds);
@@ -777,7 +812,7 @@ void APikeHunterCharacter::OnCastStarted()
 
 void APikeHunterCharacter::OnCastCompleted()
 {
-	if (IsInventoryMenuOpen() || !FishingComponent)
+	if (!FishingComponent)
 	{
 		return;
 	}
@@ -785,7 +820,73 @@ void APikeHunterCharacter::OnCastCompleted()
 	{
 		return;
 	}
+	// Menu / UI can swallow release — never leave Charging stuck.
+	if (IsInventoryMenuOpen())
+	{
+		FishingComponent->CancelCharge();
+		return;
+	}
 	FishingComponent->ReleaseCast();
+}
+
+void APikeHunterCharacter::UpdateSafeGroundAndRecover()
+{
+	TryRecoverFromVoidOrUnderwater();
+}
+
+bool APikeHunterCharacter::TryRecoverFromVoidOrUnderwater()
+{
+	UWorld* World = GetWorld();
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!World || !Move || !HasAuthority())
+	{
+		return false;
+	}
+
+	const FVector Loc = GetActorLocation();
+	const float WaterZ = ABoat::ResolveWaterSurfaceZ(World, Loc);
+
+	const bool bOnBoat = BoatRiderComponent && BoatRiderComponent->IsOnBoat();
+	if (!bOnBoat && Move->IsMovingOnGround() && Loc.Z > WaterZ - 40.f)
+	{
+		LastSafeGroundLocation = Loc;
+		bHasLastSafeGround = true;
+	}
+
+	const bool bUnderwater = Loc.Z < WaterZ - 150.f;
+	const bool bVoid = Loc.Z < -2000.f;
+	if ((!bUnderwater && !bVoid) || VoidRecoverCooldownLeft > 0.f)
+	{
+		return false;
+	}
+
+	FVector Recover = LastSafeGroundLocation;
+	if (!bHasLastSafeGround)
+	{
+		if (AActor* Start = UGameplayStatics::GetActorOfClass(World, APlayerStart::StaticClass()))
+		{
+			Recover = Start->GetActorLocation();
+		}
+		else
+		{
+			Recover = FVector(Loc.X, Loc.Y, WaterZ + 120.f);
+		}
+	}
+
+	// Ensure recovered point is above water.
+	if (Recover.Z < WaterZ + 80.f)
+	{
+		Recover.Z = WaterZ + 120.f;
+	}
+
+	UE_LOG(LogPikeHunter, Warning,
+		TEXT("Void/underwater recover: from (%.0f,%.0f,%.0f) waterZ=%.0f -> (%.0f,%.0f,%.0f)"),
+		Loc.X, Loc.Y, Loc.Z, WaterZ, Recover.X, Recover.Y, Recover.Z);
+
+	TeleportTo(Recover, GetActorRotation(), false, true);
+	Move->StopMovementImmediately();
+	VoidRecoverCooldownLeft = 2.f;
+	return true;
 }
 
 void APikeHunterCharacter::OnReelStarted()
