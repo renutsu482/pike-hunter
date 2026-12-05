@@ -71,7 +71,8 @@ Kural: sunucu yetkili mantık ve mod 3 değişmezi (`Landed 39.0 sn`, `+21 coins
 - **14.3 (bitti, `ee5df16`):** dönen makara bobini/kolu (`SM_Rod_ReelCrank`, mod 65), misina rengi yalnız `Fighting` + gerçek gerginlikte. Kol modeli inceltildi (`3f4b06f`).
 - **14.4a (bitti, `8c85ccf`):** yürüyüş hissi: MaxWalkSpeed 340, ivme 900, fren 1100, zıplama 380, kafa sallanması, iniş sarsıntısı, 150 cm adım sesi (mod 66 WALKFEEL).
 - **14.5a (bitti, `04d1371`, 2026-12-05):** UI taşma/kırpılma düzeltmeleri (envanter kartları, pause kartı, yakalama rozeti). Kıyıya çakıl + odun (`e19a24b`). Geniş regresyon: modlar 3, 51–66 geçti; lake_01 1080p 9.5 ms (~105 FPS).
-- **Kalan fikirler:** balık davranışı (yaklaşma/sıçrama/kuyruk sıçratması), ışık/sis/gölge ayarı, ağaç rüzgârı, grafik ayarları menüsü, TR/EN yerelleştirme, Steam yapılandırması.
+- **14.6 (bitti, `4c6f9c7`, 2026-12-05):** Balık davranışı: duraklayan/S-şekilli yaklaşma, hıza bağlı kuyruk, yemi dürtme (feint), patlayıcı saldırı, burst kaçış, mücadelede yan kaçışlar + kuyruk çırpma + baş sallama, fiziksel zıplama (süre=2√(2H/g), teğet pitch, kıvrım). Mod 67 FISHBEHAVIOR OK; mod 3 `Landed 59.4 sn` +67 xp; mod 61 OK.
+- **Kalan fikirler:** ışık/sis/gölge ayarı, ağaç rüzgârı, grafik ayarları menüsü, TR/EN yerelleştirme, Steam yapılandırması.
 - **14.3 (eski plan):** balık davranışı: yaklaşma/sıçrama/direnç animasyonu ve kuyruk suyu sıçratması, mücadelede olta/ellerin yük tepkisi, balığı çekerken su köpüğü.
 - **14.4:** dünya: rüzgârla ağaç/ot sallanması, su kenarında ıslak iz, gün ışığı/sis/gölge kalitesi, gölge ve yansıma ayarları (Lumen kapalı bütçesiyle), kuş/böcek sesleri.
 - **14.5:** malzeme/asset gözden geçirme: olta/makara/yem/el modelleri PBR, kayıp kenar yumuşatma, LOD.
