@@ -54,6 +54,7 @@
 #include "Equipment/EquipmentCatalog.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/GameModeBase.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
@@ -14784,7 +14785,6 @@ void UFishingComponent::AutoTest_RunWalkCollision()
 	const FVector LakeCenter = Water->GetActorLocation();
 	const float CapsuleHalfH = Capsule->GetScaledCapsuleHalfHeight();
 	const float CapsuleRadius = Capsule->GetScaledCapsuleRadius();
-	const float RockPenAllowance = CapsuleRadius * 0.6f;
 	const FVector HomeLoc = Character->GetActorLocation();
 
 	auto FeetZAt = [CapsuleHalfH](const FVector& Loc) -> float
@@ -14821,18 +14821,6 @@ void UFishingComponent::AutoTest_RunWalkCollision()
 		Move->SetMovementMode(MOVE_Walking);
 		Move->Velocity = FVector::ZeroVector;
 		return true;
-	};
-
-	auto SignedDistToBox = [](const FBox& Box, const FVector& P) -> float
-	{
-		if (Box.IsInside(P))
-		{
-			const float Dx = FMath::Min(P.X - Box.Min.X, Box.Max.X - P.X);
-			const float Dy = FMath::Min(P.Y - Box.Min.Y, Box.Max.Y - P.Y);
-			const float Dz = FMath::Min(P.Z - Box.Min.Z, Box.Max.Z - P.Z);
-			return -FMath::Min3(Dx, Dy, Dz);
-		}
-		return FVector::Dist(P, Box.GetClosestPointTo(P));
 	};
 
 	auto LogRockCollision = [](UInstancedStaticMeshComponent* ISM, int32 InstanceCount)
@@ -15007,6 +14995,7 @@ void UFishingComponent::AutoTest_RunWalkCollision()
 	}
 
 	// --- 2) Walk into nearest rock instances ---
+	// Rock ISMs intentionally Ignore Pawn (15.4); climbable sphere proxies block ECC_Pawn.
 	{
 		struct FRockSample
 		{
@@ -15022,6 +15011,29 @@ void UFishingComponent::AutoTest_RunWalkCollision()
 			TEXT("SM_Nordic_Forest_Cluster_Rock_Small"),
 			TEXT("SM_Mossy_Rock_Formation")
 		};
+
+		TArray<AActor*> RockProxies;
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+		{
+			AStaticMeshActor* Proxy = *It;
+			if (!Proxy)
+			{
+				continue;
+			}
+			// Spawned by APikeHunterGameMode::EnsureRockFoliageBlocksPawns (Owner = GameMode).
+			const bool bOwnedByGameMode = Proxy->GetOwner() && Proxy->GetOwner()->IsA(AGameModeBase::StaticClass());
+			const bool bLabeled = Proxy->GetActorLabel().Equals(TEXT("RockCollisionProxy"));
+			UStaticMeshComponent* MeshComp = Proxy->GetStaticMeshComponent();
+			const bool bPawnOnlyDome = MeshComp
+				&& MeshComp->GetStaticMesh()
+				&& MeshComp->GetStaticMesh()->GetName().Contains(TEXT("Sphere"))
+				&& MeshComp->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block
+				&& MeshComp->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Ignore;
+			if (bLabeled || (bOwnedByGameMode && bPawnOnlyDome))
+			{
+				RockProxies.Add(Proxy);
+			}
+		}
 
 		TArray<FRockSample> Rocks;
 		for (TActorIterator<AActor> It(World); It; ++It)
@@ -15072,91 +15084,121 @@ void UFishingComponent::AutoTest_RunWalkCollision()
 		const int32 RockCount = FMath::Min(12, Rocks.Num());
 		if (RockCount <= 0)
 		{
-			Fail(TEXT("rocks: no rock foliage instances found"));
+			Fail(TEXT("rocks: no rocks"));
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: WALK rocks globalMinDist=no rocks globalMinDist2D=no rocks"));
+		}
+		else if (RockProxies.Num() <= 0)
+		{
+			Fail(TEXT("rocks: ProxyActors=0 (no RockCollisionProxy)"));
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: WALK rocks found=%d proxies=0"), Rocks.Num());
 		}
 		else
 		{
-			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: WALK rocks found=%d testing=%d"), Rocks.Num(), RockCount);
+			UE_LOG(LogPikeFishing, Log,
+				TEXT("AutoTest: WALK rocks found=%d testing=%d proxies=%d"),
+				Rocks.Num(), RockCount, RockProxies.Num());
 			float GlobalMinDist = TNumericLimits<float>::Max();
 			float GlobalMinDist2D = TNumericLimits<float>::Max();
+			bool bMeasuredAny = false;
+
+			auto FindNearestProxy = [&RockProxies](const FVector& Center) -> AActor*
+			{
+				AActor* Best = nullptr;
+				float BestDistSq = TNumericLimits<float>::Max();
+				for (AActor* Proxy : RockProxies)
+				{
+					if (!IsValid(Proxy))
+					{
+						continue;
+					}
+					const float D2 = FVector::DistSquared2D(Proxy->GetActorLocation(), Center);
+					if (D2 < BestDistSq)
+					{
+						BestDistSq = D2;
+						Best = Proxy;
+					}
+				}
+				// Proxy must sit near the rock instance (sized dome, not a distant neighbor).
+				return (Best && BestDistSq <= FMath::Square(600.f)) ? Best : nullptr;
+			};
 
 			for (int32 i = 0; i < RockCount; ++i)
 			{
 				const FRockSample& Rock = Rocks[i];
-				const FVector ToRock = (Rock.Center - HomeLoc).GetSafeNormal2D();
+				AActor* Proxy = FindNearestProxy(Rock.Center);
+				UPrimitiveComponent* ProxyPrim = Proxy
+					? Cast<UPrimitiveComponent>(Proxy->GetRootComponent())
+					: nullptr;
+
+				if (Rock.ISM)
+				{
+					UE_LOG(LogPikeFishing, Log,
+						TEXT("AutoTest: WALK rock ISM mesh=%s enabled=%d profile=%s pawnResponse=%d instances=%d (ISM pawn ignore expected)"),
+						Rock.ISM->GetStaticMesh() ? *Rock.ISM->GetStaticMesh()->GetName() : TEXT("null"),
+						static_cast<int32>(Rock.ISM->GetCollisionEnabled()),
+						*Rock.ISM->GetCollisionProfileName().ToString(),
+						static_cast<int32>(Rock.ISM->GetCollisionResponseToChannel(ECC_Pawn)),
+						Rock.ISM->GetInstanceCount());
+				}
+
+				if (!Proxy || !ProxyPrim)
+				{
+					LogRockCollision(Rock.ISM, Rock.ISM ? Rock.ISM->GetInstanceCount() : 0);
+					Fail(FString::Printf(TEXT("rock %d: no nearby RockCollisionProxy"), i));
+					continue;
+				}
+
+				if (ProxyPrim->GetCollisionEnabled() == ECollisionEnabled::NoCollision
+					|| ProxyPrim->GetCollisionResponseToChannel(ECC_Pawn) != ECR_Block)
+				{
+					Fail(FString::Printf(
+						TEXT("rock %d: proxy does not block Pawn (enabled=%d pawnResponse=%d)"),
+						i,
+						static_cast<int32>(ProxyPrim->GetCollisionEnabled()),
+						static_cast<int32>(ProxyPrim->GetCollisionResponseToChannel(ECC_Pawn))));
+					continue;
+				}
+
+				const FVector ProxyCenter = Proxy->GetActorLocation();
+				const FVector ToRock = (ProxyCenter - HomeLoc).GetSafeNormal2D();
 				const FVector Away = ToRock.IsNearlyZero() ? FVector(0.f, -1.f, 0.f) : ToRock;
 
-				// Start well outside large runtime rock proxies (~140-450 cm radius).
-				FVector Start = Rock.Center - Away * 1200.f;
+				// Start outside the short dome proxies (~horiz radius tens–hundreds of cm).
+				FVector Start = ProxyCenter - Away * 800.f;
 				if (!PlaceCharacter(Start))
 				{
 					Fail(FString::Printf(TEXT("rock %d: place failed"), i));
 					continue;
 				}
 
-				if (!Rock.ISM
-					|| Rock.ISM->GetCollisionEnabled() == ECollisionEnabled::NoCollision
-					|| Rock.ISM->GetCollisionResponseToChannel(ECC_Pawn) != ECR_Block)
-				{
-					LogRockCollision(Rock.ISM, Rock.ISM ? Rock.ISM->GetInstanceCount() : 0);
-					Fail(FString::Printf(TEXT("rock %d: ISM does not block Pawn"), i));
-					continue;
-				}
-
-				const FVector Ext = Rock.Bounds.GetExtent();
-				const float BoxAllow = FMath::Max(RockPenAllowance, FMath::Min(Ext.X, Ext.Y) * 0.35f);
 				const FVector StartLoc = Character->GetActorLocation();
-				const float CenterAlong = FVector::DotProduct(Rock.Center - StartLoc, Away);
+				const float CenterAlong = FVector::DotProduct(ProxyCenter - StartLoc, Away);
 
-				// Local cube at capsule height on the rock XY — deterministic vs Nanite ISM gaps.
-				AStaticMeshActor* LocalProxy = nullptr;
-				if (UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
-				{
-					const FVector ProxyLoc(Rock.Center.X, Rock.Center.Y, StartLoc.Z);
-					FActorSpawnParameters Params;
-					Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-					LocalProxy = World->SpawnActor<AStaticMeshActor>(ProxyLoc, FRotator::ZeroRotator, Params);
-					if (LocalProxy)
-					{
-						LocalProxy->SetActorHiddenInGame(true);
-						LocalProxy->SetActorScale3D(FVector(3.2f));
-						if (UStaticMeshComponent* MeshComp = LocalProxy->GetStaticMeshComponent())
-						{
-							MeshComp->SetMobility(EComponentMobility::Movable);
-							MeshComp->SetStaticMesh(CubeMesh);
-							MeshComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-							MeshComp->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-							MeshComp->SetHiddenInGame(true);
-							MeshComp->RecreatePhysicsState();
-						}
-					}
-				}
-
+				// Domes are short (≤~64 cm). Sweep a sphere at proxy Z against THAT component
+				// only — world ECC_Pawn sweeps often hit terrain / miss the low dome.
+				const float ProbeR = FMath::Clamp(CapsuleRadius * 0.45f, 18.f, 35.f);
+				const FCollisionShape ProbeShape = FCollisionShape::MakeSphere(ProbeR);
+				const FVector SweepStart = ProxyCenter - Away * 250.f;
+				const FVector SweepEnd = ProxyCenter + Away * 40.f;
 				FHitResult SweepHit;
-				FCollisionQueryParams SweepParams(SCENE_QUERY_STAT(WalkRockSweep), false, Character);
-				const FCollisionShape SphereShape = FCollisionShape::MakeSphere(CapsuleRadius);
-				const FVector SweepEnd = StartLoc + Away * (CenterAlong + 80.f);
-				const bool bSweepHit = World->SweepSingleByChannel(
+				const bool bHitProxy = ProxyPrim->SweepComponent(
 					SweepHit,
-					StartLoc,
+					SweepStart,
 					SweepEnd,
 					FQuat::Identity,
-					ECC_WorldStatic,
-					SphereShape,
-					SweepParams);
+					ProbeShape,
+					false);
 
-				if (!bSweepHit)
+				if (!bHitProxy)
 				{
-					if (LocalProxy)
-					{
-						LocalProxy->Destroy();
-					}
-					LogRockCollision(Rock.ISM, Rock.ISM->GetInstanceCount());
-					Fail(FString::Printf(TEXT("rock %d: local blocker sweep missed"), i));
+					LogRockCollision(Rock.ISM, Rock.ISM ? Rock.ISM->GetInstanceCount() : 0);
+					Fail(FString::Printf(TEXT("rock %d: proxy SweepComponent missed (pawn dome)"), i));
 					continue;
 				}
 
-				const float HitAlong = FVector::DotProduct(SweepHit.ImpactPoint - StartLoc, Away);
+				const float HitAlong = FVector::DotProduct(
+					FVector(SweepHit.ImpactPoint.X, SweepHit.ImpactPoint.Y, StartLoc.Z) - StartLoc,
+					Away);
 
 				float MinDist = TNumericLimits<float>::Max();
 				float MaxAlong = 0.f;
@@ -15165,7 +15207,6 @@ void UFishingComponent::AutoTest_RunWalkCollision()
 				const float StepDist = Move->MaxWalkSpeed * Dt;
 				for (int32 Step = 0; Step < Steps; ++Step)
 				{
-					// Direct swept move — reliable against runtime-spawned blockers.
 					FHitResult MoveHit;
 					Move->SafeMoveUpdatedComponent(
 						Away * StepDist,
@@ -15173,7 +15214,7 @@ void UFishingComponent::AutoTest_RunWalkCollision()
 						true,
 						MoveHit);
 					const FVector Loc = Character->GetActorLocation();
-					MinDist = FMath::Min(MinDist, SignedDistToBox(Rock.Bounds, Loc));
+					MinDist = FMath::Min(MinDist, FVector::Dist(Loc, ProxyCenter));
 					MaxAlong = FMath::Max(
 						MaxAlong,
 						FVector::DotProduct(Loc - StartLoc, Away));
@@ -15183,22 +15224,18 @@ void UFishingComponent::AutoTest_RunWalkCollision()
 					}
 				}
 
-				if (LocalProxy)
-				{
-					LocalProxy->Destroy();
-				}
-
+				bMeasuredAny = true;
 				GlobalMinDist = FMath::Min(GlobalMinDist, MinDist);
 				GlobalMinDist2D = FMath::Min(
 					GlobalMinDist2D,
-					FVector::Dist2D(Character->GetActorLocation(), Rock.Center));
+					FVector::Dist2D(Character->GetActorLocation(), ProxyCenter));
 
 				UE_LOG(LogPikeFishing, Log,
-					TEXT("AutoTest: WALK rock[%d] mesh=%s minDistToBox=%.1f (allow -%.1f) maxAlong=%.1f hitAlong=%.1f centerAlong=%.1f hit=%s"),
+					TEXT("AutoTest: WALK rock[%d] mesh=%s proxy=%s minDistToProxy=%.1f maxAlong=%.1f hitAlong=%.1f centerAlong=%.1f hit=%s"),
 					i,
-					Rock.ISM->GetStaticMesh() ? *Rock.ISM->GetStaticMesh()->GetName() : TEXT("?"),
+					Rock.ISM && Rock.ISM->GetStaticMesh() ? *Rock.ISM->GetStaticMesh()->GetName() : TEXT("?"),
+					*Proxy->GetName(),
 					MinDist,
-					BoxAllow,
 					MaxAlong,
 					HitAlong,
 					CenterAlong,
@@ -15206,16 +15243,24 @@ void UFishingComponent::AutoTest_RunWalkCollision()
 
 				if (MaxAlong > HitAlong + CapsuleRadius + 100.f)
 				{
-					LogRockCollision(Rock.ISM, Rock.ISM->GetInstanceCount());
+					LogRockCollision(Rock.ISM, Rock.ISM ? Rock.ISM->GetInstanceCount() : 0);
 					Fail(FString::Printf(
-						TEXT("rock %d: walked through blocker maxAlong=%.1f hitAlong=%.1f"),
+						TEXT("rock %d: walked through proxy maxAlong=%.1f hitAlong=%.1f"),
 						i, MaxAlong, HitAlong));
 				}
 			}
 
-			UE_LOG(LogPikeFishing, Log,
-				TEXT("AutoTest: WALK rocks globalMinDist=%.1f globalMinDist2D=%.1f"),
-				GlobalMinDist, GlobalMinDist2D);
+			if (bMeasuredAny)
+			{
+				UE_LOG(LogPikeFishing, Log,
+					TEXT("AutoTest: WALK rocks globalMinDist=%.1f globalMinDist2D=%.1f"),
+					GlobalMinDist, GlobalMinDist2D);
+			}
+			else
+			{
+				UE_LOG(LogPikeFishing, Log,
+					TEXT("AutoTest: WALK rocks globalMinDist=no measure globalMinDist2D=no measure"));
+			}
 		}
 	}
 

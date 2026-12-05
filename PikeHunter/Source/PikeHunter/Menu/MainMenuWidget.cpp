@@ -932,14 +932,15 @@ TSharedRef<SWidget> UMainMenuWidget::BuildSettingsScreen()
 						{
 							Audio->RefreshAmbientVolumes();
 						}
-						ShowToast(TEXT("Settings saved"));
+						ShowToast(NSLOCTEXT("PikeUI", "SettingsSaved", "Settings saved").ToString());
 						PlayUiSound(static_cast<uint8>(EPikeSound::UiConfirm));
 					},
 					FText::GetEmpty(), true, true)
 			]
 		];
 
-	return BuildScreenFrame(NSLOCTEXT("PikeUI", "SettingsTitle", "Settings"), Body, 1180.f, 820.f);
+	// >=55% of 1600px at 900p UI scale (Scaled clamp uses H/1080): 1400 * (900/1080) ≈ 1167 px.
+	return BuildScreenFrame(NSLOCTEXT("PikeUI", "SettingsTitle", "Settings"), Body, 1400.f, 820.f);
 }
 
 TSharedRef<SWidget> UMainMenuWidget::BuildMultiplayerScreen()

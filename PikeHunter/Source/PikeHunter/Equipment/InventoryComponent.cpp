@@ -180,23 +180,27 @@ bool UInventoryComponent::IsPendingTrophySellActive() const
 
 FString UInventoryComponent::FormatJournalDiscoveredHeader(int32 Discovered, int32 Total)
 {
-	return FString::Printf(TEXT("Discovered %d/%d"), Discovered, Total);
+	return FText::Format(
+		NSLOCTEXT("Inventory", "JournalDiscoveredFmt", "Discovered {0}/{1}"),
+		FText::AsNumber(Discovered),
+		FText::AsNumber(Total)).ToString();
 }
 
 FString UInventoryComponent::FormatJournalSpeciesRow(const UFishData* Fish, const FSpeciesRecord* Record)
 {
 	if (!Record || Record->Count <= 0)
 	{
-		return TEXT("???    Not caught yet");
+		return NSLOCTEXT("Inventory", "JournalNotCaught", "???    Not caught yet").ToString();
 	}
 
 	const FString Name = Fish
 		? Fish->SpeciesName.ToString()
 		: (Record->SpeciesId.IsNone() ? TEXT("???") : Record->SpeciesId.ToString());
-	return FString::Printf(TEXT("%s    Caught %d   Best %.0f cm"),
-		*Name,
-		Record->Count,
-		Record->BestLengthCm);
+	return FText::Format(
+		NSLOCTEXT("Inventory", "JournalCaughtFmt", "{0}    Caught {1}   Best {2} cm"),
+		FText::FromString(Name),
+		FText::AsNumber(Record->Count),
+		FText::AsNumber(FMath::RoundToInt(Record->BestLengthCm))).ToString();
 }
 
 FString UInventoryComponent::FormatLakesForSpecies(FName SpeciesId)
@@ -652,29 +656,31 @@ void UInventoryComponent::Client_ShopResult_Implementation(EShopResult Result, F
 	const FEquipmentDef* Def = Cat ? Cat->Find(ItemId) : nullptr;
 	const FString DisplayName = Def ? Def->DisplayName.ToString() : ItemId.ToString();
 
-	FString Message;
+	FText Message;
 	switch (Result)
 	{
 	case EShopResult::Bought:
-		Message = FString::Printf(TEXT("Bought %s!"), *DisplayName);
+		Message = FText::Format(
+			NSLOCTEXT("Inventory", "ShopBoughtFmt", "Bought {0}!"),
+			FText::FromString(DisplayName));
 		break;
 	case EShopResult::UnknownItem:
-		Message = TEXT("Unknown item");
+		Message = NSLOCTEXT("Inventory", "ShopUnknownItem", "Unknown item");
 		break;
 	case EShopResult::AlreadyOwned:
-		Message = TEXT("Already owned");
+		Message = NSLOCTEXT("Inventory", "AlreadyOwned", "Already owned");
 		break;
 	case EShopResult::LevelTooLow:
-		Message = TEXT("Level too low");
+		Message = NSLOCTEXT("Inventory", "ShopLevelTooLow", "Level too low");
 		break;
 	case EShopResult::NotEnoughCoins:
-		Message = TEXT("Not enough coins");
+		Message = NSLOCTEXT("Inventory", "ShopNotEnoughCoins", "Not enough coins");
 		break;
 	case EShopResult::Busy:
-		Message = TEXT("Busy");
+		Message = NSLOCTEXT("Inventory", "ShopBusy", "Busy");
 		break;
 	default:
-		Message = InventoryPrivate::ShopResultReason(Result);
+		Message = FText::FromString(InventoryPrivate::ShopResultReason(Result));
 		break;
 	}
 
@@ -705,7 +711,7 @@ void UInventoryComponent::Client_ShopResult_Implementation(EShopResult Result, F
 	}
 	else
 	{
-		SetMenuMessage(FText::FromString(Message));
+		SetMenuMessage(Message);
 	}
 }
 

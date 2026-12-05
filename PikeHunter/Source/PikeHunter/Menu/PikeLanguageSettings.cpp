@@ -260,6 +260,10 @@ bool FPikeLanguageSettings::AutoTest_Localization(FString& OutFailReason, int32&
 		{ NSLOCTEXT("PikeUI", "Menu_PageShop", "Shop"), NSLOCTEXT("PikeUI", "Menu_PageShop", "Shop"), TEXT("Shop") },
 		{ NSLOCTEXT("PikeUI", "Menu_PageJournal", "Journal"), NSLOCTEXT("PikeUI", "Menu_PageJournal", "Journal"), TEXT("Journal") },
 		{ NSLOCTEXT("PikeUI", "Menu_PageTrophies", "Trophies"), NSLOCTEXT("PikeUI", "Menu_PageTrophies", "Trophies"), TEXT("Trophies") },
+		{ NSLOCTEXT("PikeUI", "LangTab", "Language"), NSLOCTEXT("PikeUI", "LangTab", "Language"), TEXT("LangTab") },
+		{ NSLOCTEXT("PikeUI", "ControlsTab", "Controls"), NSLOCTEXT("PikeUI", "ControlsTab", "Controls"), TEXT("ControlsTab") },
+		{ NSLOCTEXT("PikeUI", "ApplySave", "Apply / Save"), NSLOCTEXT("PikeUI", "ApplySave", "Apply / Save"), TEXT("ApplySave") },
+		{ NSLOCTEXT("PikeUI", "SettingsSaved", "Settings saved"), NSLOCTEXT("PikeUI", "SettingsSaved", "Settings saved"), TEXT("SettingsSaved") },
 	};
 
 	auto Fail = [&](const FString& Reason) -> bool
@@ -299,6 +303,7 @@ bool FPikeLanguageSettings::AutoTest_Localization(FString& OutFailReason, int32&
 		return Fail(FString::Printf(TEXT("GameUserSettings Culture=%s want tr"), *CultureIni));
 	}
 
+	constexpr int32 ExpectedKeys = UE_ARRAY_COUNT(Checks);
 	int32 OkTr = 0;
 	for (const FKeyCheck& C : Checks)
 	{
@@ -314,9 +319,9 @@ bool FPikeLanguageSettings::AutoTest_Localization(FString& OutFailReason, int32&
 		}
 		++OkTr;
 	}
-	if (OkTr < 10)
+	if (OkTr < ExpectedKeys)
 	{
-		return Fail(FString::Printf(TEXT("only %d/10 keys translated"), OkTr));
+		return Fail(FString::Printf(TEXT("only %d/%d keys translated"), OkTr, ExpectedKeys));
 	}
 
 	// Count missing translations in tr locres folder via archive/po heuristic:
