@@ -33,6 +33,8 @@
 #include "Fishing/StageShotTool.h"
 #include "Fishing/UnderwaterSettings.h"
 #include "Fishing/UnderwaterView.h"
+#include "Menu/MainMenuWidget.h"
+#include "Menu/PikeGraphicsSettings.h"
 #include "PikeHunterCharacter.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerInput.h"
@@ -9800,6 +9802,71 @@ void UFishingComponent::AutoTest_TickFishBehavior(float DeltaTime)
 	}
 }
 
+void UFishingComponent::AutoTest_RunGraphics()
+{
+	bool bOk = true;
+	auto Fail = [&bOk](const TCHAR* Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: GRAPHICS FAIL %s"), Reason);
+		bOk = false;
+	};
+
+	const FPikeGraphicsSnapshot Backup = FPikeGraphicsSettings::Capture();
+
+	FString RoundFail;
+	if (!FPikeGraphicsSettings::AutoTest_RoundTrip(RoundFail))
+	{
+		Fail(*RoundFail);
+	}
+
+	// Build settings widget (same class as main-menu Settings) without crashing.
+	UWorld* World = GetWorld();
+	APlayerController* PC = nullptr;
+	if (APawn* Pawn = Cast<APawn>(GetOwner()))
+	{
+		PC = Cast<APlayerController>(Pawn->GetController());
+	}
+	if (!PC && World)
+	{
+		PC = World->GetFirstPlayerController();
+	}
+	if (PC)
+	{
+		UMainMenuWidget* Menu = CreateWidget<UMainMenuWidget>(PC);
+		if (!Menu)
+		{
+			Fail(TEXT("CreateWidget MainMenuWidget"));
+		}
+		else
+		{
+			Menu->AddToViewport(100);
+			Menu->ForceScreen(EMainMenuScreen::Settings);
+			if (Menu->GetSelectableCount() < 3)
+			{
+				Fail(TEXT("settings selectable count"));
+			}
+			Menu->RemoveFromParent();
+		}
+	}
+	else
+	{
+		Fail(TEXT("no player controller"));
+	}
+
+	FPikeGraphicsSettings::Restore(Backup, true);
+
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: GRAPHICS OK"));
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: GRAPHICS FAIL"));
+	}
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+}
+
 void UFishingComponent::AutoTest_TickWalkFeel(float DeltaTime)
 {
 	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
@@ -15665,6 +15732,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					{
 						AutoTest_TickFishBehavior(DeltaTime);
 					}
+				}
+			}
+			else if (AutoTestMode == 68)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestGraphicsQueued)
+				{
+					bAutoTestGraphicsQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running graphics settings checks"));
+					AutoTest_RunGraphics();
 				}
 			}
 			else

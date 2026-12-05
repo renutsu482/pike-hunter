@@ -45,6 +45,7 @@ public:
 	void ShowLobby();
 	void HandleEscape();
 	void Navigate(int32 Delta);
+	void NavigateHorizontal(int32 Delta);
 	void ConfirmSelection();
 
 	/** Creates a pause-only instance usable by an in-game player controller. */
@@ -100,6 +101,9 @@ private:
 	TSharedRef<SWidget> MakeSettingRow(const FText& Label, float Value, int32 Bus);
 	TSharedRef<SWidget> MakeUnderwaterViewRow();
 	TSharedRef<SWidget> MakeControlRow(const FText& Action, const FText& Keyboard, const FText& Gamepad);
+	TSharedRef<SWidget> MakeGraphicsCycleRow(const FText& Label, const FText& ValueText, TFunction<void(int32)> OnCycle);
+	TSharedRef<SWidget> BuildGraphicsSettingsBody();
+	TSharedRef<SWidget> BuildAudioSettingsBody();
 
 	void RefreshScreen();
 	void RefreshSelection();
@@ -136,6 +140,8 @@ private:
 	EMainMenuScreen CurrentScreen = EMainMenuScreen::Main;
 	int32 SelectedIndex = 0;
 	int32 SelectableCount = 0;
+	/** 0 = Graphics, 1 = Audio (settings screen tabs). */
+	int32 SettingsTab = 0;
 	int32 HostMaxPlayers = 4;
 	FName HostLakeId = FName(TEXT("lake_01"));
 	FString RoomNameText;
@@ -144,6 +150,8 @@ private:
 	TSharedPtr<SBox> RootHost;
 	TArray<TSharedPtr<SPikeMenuButton>> SelectableButtons;
 	TArray<TFunction<void()>> SelectableActions;
+	/** Parallel to SelectableActions: non-null = Left/Right cycles this row. */
+	TArray<TFunction<void(int32)>> SelectableCycleActions;
 	TSharedPtr<SEditableTextBox> RoomNameInput;
 	TSharedPtr<SEditableTextBox> AddressInput;
 	TSharedPtr<SPikeStepper> MaxPlayersStepper;

@@ -641,6 +641,9 @@ protected:
 	/** Auto-test mode 67: approach/inspect/strike/leave + fight darts + jump duration. */
 	void AutoTest_TickFishBehavior(float DeltaTime);
 
+	/** Auto-test mode 68: graphics settings round-trip + settings widget build. */
+	void AutoTest_RunGraphics();
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -844,6 +847,7 @@ protected:
 	bool bAutoTestWalkFeelAccelChecked = false;
 	bool bAutoTestWalkFeelBrakeChecked = false;
 	bool bAutoTestFishBehaviorQueued = false;
+	bool bAutoTestGraphicsQueued = false;
 	int32 AutoTestFishBehaviorPhase = 0;
 	double AutoTestFishBehaviorPhaseStart = 0.0;
 	TWeakObjectPtr<AFishApproachVisual> AutoTestFishBehaviorApproach;

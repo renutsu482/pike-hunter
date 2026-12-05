@@ -18,6 +18,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Lake/LakeCatalog.h"
 #include "Fishing/UnderwaterSettings.h"
+#include "Menu/PikeGraphicsSettings.h"
 #include "Net/PikeSessionSubsystem.h"
 #include "UI/PikeUITheme.h"
 #include "UI/PikeWidgets.h"
@@ -25,6 +26,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -44,6 +46,7 @@ void UMainMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	FPikeUITheme::EnsureInitialized();
+	FPikeGraphicsSettings::EnsureAppliedAtStartup();
 	if (UPikeSessionSubsystem* Sess = GetSessions())
 	{
 		Sess->OnSessionsFound.AddDynamic(this, &UMainMenuWidget::HandleSessionsFound);
@@ -200,6 +203,7 @@ void UMainMenuWidget::RefreshScreen()
 {
 	SelectableButtons.Reset();
 	SelectableActions.Reset();
+	SelectableCycleActions.Reset();
 	SelectableCount = 0;
 	if (RootHost.IsValid())
 	{
@@ -321,6 +325,7 @@ TSharedRef<SWidget> UMainMenuWidget::MakeButton(FName Icon, const FText& Label, 
 		});
 	SelectableButtons.Add(Btn);
 	SelectableActions.Add(MoveTemp(Action));
+	SelectableCycleActions.Add(TFunction<void(int32)>());
 	SelectableCount = SelectableButtons.Num();
 	return Btn.ToSharedRef();
 }
@@ -534,7 +539,170 @@ TSharedRef<SWidget> UMainMenuWidget::MakeControlRow(const FText& Action, const F
 		];
 }
 
-TSharedRef<SWidget> UMainMenuWidget::BuildSettingsScreen()
+TSharedRef<SWidget> UMainMenuWidget::MakeGraphicsCycleRow(const FText& Label, const FText& ValueText, TFunction<void(int32)> OnCycle)
+{
+	const int32 Index = SelectableButtons.Num();
+	TSharedPtr<SPikeMenuButton> Btn;
+	const FText Combined = FText::Format(
+		NSLOCTEXT("PikeUI", "GfxCycleFmt", "{0}:  ◀  {1}  ▶"),
+		Label, ValueText);
+	SAssignNew(Btn, SPikeMenuButton)
+		.Icon(NAME_None)
+		.Label(Combined)
+		.bSelected(false)
+		.OnClicked_Lambda([this, Index]()
+		{
+			SelectedIndex = Index;
+			RefreshSelection();
+			PlayUiSound(static_cast<uint8>(EPikeSound::UiClick));
+			if (SelectableCycleActions.IsValidIndex(SelectedIndex) && SelectableCycleActions[SelectedIndex])
+			{
+				SelectableCycleActions[SelectedIndex](+1);
+			}
+		})
+		.OnHovered_Lambda([this, Index]()
+		{
+			if (SelectedIndex != Index)
+			{
+				SelectedIndex = Index;
+				RefreshSelection();
+				PlayUiSound(static_cast<uint8>(EPikeSound::UiClick));
+			}
+		});
+	SelectableButtons.Add(Btn);
+	SelectableActions.Add([this, Index]()
+	{
+		if (SelectableCycleActions.IsValidIndex(Index) && SelectableCycleActions[Index])
+		{
+			SelectableCycleActions[Index](+1);
+		}
+	});
+	SelectableCycleActions.Add(MoveTemp(OnCycle));
+	SelectableCount = SelectableButtons.Num();
+
+	return SNew(SBox)
+		.MinDesiredHeight(FPikeUITheme::Scaled(44.f))
+		.Padding(FMargin(0.f, 0.f, 0.f, FPikeUITheme::Scaled(6.f)))
+		[
+			Btn.ToSharedRef()
+		];
+}
+
+TSharedRef<SWidget> UMainMenuWidget::BuildGraphicsSettingsBody()
+{
+	FPikeGraphicsSettings::EnsureAppliedAtStartup();
+
+	auto CycleAndRefresh = [this](TFunction<void(int32)> Cycle)
+	{
+		return TFunction<void(int32)>([this, Cycle](int32 Delta)
+		{
+			Cycle(Delta);
+			PlayUiSound(static_cast<uint8>(EPikeSound::UiClick));
+			RefreshScreen();
+		});
+	};
+
+	TSharedRef<SVerticalBox> Col = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeGraphicsCycleRow(
+				NSLOCTEXT("PikeUI", "GfxQuality", "Quality"),
+				FPikeGraphicsSettings::OverallQualityLabel(),
+				CycleAndRefresh([](int32 Delta)
+				{
+					int32 Q = FPikeGraphicsSettings::GetOverallQuality();
+					if (Q < 0)
+					{
+						Q = 2;
+					}
+					Q = (Q + Delta) % 4;
+					if (Q < 0) { Q += 4; }
+					FPikeGraphicsSettings::SetOverallQuality(Q);
+				}))
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeGraphicsCycleRow(
+				NSLOCTEXT("PikeUI", "GfxWindow", "Window mode"),
+				FPikeGraphicsSettings::WindowModeLabel(),
+				CycleAndRefresh([](int32 Delta) { FPikeGraphicsSettings::CycleWindowMode(Delta); }))
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeGraphicsCycleRow(
+				NSLOCTEXT("PikeUI", "GfxResolution", "Resolution"),
+				FPikeGraphicsSettings::ResolutionLabel(),
+				CycleAndRefresh([](int32 Delta) { FPikeGraphicsSettings::CycleResolution(Delta); }))
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeGraphicsCycleRow(
+				NSLOCTEXT("PikeUI", "GfxVSync", "VSync"),
+				FPikeGraphicsSettings::VSyncLabel(),
+				CycleAndRefresh([](int32 Delta) { FPikeGraphicsSettings::CycleVSync(Delta); }))
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeGraphicsCycleRow(
+				NSLOCTEXT("PikeUI", "GfxFpsCap", "FPS limit"),
+				FPikeGraphicsSettings::FrameRateLimitLabel(),
+				CycleAndRefresh([](int32 Delta) { FPikeGraphicsSettings::CycleFrameRateLimit(Delta); }))
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeGraphicsCycleRow(
+				NSLOCTEXT("PikeUI", "GfxShadows", "Shadows"),
+				FPikeGraphicsSettings::QualityLevelLabel(FPikeGraphicsSettings::GetShadowQuality()),
+				CycleAndRefresh([](int32 Delta) { FPikeGraphicsSettings::CycleShadowQuality(Delta); }))
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeGraphicsCycleRow(
+				NSLOCTEXT("PikeUI", "GfxFoliage", "Foliage"),
+				FPikeGraphicsSettings::QualityLevelLabel(FPikeGraphicsSettings::GetFoliageQuality()),
+				CycleAndRefresh([](int32 Delta) { FPikeGraphicsSettings::CycleFoliageQuality(Delta); }))
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeGraphicsCycleRow(
+				NSLOCTEXT("PikeUI", "GfxViewDist", "View distance"),
+				FPikeGraphicsSettings::QualityLevelLabel(FPikeGraphicsSettings::GetViewDistanceQuality()),
+				CycleAndRefresh([](int32 Delta) { FPikeGraphicsSettings::CycleViewDistanceQuality(Delta); }))
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeGraphicsCycleRow(
+				NSLOCTEXT("PikeUI", "GfxAA", "Anti-aliasing"),
+				FPikeGraphicsSettings::QualityLevelLabel(FPikeGraphicsSettings::GetAntiAliasingQuality()),
+				CycleAndRefresh([](int32 Delta) { FPikeGraphicsSettings::CycleAntiAliasingQuality(Delta); }))
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeGraphicsCycleRow(
+				NSLOCTEXT("PikeUI", "GfxScreenPct", "Render scale"),
+				FPikeGraphicsSettings::ScreenPercentageLabel(),
+				CycleAndRefresh([](int32 Delta) { FPikeGraphicsSettings::CycleScreenPercentage(Delta); }))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(10.f), 0.f, 0.f)
+		[
+			MakeButton(FName(TEXT("refresh")), NSLOCTEXT("PikeUI", "GfxReset", "Reset to defaults"),
+				[this]()
+				{
+					FPikeGraphicsSettings::ResetToDefaults();
+					PlayUiSound(static_cast<uint8>(EPikeSound::UiConfirm));
+					RefreshScreen();
+				})
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(12.f), 0.f, 0.f)
+		[
+			MakeButton(FName(TEXT("arrow_back")), NSLOCTEXT("PikeUI", "Back", "Back"),
+				[this]() { SetScreen(EMainMenuScreen::Main); PlayUiSound(static_cast<uint8>(EPikeSound::UiClose)); })
+		];
+
+	return Col;
+}
+
+TSharedRef<SWidget> UMainMenuWidget::BuildAudioSettingsBody()
 {
 	float Master = 80.f, Ui = 70.f, Sfx = 90.f, Amb = 60.f;
 	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
@@ -603,7 +771,7 @@ TSharedRef<SWidget> UMainMenuWidget::BuildSettingsScreen()
 				NSLOCTEXT("PikeUI", "CtrlCatchPad", "Y / X / B"))
 		];
 
-	TSharedRef<SVerticalBox> Body = SNew(SVerticalBox)
+	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolMaster", "Master"), Master, 0)]
 		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolUi", "Interface"), Ui, 1)]
 		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolSfx", "Effects"), Sfx, 2)]
@@ -619,10 +787,62 @@ TSharedRef<SWidget> UMainMenuWidget::BuildSettingsScreen()
 				Controls
 			]
 		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(20.f), 0.f, 0.f)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(16.f), 0.f, 0.f)
 		[
 			MakeButton(FName(TEXT("arrow_back")), NSLOCTEXT("PikeUI", "Back", "Back"),
 				[this]() { SetScreen(EMainMenuScreen::Main); PlayUiSound(static_cast<uint8>(EPikeSound::UiClose)); })
+		];
+}
+
+TSharedRef<SWidget> UMainMenuWidget::BuildSettingsScreen()
+{
+	const bool bGfx = SettingsTab == 0;
+
+	TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, FPikeUITheme::Scaled(8.f), 0.f)
+		[
+			MakeButton(FName(TEXT("tune")), NSLOCTEXT("PikeUI", "GfxTab", "Graphics"),
+				[this]()
+				{
+					SettingsTab = 0;
+					SelectedIndex = 0;
+					RefreshScreen();
+					PlayUiSound(static_cast<uint8>(EPikeSound::UiClick));
+				},
+				FText(), true)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.f)
+		[
+			MakeButton(FName(TEXT("volume_up")), NSLOCTEXT("PikeUI", "AudioTab", "Audio"),
+				[this]()
+				{
+					SettingsTab = 1;
+					SelectedIndex = 0;
+					RefreshScreen();
+					PlayUiSound(static_cast<uint8>(EPikeSound::UiClick));
+				},
+				FText(), true)
+		];
+
+	TSharedRef<SWidget> TabBody = bGfx ? BuildGraphicsSettingsBody() : BuildAudioSettingsBody();
+
+	TSharedRef<SVerticalBox> Body = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(12.f))
+		[
+			Tabs
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SBox)
+			.MaxDesiredHeight(FPikeUITheme::Scaled(520.f))
+			[
+				SNew(SScrollBox)
+				.Orientation(Orient_Vertical)
+				+ SScrollBox::Slot()
+				[
+					TabBody
+				]
+			]
 		];
 
 	return BuildScreenFrame(NSLOCTEXT("PikeUI", "SettingsTitle", "Settings"), Body, 720.f);
@@ -1365,6 +1585,16 @@ void UMainMenuWidget::Navigate(int32 Delta)
 	PlayUiSound(static_cast<uint8>(EPikeSound::UiClick));
 }
 
+void UMainMenuWidget::NavigateHorizontal(int32 Delta)
+{
+	if (SelectableCycleActions.IsValidIndex(SelectedIndex) && SelectableCycleActions[SelectedIndex])
+	{
+		SelectableCycleActions[SelectedIndex](Delta);
+		return;
+	}
+	Navigate(Delta);
+}
+
 void UMainMenuWidget::ConfirmSelection()
 {
 	if (SelectableActions.IsValidIndex(SelectedIndex))
@@ -1390,6 +1620,16 @@ FReply UMainMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyE
 	if (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down)
 	{
 		Navigate(+1);
+		return FReply::Handled();
+	}
+	if (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left)
+	{
+		NavigateHorizontal(-1);
+		return FReply::Handled();
+	}
+	if (Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right)
+	{
+		NavigateHorizontal(+1);
 		return FReply::Handled();
 	}
 	if (Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom)
