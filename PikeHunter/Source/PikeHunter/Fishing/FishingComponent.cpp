@@ -9886,6 +9886,185 @@ void UFishingComponent::AutoTest_RunGraphics()
 	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
+void UFishingComponent::AutoTest_TickLureWater(float DeltaTime)
+{
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!Char || !World || bAutoTestFinished)
+	{
+		return;
+	}
+
+	UCatchEffectsComponent* Fx = Char->GetCatchEffects();
+	UFishingLineComponent* Line = Char->GetFishingLineComponent();
+	if (!Fx)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LUREWATER FAIL missing CatchEffects"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+
+	auto FailAndDone = [this](const FString& Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LUREWATER FAIL %s"), *Reason);
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	};
+
+	const double Now = World->GetTimeSeconds();
+	AutoTestLureWaterPeakRings = FMath::Max(AutoTestLureWaterPeakRings, static_cast<float>(Fx->GetActiveRingCount()));
+	AutoTestLureWaterPeakRings = FMath::Max(AutoTestLureWaterPeakRings, static_cast<float>(Fx->GetPeakActiveRingCount()));
+
+	switch (AutoTestLureWaterPhase)
+	{
+	case 0:
+	{
+		Fx->ResetLifetimeFxCounters();
+		NetTest_CancelToIdle();
+		NetTest_ForceCastIntoWater();
+		ClearBiteTimers();
+		if (State != EFishingState::LureInWater || !ActiveLure)
+		{
+			FailAndDone(TEXT("force cast into water failed"));
+			return;
+		}
+		if (Line)
+		{
+			Line->TickComponent(0.016f, LEVELTICK_All, nullptr);
+		}
+		ActiveLure->Tick(0.016f);
+		Fx->TickComponent(0.016f, LEVELTICK_All, nullptr);
+		AutoTestLureWaterSplashAtPlop = Fx->GetLifetimeSplashCount();
+		if (AutoTestLureWaterSplashAtPlop < 1)
+		{
+			FailAndDone(TEXT("plop splash counter did not increase"));
+			return;
+		}
+		AutoTestLureWaterPhase = 1;
+		AutoTestLureWaterPhaseStart = Now;
+		return;
+	}
+	case 1: // Brief settle, then retrieve-move for wake (keep near surface).
+		if ((Now - AutoTestLureWaterPhaseStart) < 0.35)
+		{
+			if (ActiveLure)
+			{
+				ActiveLure->Tick(DeltaTime);
+			}
+			Fx->TickComponent(DeltaTime, LEVELTICK_All, nullptr);
+			return;
+		}
+		if (!ActiveLure)
+		{
+			FailAndDone(TEXT("lure missing before wake"));
+			return;
+		}
+		{
+			APawn* OwnerPawn = Cast<APawn>(GetOwner());
+			FVector Toward = OwnerPawn ? (OwnerPawn->GetActorLocation() - ActiveLure->GetActorLocation()) : FVector::ZeroVector;
+			Toward.Z = 0.f;
+			if (!Toward.Normalize() && OwnerPawn)
+			{
+				Toward = -OwnerPawn->GetActorForwardVector();
+				Toward.Z = 0.f;
+				Toward.Normalize();
+			}
+			AutoTestLureWaterMoveDir = Toward;
+			// Seed PrevWaterLoc so the first retrieve tick sees real XY motion.
+			ActiveLure->Tick(0.016f);
+		}
+		AutoTestLureWaterWakeAtReelStart = Fx->GetLifetimeWakeCount();
+		AutoTestLureWaterPhase = 2;
+		AutoTestLureWaterPhaseStart = Now;
+		return;
+	case 2: // Move lure ~120 cm/s toward player for ~1.2 s (wake + line entry).
+	{
+		if (!ActiveLure)
+		{
+			FailAndDone(TEXT("lure missing during wake"));
+			return;
+		}
+		const float Step = 120.f * FMath::Max(DeltaTime, 0.016f);
+		FVector Loc = ActiveLure->GetActorLocation();
+		Loc += AutoTestLureWaterMoveDir * Step;
+		ActiveLure->SetActorLocation(Loc, false, nullptr, ETeleportType::TeleportPhysics);
+		ActiveLure->Tick(FMath::Max(DeltaTime, 0.016f));
+		if (Line)
+		{
+			Line->TickComponent(FMath::Max(DeltaTime, 0.016f), LEVELTICK_All, nullptr);
+		}
+		Fx->TickComponent(FMath::Max(DeltaTime, 0.016f), LEVELTICK_All, nullptr);
+		if ((Now - AutoTestLureWaterPhaseStart) < 1.2)
+		{
+			return;
+		}
+		const int32 WakeDelta = Fx->GetLifetimeWakeCount() - AutoTestLureWaterWakeAtReelStart;
+		if (WakeDelta <= 0)
+		{
+			FailAndDone(FString::Printf(
+				TEXT("wake count %d (want >0) speed=%.1f sink=%.1f"),
+				WakeDelta,
+				ActiveLure->GetEstimatedHorizontalSpeed(),
+				ActiveLure->GetCosmeticSinkDepth()));
+			return;
+		}
+		AutoTestLureWaterRippleAtIdleStart = Fx->GetLifetimeIdleRippleCount();
+		AutoTestLureWaterPhase = 3;
+		AutoTestLureWaterPhaseStart = Now;
+		return;
+	}
+	case 3: // Hold still 5 s; idle ripples ≤ 2.
+	{
+		if (ActiveLure)
+		{
+			ActiveLure->Tick(DeltaTime);
+		}
+		if (Line)
+		{
+			Line->TickComponent(DeltaTime, LEVELTICK_All, nullptr);
+		}
+		Fx->TickComponent(DeltaTime, LEVELTICK_All, nullptr);
+		if ((Now - AutoTestLureWaterPhaseStart) < 5.0)
+		{
+			return;
+		}
+		const int32 IdleRipples = Fx->GetLifetimeIdleRippleCount() - AutoTestLureWaterRippleAtIdleStart;
+		if (IdleRipples > 2)
+		{
+			FailAndDone(FString::Printf(TEXT("idle ripples %d (want <=2)"), IdleRipples));
+			return;
+		}
+		if (AutoTestLureWaterPeakRings > 6.f + KINDA_SMALL_NUMBER)
+		{
+			FailAndDone(FString::Printf(TEXT("peak rings %.0f (want <=6)"), AutoTestLureWaterPeakRings));
+			return;
+		}
+		if (Line)
+		{
+			FVector Entry;
+			if (!Line->GetWaterSurfaceEntry(Entry) && ActiveLure && ActiveLure->bInWater)
+			{
+				// Tip may be below surface on nullrhi / odd camera; not a hard fail if lure is valid.
+				UE_LOG(LogPikeFishing, Warning, TEXT("AutoTest: LUREWATER line entry getter returned false (non-fatal)"));
+			}
+		}
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("AutoTest: LUREWATER OK (splash=%d wake=%d idleRipple=%d peakRings=%.0f)"),
+			AutoTestLureWaterSplashAtPlop,
+			Fx->GetLifetimeWakeCount() - AutoTestLureWaterWakeAtReelStart,
+			IdleRipples,
+			AutoTestLureWaterPeakRings);
+		NetTest_CancelToIdle();
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+	default:
+		return;
+	}
+}
+
 void UFishingComponent::AutoTest_TickWalkFeel(float DeltaTime)
 {
 	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
@@ -15778,6 +15957,27 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestLocalizationQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running localization checks"));
 					AutoTest_RunLocalization();
+				}
+			}
+			else if (AutoTestMode == 70)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestLureWaterQueued)
+					{
+						bAutoTestLureWaterQueued = true;
+						AutoTestLureWaterPhase = 0;
+						AutoTestLureWaterPhaseStart = WorldTime;
+						AutoTestLureWaterSplashAtPlop = 0;
+						AutoTestLureWaterRippleAtIdleStart = 0;
+						AutoTestLureWaterWakeAtReelStart = 0;
+						AutoTestLureWaterPeakRings = 0.f;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running lure water checks"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickLureWater(DeltaTime);
+					}
 				}
 			}
 			else

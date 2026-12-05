@@ -79,6 +79,12 @@ public:
 	/** Soft surface ripple (expanding ring). EndRadiusCm ≈ mesh scale * ~20. */
 	void SpawnSurfaceRipple(const FVector& WorldLoc, float EndRadiusCm = 60.f, float LifeSec = 2.5f);
 
+	/**
+	 * Short V-wake behind a moving near-surface lure: two offset ripples.
+	 * Counts toward LifetimeWakeCount for autotests.
+	 */
+	void SpawnWakeRipples(const FVector& WorldLoc, const FVector& MoveDirXY, float SpeedCm);
+
 	bool WasCameraShakeActive() const { return bCameraShakeWasActive; }
 	void ClearCameraShakeFlag() { bCameraShakeWasActive = false; }
 
@@ -86,6 +92,17 @@ public:
 
 	int32 GetActiveRingCount() const;
 	int32 GetActiveDropletCount() const;
+
+	/** Autotest counters (local FX only). */
+	void ResetLifetimeFxCounters();
+	int32 GetLifetimeSplashCount() const { return LifetimeSplashCount; }
+	int32 GetLifetimeRippleCount() const { return LifetimeRippleCount; }
+	int32 GetLifetimeWakeCount() const { return LifetimeWakeCount; }
+	int32 GetLifetimeIdleRippleCount() const { return LifetimeIdleRippleCount; }
+	int32 GetPeakActiveRingCount() const { return PeakActiveRingCount; }
+
+	/** Calm waiting ripple (separate counter for LUREWATER idle check). */
+	void SpawnIdleRipple(const FVector& WorldLoc, float EndRadiusCm = 20.f, float LifeSec = 1.6f);
 
 	static FLinearColor RarityColor(EFishRarity Rarity);
 
@@ -117,7 +134,15 @@ protected:
 	};
 
 	static constexpr int32 MaxRings = 8;
+	/** Soft cap for concurrent rings (performance / LUREWATER). */
+	static constexpr int32 MaxConcurrentRings = 6;
 	static constexpr int32 MaxDroplets = 40;
+
+	int32 LifetimeSplashCount = 0;
+	int32 LifetimeRippleCount = 0;
+	int32 LifetimeWakeCount = 0;
+	int32 LifetimeIdleRippleCount = 0;
+	int32 PeakActiveRingCount = 0;
 
 	UPROPERTY()
 	TObjectPtr<UInstancedStaticMeshComponent> RingISM;

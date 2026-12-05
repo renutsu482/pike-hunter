@@ -136,7 +136,17 @@ FLinearColor UCatchEffectsComponent::RarityColor(EFishRarity Rarity)
 
 void UCatchEffectsComponent::SpawnSurfaceRipple(const FVector& WorldLoc, float EndRadiusCm, float LifeSec)
 {
+	if (GetWorld() && GetWorld()->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
 	EnsurePools();
+	if (GetActiveRingCount() >= MaxConcurrentRings)
+	{
+		return;
+	}
+
 	for (int32 i = 0; i < MaxRings; ++i)
 	{
 		if (Rings[i].bActive)
@@ -151,15 +161,49 @@ void UCatchEffectsComponent::SpawnSurfaceRipple(const FVector& WorldLoc, float E
 		Rings[i].Life = FMath::Clamp(LifeSec, 0.4f, 4.f);
 		Rings[i].StartScale = 0.25f;
 		Rings[i].EndScale = EndScale;
+		++LifetimeRippleCount;
+		PeakActiveRingCount = FMath::Max(PeakActiveRingCount, GetActiveRingCount());
 		return;
 	}
 }
 
+void UCatchEffectsComponent::SpawnWakeRipples(const FVector& WorldLoc, const FVector& MoveDirXY, float SpeedCm)
+{
+	if (GetWorld() && GetWorld()->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	FVector Dir = MoveDirXY;
+	Dir.Z = 0.f;
+	if (!Dir.Normalize())
+	{
+		return;
+	}
+
+	const FVector Right(-Dir.Y, Dir.X, 0.f);
+	const float Speed01 = FMath::Clamp((SpeedCm - 30.f) / 170.f, 0.f, 1.f);
+	const float Radius = FMath::Lerp(12.f, 20.f, Speed01);
+	const float Life = FMath::Lerp(0.8f, 1.2f, Speed01);
+	const float Side = FMath::Lerp(6.f, 12.f, Speed01);
+	const FVector Behind = WorldLoc - Dir * FMath::Lerp(8.f, 16.f, Speed01);
+
+	SpawnSurfaceRipple(Behind + Right * Side, Radius, Life);
+	SpawnSurfaceRipple(Behind - Right * Side, Radius * 0.9f, Life * 0.95f);
+	++LifetimeWakeCount;
+}
+
 void UCatchEffectsComponent::SpawnSplashBurst(const FVector& WorldLoc, int32 RingCount, int32 DropletCount)
 {
+	if (GetWorld() && GetWorld()->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
 	EnsurePools();
 
-	RingCount = FMath::Clamp(RingCount, 0, MaxRings);
+	const int32 Room = FMath::Max(0, MaxConcurrentRings - GetActiveRingCount());
+	RingCount = FMath::Clamp(RingCount, 0, FMath::Min(MaxRings, Room));
 	DropletCount = FMath::Clamp(DropletCount, 0, MaxDroplets);
 
 	int32 RingsSpawned = 0;
@@ -197,6 +241,31 @@ void UCatchEffectsComponent::SpawnSplashBurst(const FVector& WorldLoc, int32 Rin
 		Droplets[i].Life = FMath::FRandRange(0.8f, 1.4f);
 		++DropsSpawned;
 	}
+
+	if (RingsSpawned > 0 || DropsSpawned > 0)
+	{
+		++LifetimeSplashCount;
+		PeakActiveRingCount = FMath::Max(PeakActiveRingCount, GetActiveRingCount());
+	}
+}
+
+void UCatchEffectsComponent::SpawnIdleRipple(const FVector& WorldLoc, float EndRadiusCm, float LifeSec)
+{
+	const int32 Before = LifetimeRippleCount;
+	SpawnSurfaceRipple(WorldLoc, EndRadiusCm, LifeSec);
+	if (LifetimeRippleCount > Before)
+	{
+		++LifetimeIdleRippleCount;
+	}
+}
+
+void UCatchEffectsComponent::ResetLifetimeFxCounters()
+{
+	LifetimeSplashCount = 0;
+	LifetimeRippleCount = 0;
+	LifetimeWakeCount = 0;
+	LifetimeIdleRippleCount = 0;
+	PeakActiveRingCount = GetActiveRingCount();
 }
 
 void UCatchEffectsComponent::SpawnBiteMarker(const FVector& WorldLoc)
@@ -336,6 +405,7 @@ void UCatchEffectsComponent::UpdateRingInstances(float DeltaTime)
 		const float Scale = FMath::Lerp(Rings[i].StartScale, Rings[i].EndScale, T);
 		Transforms[i] = FTransform(FRotator::ZeroRotator, Rings[i].Location, FVector(Scale));
 	}
+	PeakActiveRingCount = FMath::Max(PeakActiveRingCount, GetActiveRingCount());
 	RingISM->BatchUpdateInstancesTransforms(0, Transforms, true, true, false);
 }
 

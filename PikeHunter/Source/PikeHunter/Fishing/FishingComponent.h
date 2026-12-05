@@ -647,6 +647,9 @@ protected:
 	/** Auto-test mode 69: English/Turkish localization + GameUserSettings culture. */
 	void AutoTest_RunLocalization();
 
+	/** Auto-test mode 70: lure water FX — plop / wake / idle ripples / ring cap. */
+	void AutoTest_TickLureWater(float DeltaTime);
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -852,6 +855,14 @@ protected:
 	bool bAutoTestFishBehaviorQueued = false;
 	bool bAutoTestGraphicsQueued = false;
 	bool bAutoTestLocalizationQueued = false;
+	bool bAutoTestLureWaterQueued = false;
+	int32 AutoTestLureWaterPhase = 0;
+	double AutoTestLureWaterPhaseStart = 0.0;
+	int32 AutoTestLureWaterSplashAtPlop = 0;
+	int32 AutoTestLureWaterRippleAtIdleStart = 0;
+	int32 AutoTestLureWaterWakeAtReelStart = 0;
+	float AutoTestLureWaterPeakRings = 0.f;
+	FVector AutoTestLureWaterMoveDir = FVector::ForwardVector;
 	int32 AutoTestFishBehaviorPhase = 0;
 	double AutoTestFishBehaviorPhaseStart = 0.0;
 	TWeakObjectPtr<AFishApproachVisual> AutoTestFishBehaviorApproach;

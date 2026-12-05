@@ -1,10 +1,13 @@
 // Pike Hunter - local-only fishing line visual (rod tip → lure).
 
 #include "Fishing/FishingLineComponent.h"
+#include "Fishing/CatchEffects.h"
 #include "Fishing/FishingComponent.h"
 #include "Fishing/FishingTypes.h"
+#include "Fishing/FishingWater.h"
 #include "Fishing/Lure.h"
 #include "Fishing/RodBendComponent.h"
+#include "Boats/Boat.h"
 #include "Equipment/InventoryComponent.h"
 #include "PikeHunterCharacter.h"
 #include "Camera/PlayerCameraManager.h"
@@ -13,6 +16,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Kismet/GameplayStatics.h"
@@ -194,6 +198,57 @@ void UFishingLineComponent::SetVisualSlack(float InSlack01, float DurationSec)
 	VisualSlackTimeLeft = FMath::Max(0.f, DurationSec);
 }
 
+bool UFishingLineComponent::GetWaterSurfaceEntry(FVector& OutEntry) const
+{
+	OutEntry = FVector::ZeroVector;
+	if (!bLineVisible)
+	{
+		return false;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	float SurfaceZ = CachedLureLocation.Z;
+	bool bHaveSurface = false;
+	for (TActorIterator<AFishingWater> It(World); It; ++It)
+	{
+		if (AFishingWater* Water = *It)
+		{
+			SurfaceZ = Water->GetSurfaceWorldZ();
+			bHaveSurface = true;
+			break;
+		}
+	}
+	if (!bHaveSurface)
+	{
+		SurfaceZ = ABoat::ResolveWaterSurfaceZ(World, CachedLureLocation);
+	}
+
+	const FVector Tip = CachedTipLocation;
+	const FVector Lure = CachedLureLocation;
+	const bool bTipAbove = Tip.Z > SurfaceZ + 1.f;
+	const bool bLureBelow = Lure.Z < SurfaceZ + 8.f;
+	if (!bTipAbove || !bLureBelow)
+	{
+		return false;
+	}
+
+	const float Dz = Tip.Z - Lure.Z;
+	if (FMath::Abs(Dz) < KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	const float T = FMath::Clamp((Tip.Z - SurfaceZ) / Dz, 0.f, 1.f);
+	OutEntry = FMath::Lerp(Tip, Lure, T);
+	OutEntry.Z = SurfaceZ;
+	return true;
+}
+
 void UFishingLineComponent::UpdateLineGeometry(
 	const FVector& Tip, const FVector& Lure, float CurveTension, float ColorTension)
 {
@@ -312,6 +367,11 @@ void UFishingLineComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
+	if (GetWorld() && GetWorld()->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
 	if (VisualSlackTimeLeft > 0.f)
 	{
 		VisualSlackTimeLeft = FMath::Max(0.f, VisualSlackTimeLeft - DeltaTime);
@@ -327,8 +387,50 @@ void UFishingLineComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	if (!ResolveEndpoints(Tip, Lure, CurveTension, ColorTension))
 	{
 		SetLineHidden();
+		bHasPrevLureLocForEntry = false;
+		LineEntryRippleCooldown = 0.f;
 		return;
 	}
 
 	UpdateLineGeometry(Tip, Lure, CurveTension, ColorTension);
+
+	// Soft drip at water entry while the lure is being retrieved / moved.
+	float LureSpeed = 0.f;
+	if (bHasPrevLureLocForEntry && DeltaTime > KINDA_SMALL_NUMBER)
+	{
+		LureSpeed = FVector::Dist2D(Lure, PrevLureLocForEntry) / DeltaTime;
+	}
+	PrevLureLocForEntry = Lure;
+	bHasPrevLureLocForEntry = true;
+
+	LineEntryRippleCooldown = FMath::Max(0.f, LineEntryRippleCooldown - DeltaTime);
+
+	float LureMotionCm = LureSpeed;
+	if (const APikeHunterCharacter* CharOwner = Cast<APikeHunterCharacter>(GetOwner()))
+	{
+		if (const UFishingComponent* Fishing = CharOwner->GetFishingComponent())
+		{
+			if (const ALure* Active = Fishing->GetActiveLure())
+			{
+				LureMotionCm = FMath::Max(LureMotionCm, Active->GetEstimatedHorizontalSpeed());
+			}
+		}
+	}
+
+	// Only while retrieving / moving — ignore bob/socket jitter under 40 cm/s.
+	if (LureMotionCm >= 40.f && LineEntryRippleCooldown <= 0.f)
+	{
+		FVector Entry;
+		if (GetWaterSurfaceEntry(Entry))
+		{
+			if (APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner()))
+			{
+				if (UCatchEffectsComponent* Fx = Char->GetCatchEffects())
+				{
+					Fx->SpawnSurfaceRipple(Entry, 8.f, 0.7f);
+					LineEntryRippleCooldown = FMath::FRandRange(0.4f, 0.7f);
+				}
+			}
+		}
+	}
 }

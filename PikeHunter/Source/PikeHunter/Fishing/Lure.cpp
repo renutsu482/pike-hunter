@@ -204,31 +204,73 @@ void ALure::UpdateCosmeticTipBlend(float DeltaSeconds)
 	}
 }
 
+void ALure::ResolveSinkParams(float& OutRateCm, float& OutMaxDepthCm, bool& OutHeavy) const
+{
+	switch (MeshKind)
+	{
+	case ELureMeshKind::Jerkbait:
+		OutRateCm = 40.f;
+		OutMaxDepthCm = 55.f;
+		OutHeavy = true;
+		break;
+	case ELureMeshKind::Spoon:
+		OutRateCm = 28.f;
+		OutMaxDepthCm = 40.f;
+		OutHeavy = true;
+		break;
+	case ELureMeshKind::Float:
+	default:
+		OutRateCm = 15.f;
+		OutMaxDepthCm = 18.f;
+		OutHeavy = false;
+		break;
+	}
+}
+
 void ALure::PlayLocalWaterEnterFx(float EntrySpeedCm)
 {
 	LastWaterEntrySpeed = EntrySpeedCm;
+
+	UWorld* World = GetWorld();
+	if (World && World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
 	APikeHunterCharacter* Caster = Cast<APikeHunterCharacter>(GetOwner());
 	if (!Caster)
 	{
 		Caster = Cast<APikeHunterCharacter>(GetInstigator());
 	}
 	UCatchEffectsComponent* Fx = Caster ? Caster->GetCatchEffects() : nullptr;
-	if (!Fx)
+
+	bool bHeavy = false;
+	ResolveSinkParams(SinkRateCm, SinkMaxDepthCm, bHeavy);
+	SinkDepthTarget = SinkMaxDepthCm;
+	SinkDepthCurrent = 0.f;
+
+	const int32 Rings = bHeavy ? 2 : 1;
+	const int32 Drops = bHeavy ? 6 : 3;
+	if (Fx)
 	{
-		return;
+		Fx->SpawnSplashBurst(GetActorLocation(), Rings, Drops);
 	}
 
-	const float Speed01 = FMath::Clamp((EntrySpeedCm - 400.f) / 1600.f, 0.f, 1.f);
-	const int32 Rings = FMath::RoundToInt(FMath::Lerp(1.f, 3.f, Speed01));
-	const int32 Drops = FMath::RoundToInt(FMath::Lerp(4.f, 14.f, Speed01));
-	Fx->SpawnSplashBurst(GetActorLocation(), Rings, Drops);
-	Fx->SpawnSurfaceRipple(GetActorLocation(), 60.f, 2.5f);
+	// Soft plop only (volume ≤ 0.5). Authority path also calls this; OnRep uses same helper.
+	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(World))
+	{
+		Audio->PlayAt(EPikeSound::SplashLure, GetActorLocation(), 0.4f, 1.f);
+	}
 
 	// Entry dip 3–5 cm, spring back ~0.7 s (VisualMesh / orientation Z only).
+	const float Speed01 = FMath::Clamp((EntrySpeedCm - 400.f) / 1600.f, 0.f, 1.f);
 	EntryDipOffsetZ = -FMath::Lerp(3.f, 5.f, Speed01);
 	EntryDipVelZ = 0.f;
 	bEntryDipActive = true;
-	SurfaceRippleCooldown = 3.f;
+	SurfaceRippleCooldown = FMath::FRandRange(4.5f, 5.5f);
+	WakeCooldown = 0.f;
+	bHasPrevWaterLoc = false;
+	EstimatedHorizSpeed = 0.f;
 }
 
 void ALure::OnRep_LureVisualId()
@@ -265,6 +307,12 @@ void ALure::Launch(const FVector& InVelocity, float InGravityScale, AActor* InCa
 	bTipBlendActive = false;
 	bTipBlendStarted = false;
 	TipBlendElapsed = 0.f;
+	SinkDepthCurrent = 0.f;
+	SinkDepthTarget = 0.f;
+	bHasPrevWaterLoc = false;
+	EstimatedHorizSpeed = 0.f;
+	WakeCooldown = 0.f;
+	WobblePhase = 0.f;
 	if (VisualMesh)
 	{
 		VisualMesh->SetRelativeLocation(FVector::ZeroVector);
@@ -320,10 +368,6 @@ void ALure::EnterWater(AFishingWater* Water)
 	OnLureEnteredWater.Broadcast();
 
 	// Authority path (OnRep does not fire on the server / listen-server owner).
-	if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
-	{
-		Audio->PlayAt(EPikeSound::SplashLure, NewLocation, 1.f, 1.f);
-	}
 	PlayLocalWaterEnterFx(EntrySpeed);
 }
 
@@ -383,6 +427,27 @@ void ALure::UpdateVisualOrientation(float DeltaSeconds)
 	WaterBobTime += DeltaSeconds;
 	const float Wave = FMath::Sin(WaterBobTime * 2.f * PI * 0.4f);
 
+	// Horizontal speed first so sink rise / wake see this frame's motion.
+	{
+		const FVector LocNow = GetActorLocation();
+		if (bHasPrevWaterLoc && DeltaSeconds > KINDA_SMALL_NUMBER)
+		{
+			const FVector Delta = LocNow - PrevWaterLoc;
+			EstimatedHorizSpeed = FVector(Delta.X, Delta.Y, 0.f).Size() / DeltaSeconds;
+			FVector Dir(Delta.X, Delta.Y, 0.f);
+			if (Dir.Normalize())
+			{
+				EstimatedMoveDir = Dir;
+			}
+		}
+		else
+		{
+			EstimatedHorizSpeed = 0.f;
+		}
+		PrevWaterLoc = LocNow;
+		bHasPrevWaterLoc = true;
+	}
+
 	// Entry dip spring (cosmetic Z only; WaterSurfaceZ / BiteBaseLocation unchanged).
 	if (bEntryDipActive && !bBiting)
 	{
@@ -397,6 +462,23 @@ void ALure::UpdateVisualOrientation(float DeltaSeconds)
 			EntryDipOffsetZ = 0.f;
 			EntryDipVelZ = 0.f;
 			bEntryDipActive = false;
+		}
+	}
+
+	// Ease sink depth (VisualMesh only). Rise when retrieving (horizontal motion).
+	{
+		bool bHeavy = false;
+		ResolveSinkParams(SinkRateCm, SinkMaxDepthCm, bHeavy);
+		const bool bRetrieving = EstimatedHorizSpeed >= 30.f;
+		SinkDepthTarget = bRetrieving ? 0.f : (bBiting ? 0.f : SinkMaxDepthCm);
+		const float Rate = bRetrieving ? SinkRateCm * 1.6f : SinkRateCm;
+		if (SinkDepthCurrent < SinkDepthTarget)
+		{
+			SinkDepthCurrent = FMath::Min(SinkDepthTarget, SinkDepthCurrent + Rate * DeltaSeconds);
+		}
+		else if (SinkDepthCurrent > SinkDepthTarget)
+		{
+			SinkDepthCurrent = FMath::Max(SinkDepthTarget, SinkDepthCurrent - Rate * DeltaSeconds);
 		}
 	}
 
@@ -438,30 +520,79 @@ void ALure::UpdateVisualOrientation(float DeltaSeconds)
 		Rot.Pitch += FMath::Sin(TimeSeconds * 18.f) * 8.f;
 	}
 
+	// Retrieve wobble: yaw ±8°, 3–6 Hz by speed; spoon/jerkbait more pronounced.
+	if (!bBiting && EstimatedHorizSpeed > 1.f)
+	{
+		const float Speed01 = FMath::Clamp(EstimatedHorizSpeed / 180.f, 0.f, 1.f);
+		const float Hz = FMath::Lerp(3.f, 6.f, Speed01);
+		const float Amp = 8.f * Speed01 * ((MeshKind == ELureMeshKind::Spoon || MeshKind == ELureMeshKind::Jerkbait) ? 1.35f : 1.f);
+		WobblePhase += DeltaSeconds * Hz * 2.f * PI;
+		Rot.Yaw += FMath::Sin(WobblePhase) * Amp;
+	}
+	else
+	{
+		WobblePhase = 0.f;
+	}
+
 	if (HasAuthority())
 	{
 		SetActorLocation(Loc, false, nullptr, ETeleportType::TeleportPhysics);
 	}
 	SetActorRotation(Rot);
 
-	// Entry dip is VisualMesh-only so WaterSurfaceZ / BiteBaseLocation / server pose stay put.
+	// Entry dip + sink are VisualMesh-only so WaterSurfaceZ / BiteBaseLocation / server pose stay put.
 	if (VisualMesh && !bTipBlendActive)
 	{
 		const float DipZ = (!bBiting && bEntryDipActive) ? EntryDipOffsetZ : 0.f;
-		VisualMesh->SetRelativeLocation(FVector(0.f, 0.f, DipZ));
+		VisualMesh->SetRelativeLocation(FVector(0.f, 0.f, DipZ - SinkDepthCurrent));
 	}
 
-	// Soft idle ripple while floating (~every 3 s).
-	SurfaceRippleCooldown -= DeltaSeconds;
-	if (SurfaceRippleCooldown <= 0.f && !bBiting)
+	UpdateWaterMotionFx(DeltaSeconds);
+}
+
+void ALure::UpdateWaterMotionFx(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	if (!World || World->GetNetMode() == NM_DedicatedServer || !bInWater)
 	{
-		SurfaceRippleCooldown = 3.f;
-		if (APikeHunterCharacter* Caster = Cast<APikeHunterCharacter>(GetOwner()))
+		return;
+	}
+
+	APikeHunterCharacter* Caster = Cast<APikeHunterCharacter>(GetOwner());
+	if (!Caster)
+	{
+		Caster = Cast<APikeHunterCharacter>(GetInstigator());
+	}
+	UCatchEffectsComponent* Fx = Caster ? Caster->GetCatchEffects() : nullptr;
+	if (!Fx)
+	{
+		return;
+	}
+
+	const FVector Loc = GetActorLocation();
+
+	// Near-surface wake while retrieving (skip when deeply sunk).
+	const bool bNearSurface = SinkDepthCurrent <= FMath::Max(14.f, SinkMaxDepthCm * 0.35f);
+	WakeCooldown = FMath::Max(0.f, WakeCooldown - DeltaSeconds);
+	if (!bBiting && bNearSurface && EstimatedHorizSpeed >= 30.f && WakeCooldown <= 0.f)
+	{
+		Fx->SpawnWakeRipples(Loc, EstimatedMoveDir, EstimatedHorizSpeed);
+		WakeCooldown = 0.25f; // ≤ 4 / s
+	}
+
+	// Calm idle ripple while waiting (~every 5 s, 20 cm).
+	SurfaceRippleCooldown -= DeltaSeconds;
+	if (SurfaceRippleCooldown <= 0.f)
+	{
+		if (!bBiting && EstimatedHorizSpeed < 15.f)
 		{
-			if (UCatchEffectsComponent* Fx = Caster->GetCatchEffects())
-			{
-				Fx->SpawnSurfaceRipple(GetActorLocation(), 36.f, 2.0f);
-			}
+			SurfaceRippleCooldown = 5.f;
+			Fx->SpawnIdleRipple(Loc, 20.f, 1.6f);
+		}
+		else
+		{
+			// Don't dump an idle ripple the instant retrieve stops.
+			SurfaceRippleCooldown = FMath::FRandRange(4.5f, 5.5f);
 		}
 	}
 }
@@ -469,11 +600,6 @@ void ALure::UpdateVisualOrientation(float DeltaSeconds)
 void ALure::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-
-	if (HasAuthority() && bBiting)
-	{
-		// Bite bob driven in UpdateVisualOrientation via bBiting.
-	}
 
 	if (HasAuthority())
 	{
@@ -750,10 +876,6 @@ void ALure::OnRep_bInWater()
 		WaterSurfaceZ = GetActorLocation().Z;
 		WaterBobTime = 0.f;
 		SetActorTickEnabled(true);
-		if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
-		{
-			Audio->PlayAt(EPikeSound::SplashLure, GetActorLocation(), 1.f, 1.f);
-		}
 		// Clients do not have pre-stop velocity; use a mid splash.
 		PlayLocalWaterEnterFx(LastWaterEntrySpeed > 1.f ? LastWaterEntrySpeed : 1100.f);
 	}

@@ -95,6 +95,12 @@ public:
 	/** Last water-entry speed (cm/s) for splash intensity (local). */
 	float GetLastWaterEntrySpeed() const { return LastWaterEntrySpeed; }
 
+	/** Cosmetic sink depth below float pose (VisualMesh only, cm). */
+	float GetCosmeticSinkDepth() const { return SinkDepthCurrent; }
+
+	/** Horizontal speed used for wake / wobble (cm/s, local estimate). */
+	float GetEstimatedHorizontalSpeed() const { return EstimatedHorizSpeed; }
+
 #if !UE_BUILD_SHIPPING
 	/**
 	 * Stage-shot helper: stop physics and freeze at Loc.
@@ -135,6 +141,7 @@ protected:
 	void UpdateVisualOrientation(float DeltaSeconds);
 	void UpdateCosmeticTipBlend(float DeltaSeconds);
 	void PlayLocalWaterEnterFx(float EntrySpeedCm);
+	void UpdateWaterMotionFx(float DeltaSeconds);
 	void UpdateFlightSafety(float DeltaSeconds);
 	void ForceResumeFall(AActor* IgnoreHitActor);
 	AFishingWater* FindWaterForLocation(const FVector& WorldLoc) const;
@@ -142,6 +149,7 @@ protected:
 	static bool ActorOrCompLooksLikeWater(const AActor* Actor, const UPrimitiveComponent* Comp);
 	enum class ELureMeshKind : uint8 { Float, Spoon, Jerkbait };
 	ELureMeshKind ResolveMeshKind() const;
+	void ResolveSinkParams(float& OutRateCm, float& OutMaxDepthCm, bool& OutHeavy) const;
 
 	/** Collision sphere radius (cm). */
 	UPROPERTY(EditDefaultsOnly, Category="Lure", meta=(ClampMin="0.1"))
@@ -188,6 +196,20 @@ protected:
 
 	float LastWaterEntrySpeed = 0.f;
 	float SurfaceRippleCooldown = 0.f;
+
+	/** Cosmetic sink (VisualMesh Z only). */
+	float SinkDepthCurrent = 0.f;
+	float SinkDepthTarget = 0.f;
+	float SinkRateCm = 20.f;
+	float SinkMaxDepthCm = 25.f;
+
+	/** Local XY speed estimate for wake / wobble. */
+	FVector PrevWaterLoc = FVector::ZeroVector;
+	bool bHasPrevWaterLoc = false;
+	float EstimatedHorizSpeed = 0.f;
+	FVector EstimatedMoveDir = FVector::ForwardVector;
+	float WakeCooldown = 0.f;
+	float WobblePhase = 0.f;
 
 	/** Seconds the lure has been nearly still high above ground (authority, in-flight). */
 	float HangAirSeconds = 0.f;

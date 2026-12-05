@@ -40,6 +40,13 @@ public:
 	UFUNCTION(BlueprintPure, Category="Visuals")
 	FVector GetLureAttachWorldLocation() const { return CachedLureLocation; }
 
+	/**
+	 * Where the line crosses the water surface (tip above, lure below), or false if none.
+	 * Local visual helper only — not replicated.
+	 */
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	bool GetWaterSurfaceEntry(FVector& OutEntry) const;
+
 	UFUNCTION(BlueprintPure, Category="Visuals")
 	UInstancedStaticMeshComponent* GetLineMesh() const { return LineISM; }
 
@@ -80,4 +87,9 @@ protected:
 	FVector CachedLureLocation = FVector::ZeroVector;
 	float VisualSlack01 = 0.f;
 	float VisualSlackTimeLeft = 0.f;
+
+	/** Local line-entry drip cooldown while lure is moving. */
+	float LineEntryRippleCooldown = 0.f;
+	FVector PrevLureLocForEntry = FVector::ZeroVector;
+	bool bHasPrevLureLocForEntry = false;
 };
