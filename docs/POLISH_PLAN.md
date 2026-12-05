@@ -77,7 +77,8 @@ Kural: sunucu yetkili mantık ve mod 3 değişmezi (`Landed 39.0 sn`, `+21 coins
 - **14.8 (bitti, `ed5ab05`, 2026-12-05):** Türkçe/İngilizce dil desteği: GatherText hattı (`Tools/gather_localization.ps1`), 419 metin çevrildi, Ayarlar'da Dil satırı, `pike.lang tr|en`. Mod 69 LOCALIZATION OK. 48 ekran görüntüsü Türkçe modda da taşmasız (`ui=uiOK`). Not: `pike.lang` test sonrası kullanıcı ayarında `Culture=tr` bırakabilir (ben sildim).
 - **Geniş regresyon (2026-12-05, 14.8 sonrası):** modlar 3, 51–59, 61–69 hepsi OK (60 Cursor'da OK). FPS (GTX 1660 Ti, lake_01 1080p): ayar yokken 9.5 ms (~105 FPS); ilk açılış varsayılanı Yüksek (sg=2) 11.65 ms (~86 FPS); Epik (sg=3) 12.4 ms (~80 FPS). Hepsi 60 FPS üstü. Çimen uç rengi limon yeşilinden doğal yeşile çekildi.
 - **14.9 (bitti, `fab2506`, 2026-12-05):** Yem/misina su etkileşimi: suya düşüş splash, yumuşak batma, toplarken V iz, yem salınımı, misina su girişi halkaları, sakin bekleme halkası. Mod 70 LUREWATER OK; mod 3 `Landed 59.3 sn`; FPS 11.7 ms (Yüksek varsayılan, değişmedi).
-- **Kalan fikirler:** ışık/sis/gölge ayarı, ağaç rüzgârı, Steam yapılandırması (AppID gerekir).
+- **Ağaç rüzgârı:** kontrol edildi, ladin paketinin kendi rüzgâr animasyonu zaten var (`PN_WindAnimation`, MPC `PN_WindParameters` WindStrength=1) → ek iş yok. Steam adımları `docs/STEAM_SETUP.md` içinde (AppID Recep'ten gelmeli).
+- **Kalan fikirler:** ışık/sis/gölge ince ayarı, balık modelleri/animasyon, ses (çok hafif dalga) kontrolü, kol modeli.
 - **14.3 (eski plan):** balık davranışı: yaklaşma/sıçrama/direnç animasyonu ve kuyruk suyu sıçratması, mücadelede olta/ellerin yük tepkisi, balığı çekerken su köpüğü.
 - **14.4:** dünya: rüzgârla ağaç/ot sallanması, su kenarında ıslak iz, gün ışığı/sis/gölge kalitesi, gölge ve yansıma ayarları (Lumen kapalı bütçesiyle), kuş/böcek sesleri.
 - **14.5:** malzeme/asset gözden geçirme: olta/makara/yem/el modelleri PBR, kayıp kenar yumuşatma, LOD.
