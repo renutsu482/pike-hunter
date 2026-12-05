@@ -87,8 +87,12 @@ def build_handle():
     return b, [("Reel", (rx, 0.0, rz)), ("SegStart", (HANDLE_LEN, 0.0, 0.0))]
 
 
-def build_crank():
-    """Rotating part of the baitcaster, centred on the spool axis (rotate around local Y): spool + line, gold star drag, crank arm + knob."""
+HANDLE_AXLE = (-1.6, 0.0, -1.9)      # crank axle position relative to the spool centre (the "Reel" socket); the crank mesh is attached with this offset
+
+
+def build_spool():
+    """Spool part of the baitcaster, centred on the spool axis (rotate around local Y): spool + line layer + dark spokes.
+    It spins freely during the cast (line pays out) and with the handle (gear ratio) while reeling."""
     b = fa.Builder()
     cyl_y(b, 0.0, -1.6, 1.6, 0.0, 1.9, (0.88, 0.89, 0.92, 0.5))                                         # spool
     cyl_y(b, 0.0, -1.5, 1.5, 0.0, 1.78, (0.90, 0.92, 0.94))                                             # line layer
@@ -97,16 +101,23 @@ def build_crank():
         for y in (-1.63, 1.63):
             swept_tube(b, [(math.cos(a) * 0.4, y, math.sin(a) * 0.4), (math.cos(a) * 1.75, y, math.sin(a) * 1.75)], 0.13, (0.10, 0.10, 0.12), n=5)
             swept_tube(b, [(-math.cos(a) * 0.4, y, -math.sin(a) * 0.4), (-math.cos(a) * 1.75, y, -math.sin(a) * 1.75)], 0.13, (0.10, 0.10, 0.12), n=5)
+    return b, [("Axis", (0.0, 0.0, 0.0))]
+
+
+def build_crank():
+    """Handle part (gold star drag + crank arm + power knob), centred on the HANDLE AXLE (rotate around local Y).
+    Attach it at the Reel socket with a relative offset of HANDLE_AXLE (-1.6, 0, -1.9) cm. Only turns when the player reels."""
+    b = fa.Builder()
     star = []
     for k in range(20):
         a = 2 * math.pi * k / 20
         rad = 1.55 if k % 2 == 0 else 1.15
-        star.append(((-1.6 + math.cos(a) * rad, 3.5, -1.9 + math.sin(a) * rad), GOLD))
+        star.append(((math.cos(a) * rad, 3.5, math.sin(a) * rad), GOLD))
     star_back = [((p[0], 3.0, p[2]), c) for (p, c) in star]
     b.loft([star_back, star])
-    swept_tube(b, [(-1.6, 3.1, -1.9), (-1.6, 4.4, -1.9), (-5.0, 4.4, -5.8)], 0.42, STEEL, n=8)          # crank arm
-    cyl_y(b, -5.0, 4.4, 6.9, -5.8, 0.85, (0.04, 0.04, 0.045))                                           # power knob
-    return b, [("Axis", (0.0, 0.0, 0.0))]
+    swept_tube(b, [(0.0, 3.1, 0.0), (0.0, 4.4, 0.0), (-3.4, 4.4, -3.9)], 0.42, STEEL, n=8)              # crank arm
+    cyl_y(b, -3.4, 4.4, 6.9, -3.9, 0.85, (0.04, 0.04, 0.045))                                           # power knob
+    return b, [("Axle", (0.0, 0.0, 0.0))]
 
 
 def build_segment(i):
@@ -132,6 +143,8 @@ def main():
         mat = fa.build_material()
     b, s = build_handle()
     fa.to_static_mesh(b, fa.OUT, "SM_Rod_Handle", mat, s)
+    b, s = build_spool()
+    fa.to_static_mesh(b, fa.OUT, "SM_Rod_ReelSpool", mat, s)
     b, s = build_crank()
     fa.to_static_mesh(b, fa.OUT, "SM_Rod_ReelCrank", mat, s)
     for i in range(SEGMENTS):
