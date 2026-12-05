@@ -35,6 +35,7 @@
 #include "Fishing/UnderwaterView.h"
 #include "Menu/MainMenuWidget.h"
 #include "Menu/PikeGraphicsSettings.h"
+#include "Menu/PikeLanguageSettings.h"
 #include "PikeHunterCharacter.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerInput.h"
@@ -8237,8 +8238,8 @@ void UFishingComponent::AutoTest_RunCatchCard()
 	// --- Quest toast queue (two toasts sequential) ---
 	if (UProfileHUDWidget* Hud = Profile->GetLocalProfileHUD())
 	{
-		Hud->EnqueueQuestToast(FText::FromString(TEXT("Catch 3 pike")), 120, 0);
-		Hud->EnqueueQuestToast(FText::FromString(TEXT("Release one")), 0, 40);
+		Hud->EnqueueQuestToast(NSLOCTEXT("PikeUI", "QuestToastDemo", "Catch 3 pike"), 120, 0);
+		Hud->EnqueueQuestToast(NSLOCTEXT("PikeUI", "QuestToastRelease", "Release one"), 0, 40);
 		if (Hud->GetQuestToastQueueCount() < 2)
 		{
 			Fail(TEXT("quest toast queue expected 2"));
@@ -9800,6 +9801,24 @@ void UFishingComponent::AutoTest_TickFishBehavior(float DeltaTime)
 		FailAndDone(TEXT("bad fish behavior phase"));
 		return;
 	}
+}
+
+void UFishingComponent::AutoTest_RunLocalization()
+{
+	FString FailReason;
+	int32 Translated = 0;
+	int32 Missing = 0;
+	const bool bOk = FPikeLanguageSettings::AutoTest_Localization(FailReason, Translated, Missing);
+	if (bOk)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: LOCALIZATION OK (translated=%d missing=%d)"), Translated, Missing);
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LOCALIZATION FAIL %s"), *FailReason);
+	}
+	bAutoTestFinished = true;
+	UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 }
 
 void UFishingComponent::AutoTest_RunGraphics()
@@ -12347,7 +12366,7 @@ void UFishingComponent::AutoTest_RunEvents()
 		{
 			FCaughtFish Fish;
 			Fish.SpeciesId = Pike;
-			Fish.SpeciesName = FText::FromString(TEXT("Northern Pike"));
+			Fish.SpeciesName = NSLOCTEXT("FishData", "NorthernPike", "Northern Pike");
 			Fish.LengthCm = 70.f;
 			Fish.WeightKg = 2.0f;
 			Fish.Rarity = EFishRarity::Common;
@@ -15126,6 +15145,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		const int32 AutoTestMode = CVarFishingAutoTest.GetValueOnGameThread();
 		if (AutoTestMode > 0)
 		{
+			// Keep regression string checks English regardless of user language pref.
+			// Mode 69 temporarily switches cultures itself, then restores en.
+			static bool bForcedEn = false;
+			if (!bForcedEn && AutoTestMode != 69)
+			{
+				bForcedEn = true;
+				FPikeLanguageSettings::ForceEnglishForAutotest();
+			}
+
 			UWorld* World = GetWorld();
 			const double WorldTime = World ? World->GetTimeSeconds() : 0.0;
 
@@ -15741,6 +15769,15 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					bAutoTestGraphicsQueued = true;
 					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running graphics settings checks"));
 					AutoTest_RunGraphics();
+				}
+			}
+			else if (AutoTestMode == 69)
+			{
+				if (WorldTime >= 1.0 && !bAutoTestLocalizationQueued)
+				{
+					bAutoTestLocalizationQueued = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running localization checks"));
+					AutoTest_RunLocalization();
 				}
 			}
 			else

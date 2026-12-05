@@ -53,6 +53,9 @@ public:
 
 	// Stage-shot controls. These never write a real save or create a real session.
 	void ForceScreen(EMainMenuScreen InScreen);
+	EMainMenuScreen GetCurrentScreen() const { return CurrentScreen; }
+	/** Rebuild current screen after culture change so NSLOCTEXT labels refresh. */
+	void RefreshAfterLanguageChange();
 	void ForceSimulatedSave(bool bHasSave, int32 Level = 1, int32 Money = 0, FName LakeId = FName(TEXT("lake_01")));
 	void ForceFakeSessions(const TArray<FPikeSessionInfo>& InSessions);
 	void ForceLobbySlots(const TArray<FLobbySlot>& InSlots, bool bLocalHost = true,

@@ -644,6 +644,9 @@ protected:
 	/** Auto-test mode 68: graphics settings round-trip + settings widget build. */
 	void AutoTest_RunGraphics();
 
+	/** Auto-test mode 69: English/Turkish localization + GameUserSettings culture. */
+	void AutoTest_RunLocalization();
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -848,6 +851,7 @@ protected:
 	bool bAutoTestWalkFeelBrakeChecked = false;
 	bool bAutoTestFishBehaviorQueued = false;
 	bool bAutoTestGraphicsQueued = false;
+	bool bAutoTestLocalizationQueued = false;
 	int32 AutoTestFishBehaviorPhase = 0;
 	double AutoTestFishBehaviorPhaseStart = 0.0;
 	TWeakObjectPtr<AFishApproachVisual> AutoTestFishBehaviorApproach;

@@ -1,0 +1,3298 @@
+﻿# PikeHunter English translation.
+# Fill out your copyright notice in the Description page of Project Settings.
+# 
+msgid ""
+msgstr ""
+"Project-Id-Version: PikeHunter\n"
+"POT-Creation-Date: 2026-12-05 06:07\n"
+"PO-Revision-Date: 2026-12-05 06:07\n"
+"Language-Team: \n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. Key:	ReturnToDock
+#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(321)
+#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(321)
+msgctxt "Boat,ReturnToDock"
+msgid "Return to the dock to get off"
+msgstr "Return to the dock to get off"
+
+#. Key:	EquipBoatFirst
+#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(333)
+#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(333)
+msgctxt "Boat,EquipBoatFirst"
+msgid "Equip a boat in the shop first"
+msgstr "Equip a boat in the shop first"
+
+#. Key:	GoToDock
+#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(342)
+#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(342)
+msgctxt "Boat,GoToDock"
+msgid "Go to a dock to board"
+msgstr "Go to a dock to board"
+
+#. Key:	TierBronze
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(155)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(155)
+msgctxt "EventCatalog,TierBronze"
+msgid "Bronze"
+msgstr "Bronze"
+
+#. Key:	TierSilver
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(157)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(157)
+msgctxt "EventCatalog,TierSilver"
+msgid "Silver"
+msgstr "Silver"
+
+#. Key:	TierGold
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(159)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(159)
+msgctxt "EventCatalog,TierGold"
+msgid "Gold"
+msgstr "Gold"
+
+#. Key:	TierLegend
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(161)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(161)
+msgctxt "EventCatalog,TierLegend"
+msgid "Legend"
+msgstr "Legend"
+
+#. Key:	TierNone
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(163)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(163)
+msgctxt "EventCatalog,TierNone"
+msgid "None"
+msgstr "None"
+
+#. Key:	WPikeGiantsTitle
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(41)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(41)
+msgctxt "EventCatalog,WPikeGiantsTitle"
+msgid "Pike Giants"
+msgstr "Pike Giants"
+
+#. Key:	WPikeGiantsDesc
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(42)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(42)
+msgctxt "EventCatalog,WPikeGiantsDesc"
+msgid "Catch 3 pike at least 80 cm."
+msgstr "Catch 3 pike at least 80 cm."
+
+#. Key:	WCarpWeekTitle
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(46)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(46)
+msgctxt "EventCatalog,WCarpWeekTitle"
+msgid "Carp Week"
+msgstr "Carp Week"
+
+#. Key:	WCarpWeekDesc
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(47)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(47)
+msgctxt "EventCatalog,WCarpWeekDesc"
+msgid "Catch 5 carp."
+msgstr "Catch 5 carp."
+
+#. Key:	WZanderRunTitle
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(51)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(51)
+msgctxt "EventCatalog,WZanderRunTitle"
+msgid "Zander Run"
+msgstr "Zander Run"
+
+#. Key:	WZanderRunDesc
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(52)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(52)
+msgctxt "EventCatalog,WZanderRunDesc"
+msgid "Catch 4 zander at least 55 cm."
+msgstr "Catch 4 zander at least 55 cm."
+
+#. Key:	WTotalLengthTitle
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(56)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(56)
+msgctxt "EventCatalog,WTotalLengthTitle"
+msgid "Length Challenge"
+msgstr "Length Challenge"
+
+#. Key:	WTotalLengthDesc
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(57)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(57)
+msgctxt "EventCatalog,WTotalLengthDesc"
+msgid "Catch 600 cm total length (any species)."
+msgstr "Catch 600 cm total length (any species)."
+
+#. Key:	WDeepZoneTitle
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(61)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(61)
+msgctxt "EventCatalog,WDeepZoneTitle"
+msgid "Deep Water"
+msgstr "Deep Water"
+
+#. Key:	WDeepZoneDesc
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(62)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(62)
+msgctxt "EventCatalog,WDeepZoneDesc"
+msgid "Catch 3 fish in an offshore zone."
+msgstr "Catch 3 fish in an offshore zone."
+
+#. Key:	WPerchPartyTitle
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(66)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(66)
+msgctxt "EventCatalog,WPerchPartyTitle"
+msgid "Perch Party"
+msgstr "Perch Party"
+
+#. Key:	WPerchPartyDesc
+#. SourceLocation:	Source/PikeHunter/Competition/EventCatalog.cpp(67)
+#: Source/PikeHunter/Competition/EventCatalog.cpp(67)
+msgctxt "EventCatalog,WPerchPartyDesc"
+msgid "Catch 8 European Perch."
+msgstr "Catch 8 European Perch."
+
+#. Key:	SeasonReward
+#. SourceLocation:	Source/PikeHunter/Competition/EventComponent.cpp(252)
+#: Source/PikeHunter/Competition/EventComponent.cpp(252)
+msgctxt "Event,SeasonReward"
+msgid "Season reward: {0}, +{1} coins"
+msgstr "Season reward: {0}, +{1} coins"
+
+#. Key:	WeeklyComplete
+#. SourceLocation:	Source/PikeHunter/Competition/EventComponent.cpp(385)
+#: Source/PikeHunter/Competition/EventComponent.cpp(385)
+msgctxt "Event,WeeklyComplete"
+msgid "Weekly challenge complete! +{0} season points"
+msgstr "Weekly challenge complete! +{0} season points"
+
+#. Key:	LineBraidName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(100)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(100)
+msgctxt "Equipment,LineBraidName"
+msgid "16 kg Braid"
+msgstr "16 kg Braid"
+
+#. Key:	LineBraidDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(101)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(101)
+msgctxt "Equipment,LineBraidDesc"
+msgid "Stronger braid that reaches farther from the shore."
+msgstr "Stronger braid that reaches farther from the shore."
+
+#. Key:	LineFluoroName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(109)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(109)
+msgctxt "Equipment,LineFluoroName"
+msgid "22 kg Fluoro Braid"
+msgstr "22 kg Fluoro Braid"
+
+#. Key:	LineFluoroDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(110)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(110)
+msgctxt "Equipment,LineFluoroDesc"
+msgid "Heavy fluoro braid for big fish and long casts."
+msgstr "Heavy fluoro braid for big fish and long casts."
+
+#. Key:	LureSpoonName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(123)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(123)
+msgctxt "Equipment,LureSpoonName"
+msgid "Spoon"
+msgstr "Spoon"
+
+#. Key:	LureSpoonDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(124)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(124)
+msgctxt "Equipment,LureSpoonDesc"
+msgid "Classic spoon lure with no size bias."
+msgstr "Classic spoon lure with no size bias."
+
+#. Key:	LureJerkbaitName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(137)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(137)
+msgctxt "Equipment,LureJerkbaitName"
+msgid "Jerkbait"
+msgstr "Jerkbait"
+
+#. Key:	LureJerkbaitDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(138)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(138)
+msgctxt "Equipment,LureJerkbaitDesc"
+msgid "Attracts bites sooner and slightly larger fish."
+msgstr "Attracts bites sooner and slightly larger fish."
+
+#. Key:	LureSwimbaitName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(151)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(151)
+msgctxt "Equipment,LureSwimbaitName"
+msgid "Big Swimbait"
+msgstr "Big Swimbait"
+
+#. Key:	LureSwimbaitDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(152)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(152)
+msgctxt "Equipment,LureSwimbaitDesc"
+msgid "Slower wait but a strong bias toward bigger fish."
+msgstr "Slower wait but a strong bias toward bigger fish."
+
+#. Key:	BaitWormName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(165)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(165)
+msgctxt "Equipment,BaitWormName"
+msgid "Worm Rig"
+msgstr "Worm Rig"
+
+#. Key:	BaitWormDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(166)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(166)
+msgctxt "Equipment,BaitWormDesc"
+msgid "Natural worm bait favored by perch and carp."
+msgstr "Natural worm bait favored by perch and carp."
+
+#. Key:	BaitBoilieName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(179)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(179)
+msgctxt "Equipment,BaitBoilieName"
+msgid "Carp Boilie"
+msgstr "Carp Boilie"
+
+#. Key:	BaitBoilieDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(180)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(180)
+msgctxt "Equipment,BaitBoilieDesc"
+msgid "Sweet boilie that carp love; bites come later."
+msgstr "Sweet boilie that carp love; bites come later."
+
+#. Key:	BaitDeadfishName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(193)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(193)
+msgctxt "Equipment,BaitDeadfishName"
+msgid "Dead Bait"
+msgstr "Dead Bait"
+
+#. Key:	BaitDeadfishDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(194)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(194)
+msgctxt "Equipment,BaitDeadfishDesc"
+msgid "Dead bait for big catfish and predators."
+msgstr "Dead bait for big catfish and predators."
+
+#. Key:	LeaderMonoName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(201)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(201)
+msgctxt "Equipment,LeaderMonoName"
+msgid "Mono Leader"
+msgstr "Mono Leader"
+
+#. Key:	LeaderMonoDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(202)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(202)
+msgctxt "Equipment,LeaderMonoDesc"
+msgid "Basic mono leader. Pike teeth can cut it."
+msgstr "Basic mono leader. Pike teeth can cut it."
+
+#. Key:	LeaderFluoroName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(210)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(210)
+msgctxt "Equipment,LeaderFluoroName"
+msgid "Fluorocarbon Leader"
+msgstr "Fluorocarbon Leader"
+
+#. Key:	LeaderFluoroDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(211)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(211)
+msgctxt "Equipment,LeaderFluoroDesc"
+msgid "Nearly invisible; some tooth resistance."
+msgstr "Nearly invisible; some tooth resistance."
+
+#. Key:	LeaderSteelName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(219)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(219)
+msgctxt "Equipment,LeaderSteelName"
+msgid "Steel Leader"
+msgstr "Steel Leader"
+
+#. Key:	LeaderSteelDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(220)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(220)
+msgctxt "Equipment,LeaderSteelDesc"
+msgid "Wire leader stops bite-offs but spooks fish."
+msgstr "Wire leader stops bite-offs but spooks fish."
+
+#. Key:	BoatNoneName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(226)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(226)
+msgctxt "Equipment,BoatNoneName"
+msgid "On Foot"
+msgstr "On Foot"
+
+#. Key:	BoatNoneDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(227)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(227)
+msgctxt "Equipment,BoatNoneDesc"
+msgid "No boat. Fish from the shore."
+msgstr "No boat. Fish from the shore."
+
+#. Key:	BoatRowboatName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(231)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(231)
+msgctxt "Equipment,BoatRowboatName"
+msgid "Rowboat"
+msgstr "Rowboat"
+
+#. Key:	BoatRowboatDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(232)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(232)
+msgctxt "Equipment,BoatRowboatDesc"
+msgid "Slow and quiet. Reaches the middle of small lakes."
+msgstr "Slow and quiet. Reaches the middle of small lakes."
+
+#. Key:	BoatMotorName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(236)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(236)
+msgctxt "Equipment,BoatMotorName"
+msgid "Motor Boat"
+msgstr "Motor Boat"
+
+#. Key:	BoatMotorDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(237)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(237)
+msgctxt "Equipment,BoatMotorDesc"
+msgid "Fast. Opens the deeper parts of every lake."
+msgstr "Fast. Opens the deeper parts of every lake."
+
+#. Key:	BoatCruiserName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(241)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(241)
+msgctxt "Equipment,BoatCruiserName"
+msgid "Cruiser"
+msgstr "Cruiser"
+
+#. Key:	BoatCruiserDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(242)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(242)
+msgctxt "Equipment,BoatCruiserDesc"
+msgid "Big and stable. The deep lake's best spots."
+msgstr "Big and stable. The deep lake's best spots."
+
+#. Key:	RodStarterName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(36)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(36)
+msgctxt "Equipment,RodStarterName"
+msgid "Starter Rod"
+msgstr "Starter Rod"
+
+#. Key:	RodStarterDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(37)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(37)
+msgctxt "Equipment,RodStarterDesc"
+msgid "A basic rod that gets the job done."
+msgstr "A basic rod that gets the job done."
+
+#. Key:	RodTrailName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(45)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(45)
+msgctxt "Equipment,RodTrailName"
+msgid "Trail Rod"
+msgstr "Trail Rod"
+
+#. Key:	RodTrailDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(46)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(46)
+msgctxt "Equipment,RodTrailDesc"
+msgid "Casts farther and gives you more time to react."
+msgstr "Casts farther and gives you more time to react."
+
+#. Key:	RodProName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(54)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(54)
+msgctxt "Equipment,RodProName"
+msgid "Pro Rod"
+msgstr "Pro Rod"
+
+#. Key:	RodProDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(55)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(55)
+msgctxt "Equipment,RodProDesc"
+msgid "A pro rod for long casts and a wider bite window."
+msgstr "A pro rod for long casts and a wider bite window."
+
+#. Key:	ReelStarterName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(61)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(61)
+msgctxt "Equipment,ReelStarterName"
+msgid "Starter Reel"
+msgstr "Starter Reel"
+
+#. Key:	ReelStarterDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(62)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(62)
+msgctxt "Equipment,ReelStarterDesc"
+msgid "Simple reel with no special bonuses."
+msgstr "Simple reel with no special bonuses."
+
+#. Key:	ReelSmoothName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(72)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(72)
+msgctxt "Equipment,ReelSmoothName"
+msgid "Smooth Reel"
+msgstr "Smooth Reel"
+
+#. Key:	ReelSmoothDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(73)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(73)
+msgctxt "Equipment,ReelSmoothDesc"
+msgid "Stronger drag and slightly faster retrieve."
+msgstr "Stronger drag and slightly faster retrieve."
+
+#. Key:	ReelProName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(82)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(82)
+msgctxt "Equipment,ReelProName"
+msgid "Pro Reel"
+msgstr "Pro Reel"
+
+#. Key:	ReelProDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(83)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(83)
+msgctxt "Equipment,ReelProDesc"
+msgid "Top-tier drag, speed and pulling power."
+msgstr "Top-tier drag, speed and pulling power."
+
+#. Key:	LineMonoName
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(91)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(91)
+msgctxt "Equipment,LineMonoName"
+msgid "10 kg Mono"
+msgstr "10 kg Mono"
+
+#. Key:	LineMonoDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/EquipmentCatalog.cpp(92)
+#: Source/PikeHunter/Equipment/EquipmentCatalog.cpp(92)
+msgctxt "Equipment,LineMonoDesc"
+msgid "Standard mono line with a 10 kg break strength."
+msgstr "Standard mono line with a 10 kg break strength."
+
+#. Key:	TrophyNothing
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1195)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1195)
+msgctxt "Inventory,TrophyNothing"
+msgid "Nothing to sell"
+msgstr "Nothing to sell"
+
+#. Key:	TrophySellConfirm
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1229)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1229)
+msgctxt "Inventory,TrophySellConfirm"
+msgid "Press Enter again to sell for {0} coins (Backspace cancels)"
+msgstr "Press Enter again to sell for {0} coins (Backspace cancels)"
+
+#. Key:	LakeLevelTooLow
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1266)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1266)
+msgctxt "Inventory,LakeLevelTooLow"
+msgid "Level {0} required"
+msgstr "Level {0} required"
+
+#. Key:	OnlineNoSess
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1281)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1281)
+msgctxt "Inventory,OnlineNoSess"
+msgid "Online unavailable"
+msgstr "Online unavailable"
+
+#. Key:	TourneyBusy
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1297)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1297)
+msgctxt "Inventory,TourneyBusy"
+msgid "Tournament in progress"
+msgstr "Tournament in progress"
+
+#. Key:	TourneyHostOnly
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1308)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1308)
+msgctxt "Inventory,TourneyHostOnly"
+msgid "Host only"
+msgstr "Host only"
+
+#. Key:	TourneyStarting
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1315)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1315)
+msgctxt "Inventory,TourneyStarting"
+msgid "Starting {0} min tournament..."
+msgstr "Starting {0} min tournament..."
+
+#. Key:	OnlineHosting
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1331)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1331)
+msgctxt "Inventory,OnlineHosting"
+msgid "Hosting room..."
+msgstr "Hosting room..."
+
+#. Key:	OnlineFinding
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1337)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1337)
+msgctxt "Inventory,OnlineFinding"
+msgid "Searching..."
+msgstr "Searching..."
+
+#. Key:	OnlineJoinFail
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1344)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1344)
+msgctxt "Inventory,OnlineJoinFail"
+msgid "Cannot join (version or full)"
+msgstr "Cannot join (version or full)"
+
+#. Key:	OnlineJoining
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1347)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1347)
+msgctxt "Inventory,OnlineJoining"
+msgid "Joining..."
+msgstr "Joining..."
+
+#. Key:	TrophySold
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1434)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1434)
+msgctxt "Inventory,TrophySold"
+msgid "Sold trophy for {0} coins"
+msgstr "Sold trophy for {0} coins"
+
+#. Key:	TravelOk
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1621)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1621)
+msgctxt "Inventory,TravelOk"
+msgid "Traveling to {0}..."
+msgstr "Traveling to {0}..."
+
+#. Key:	TravelUnknown
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1625)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1625)
+msgctxt "Inventory,TravelUnknown"
+msgid "Unknown lake"
+msgstr "Unknown lake"
+
+#. Key:	TravelLevel
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1632)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1632)
+msgctxt "Inventory,TravelLevel"
+msgid "Level too low"
+msgstr "Level too low"
+
+#. Key:	TravelMapMissing
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1635)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1635)
+msgctxt "Inventory,TravelMapMissing"
+msgid "Map coming soon"
+msgstr "Map coming soon"
+
+#. Key:	TravelBusy
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1641)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1641)
+msgctxt "Inventory,TravelBusy"
+msgid "Busy"
+msgstr "Busy"
+
+#. Key:	TravelFail
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1644)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1644)
+msgctxt "Inventory,TravelFail"
+msgid "Cannot travel"
+msgstr "Cannot travel"
+
+#. Key:	JournalActivityUnknown
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(225)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(225)
+msgctxt "Inventory,JournalActivityUnknown"
+msgid "???"
+msgstr "???"
+
+#. Key:	AlreadyOwned
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(536)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(536)
+msgctxt "Inventory,AlreadyOwned"
+msgid "Already owned"
+msgstr "Already owned"
+
+#. Key:	LockedFishing
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(690)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(690)
+msgctxt "Inventory,LockedFishing"
+msgid "Inventory locked while fishing"
+msgstr "Inventory locked while fishing"
+
+#. Key:	OnlineLeft
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(776)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(776)
+msgctxt "Inventory,OnlineLeft"
+msgid "Left room"
+msgstr "Left room"
+
+#. Key:	EventsNoLastSeason
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1001)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1001)
+msgctxt "Inventory,EventsNoLastSeason"
+msgid "Last season: none"
+msgstr "Last season: none"
+
+#. Key:	Menu_PageKeysKb
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1247)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1247)
+msgctxt "PikeUI,Menu_PageKeysKb"
+msgid "Q / E"
+msgstr "Q / E"
+
+#. Key:	Menu_SwitchPage
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1248)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1248)
+msgctxt "PikeUI,Menu_SwitchPage"
+msgid "Switch page"
+msgstr "Switch page"
+
+#. Key:	Menu_Brand
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1259)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1259)
+msgctxt "PikeUI,Menu_Brand"
+msgid "PIKE HUNTER"
+msgstr "PIKE HUNTER"
+
+#. Key:	Menu_LvFmt
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1284)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1284)
+msgctxt "PikeUI,Menu_LvFmt"
+msgid "Lv {0}"
+msgstr "Lv {0}"
+
+#. Key:	Menu_PageKeysPad
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1776)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1776)
+msgctxt "PikeUI,Menu_PageKeysPad"
+msgid "LB / RB"
+msgstr "LB / RB"
+
+#. Key:	Menu_KeyMoveKb
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1796)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1796)
+msgctxt "PikeUI,Menu_KeyMoveKb"
+msgid "Arrows"
+msgstr "Arrows"
+
+#. Key:	Menu_KeyMovePad
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1796)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1796)
+msgctxt "PikeUI,Menu_KeyMovePad"
+msgid "D-Pad"
+msgstr "D-Pad"
+
+#. Key:	Menu_KeyConfirmKb
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1797)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1797)
+msgctxt "PikeUI,Menu_KeyConfirmKb"
+msgid "Enter"
+msgstr "Enter"
+
+#. Key:	Menu_KeyConfirmPad
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1797)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1797)
+msgctxt "PikeUI,Menu_KeyConfirmPad"
+msgid "A"
+msgstr "A"
+
+#. Key:	Menu_KeyCloseKb
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1798)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1798)
+msgctxt "PikeUI,Menu_KeyCloseKb"
+msgid "Tab"
+msgstr "Tab"
+
+#. Key:	Menu_KeyClosePad
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1798)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1798)
+msgctxt "PikeUI,Menu_KeyClosePad"
+msgid "B"
+msgstr "B"
+
+#. Key:	Menu_KeyBackKb
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1799)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1799)
+msgctxt "PikeUI,Menu_KeyBackKb"
+msgid "Backspace"
+msgstr "Backspace"
+
+#. Key:	Menu_KeyBackPad
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1799)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1799)
+msgctxt "PikeUI,Menu_KeyBackPad"
+msgid "B"
+msgstr "B"
+
+#. Key:	Menu_ActClose
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1800)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1800)
+msgctxt "PikeUI,Menu_ActClose"
+msgid "Close"
+msgstr "Close"
+
+#. Key:	Menu_ActBrowse
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1805)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1805)
+msgctxt "PikeUI,Menu_ActBrowse"
+msgid "Browse"
+msgstr "Browse"
+
+#. Key:	Menu_ActEquip
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1806)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1806)
+msgctxt "PikeUI,Menu_ActEquip"
+msgid "Equip"
+msgstr "Equip"
+
+#. Key:	Menu_ActBuy
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1811)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1811)
+msgctxt "PikeUI,Menu_ActBuy"
+msgid "Buy"
+msgstr "Buy"
+
+#. Key:	Menu_ActSelect
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1815)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1815)
+msgctxt "PikeUI,Menu_ActSelect"
+msgid "Select"
+msgstr "Select"
+
+#. Key:	Menu_ActTravel
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1816)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1816)
+msgctxt "PikeUI,Menu_ActTravel"
+msgid "Travel"
+msgstr "Travel"
+
+#. Key:	Menu_QuestNote
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1821)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1821)
+msgctxt "PikeUI,Menu_QuestNote"
+msgid "Rewards are automatic"
+msgstr "Rewards are automatic"
+
+#. Key:	Menu_JournalNote
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1826)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1826)
+msgctxt "PikeUI,Menu_JournalNote"
+msgid "Browse species records"
+msgstr "Browse species records"
+
+#. Key:	Menu_ActSellTrophy
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1831)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1831)
+msgctxt "PikeUI,Menu_ActSellTrophy"
+msgid "Sell trophy"
+msgstr "Sell trophy"
+
+#. Key:	Menu_ActOnline
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1836)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1836)
+msgctxt "PikeUI,Menu_ActOnline"
+msgid "Host / find / join / leave"
+msgstr "Host / find / join / leave"
+
+#. Key:	Menu_ActLeaveOrClose
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1837)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1837)
+msgctxt "PikeUI,Menu_ActLeaveOrClose"
+msgid "Leave or close"
+msgstr "Leave or close"
+
+#. Key:	Menu_KeyLRKb
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1840)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1840)
+msgctxt "PikeUI,Menu_KeyLRKb"
+msgid "Left / Right"
+msgstr "Left / Right"
+
+#. Key:	Menu_KeyLRPad
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1840)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1840)
+msgctxt "PikeUI,Menu_KeyLRPad"
+msgid "D-Pad"
+msgstr "D-Pad"
+
+#. Key:	Menu_ActSpecies
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1841)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1841)
+msgctxt "PikeUI,Menu_ActSpecies"
+msgid "Species"
+msgstr "Species"
+
+#. Key:	Menu_BoardsNote
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(1842)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(1842)
+msgctxt "PikeUI,Menu_BoardsNote"
+msgid "Top 10 best verified length"
+msgstr "Top 10 best verified length"
+
+#. Key:	Menu_BadgeEquipped
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2160)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2160)
+msgctxt "PikeUI,Menu_BadgeEquipped"
+msgid "EQUIPPED"
+msgstr "EQUIPPED"
+
+#. Key:	Menu_BadgeOwned
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2164)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2164)
+msgctxt "PikeUI,Menu_BadgeOwned"
+msgid "OWNED"
+msgstr "OWNED"
+
+#. Key:	Menu_BadgeLv
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2168)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2168)
+msgctxt "PikeUI,Menu_BadgeLv"
+msgid "Lv {0}"
+msgstr "Lv {0}"
+
+#. Key:	Menu_ShopEmpty
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2240)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2240)
+msgctxt "PikeUI,Menu_ShopEmpty"
+msgid "Nothing for sale in this category."
+msgstr "Nothing for sale in this category."
+
+#. Key:	EmptyInv
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2241)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2241)
+msgctxt "Inventory,EmptyInv"
+msgid "Nothing here yet. Visit the Shop."
+msgstr "Nothing here yet. Visit the Shop."
+
+#. Key:	Stat_TopSpeed
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2325)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2325)
+msgctxt "PikeUI,Stat_TopSpeed"
+msgid "Top speed"
+msgstr "Top speed"
+
+#. Key:	Stat_Motor
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2334)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2334)
+msgctxt "PikeUI,Stat_Motor"
+msgid "Motor"
+msgstr "Motor"
+
+#. Key:	Menu_No
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2335)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2335)
+msgctxt "PikeUI,Menu_No"
+msgid "no"
+msgstr "no"
+
+#. Key:	Menu_Yes
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2335)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2335)
+msgctxt "PikeUI,Menu_Yes"
+msgid "yes"
+msgstr "yes"
+
+#. Key:	Menu_NoBonuses
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2374)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2374)
+msgctxt "PikeUI,Menu_NoBonuses"
+msgid "No special bonuses"
+msgstr "No special bonuses"
+
+#. Key:	Menu_ActOwned
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2386)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2386)
+msgctxt "PikeUI,Menu_ActOwned"
+msgid "Owned"
+msgstr "Owned"
+
+#. Key:	Menu_ActLvReq
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2392)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2392)
+msgctxt "PikeUI,Menu_ActLvReq"
+msgid "Lv {0} required"
+msgstr "Lv {0} required"
+
+#. Key:	Menu_ActNoCoins
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2398)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2398)
+msgctxt "PikeUI,Menu_ActNoCoins"
+msgid "Not enough coins"
+msgstr "Not enough coins"
+
+#. Key:	Menu_ActBuyPrice
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2404)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2404)
+msgctxt "PikeUI,Menu_ActBuyPrice"
+msgid "Buy  {0}"
+msgstr "Buy  {0}"
+
+#. Key:	Menu_ActEquipped
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2410)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2410)
+msgctxt "PikeUI,Menu_ActEquipped"
+msgid "Equipped"
+msgstr "Equipped"
+
+#. Key:	Menu_StatsHeader
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2445)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2445)
+msgctxt "PikeUI,Menu_StatsHeader"
+msgid "Stats"
+msgstr "Stats"
+
+#. Key:	LakeCurrent
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2491)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2491)
+msgctxt "Inventory,LakeCurrent"
+msgid "CURRENT"
+msgstr "CURRENT"
+
+#. Key:	Menu_LakeLvReq
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2497)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2497)
+msgctxt "PikeUI,Menu_LakeLvReq"
+msgid "Lv {0} required"
+msgstr "Lv {0} required"
+
+#. Key:	LakeMapSoon
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2503)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2503)
+msgctxt "Inventory,LakeMapSoon"
+msgid "Map coming soon"
+msgstr "Map coming soon"
+
+#. Key:	LakeTravel
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2509)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2509)
+msgctxt "Inventory,LakeTravel"
+msgid "Travel"
+msgstr "Travel"
+
+#. Key:	LakeNoSpecies
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2521)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2521)
+msgctxt "Inventory,LakeNoSpecies"
+msgid "No species listed"
+msgstr "No species listed"
+
+#. Key:	LakeDetailDesc
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2584)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2584)
+msgctxt "Inventory,LakeDetailDesc"
+msgid "{0}\nRequired level: {1}"
+msgstr "{0}\nRequired level: {1}"
+
+#. Key:	Menu_LakeSpecies
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2591)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2591)
+msgctxt "PikeUI,Menu_LakeSpecies"
+msgid "Species"
+msgstr "Species"
+
+#. Key:	MapTabs
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2612)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2612)
+msgctxt "Inventory,MapTabs"
+msgid "Select a lake"
+msgstr "Select a lake"
+
+#. Key:	Menu_QuestDone
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2643)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2643)
+msgctxt "PikeUI,Menu_QuestDone"
+msgid "Done"
+msgstr "Done"
+
+#. Key:	Menu_QuestsNone
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2700)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2700)
+msgctxt "PikeUI,Menu_QuestsNone"
+msgid "Nothing here right now."
+msgstr "Nothing here right now."
+
+#. Key:	Menu_QuestsDaily
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2741)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2741)
+msgctxt "PikeUI,Menu_QuestsDaily"
+msgid "Daily"
+msgstr "Daily"
+
+#. Key:	Menu_QuestsMilestones
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2745)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2745)
+msgctxt "PikeUI,Menu_QuestsMilestones"
+msgid "Quests"
+msgstr "Quests"
+
+#. Key:	Menu_RewardCoins
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2788)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2788)
+msgctxt "PikeUI,Menu_RewardCoins"
+msgid "{0} coins"
+msgstr "{0} coins"
+
+#. Key:	Menu_RewardXp
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2794)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2794)
+msgctxt "PikeUI,Menu_RewardXp"
+msgid "{0} xp"
+msgstr "{0} xp"
+
+#. Key:	QuestRequiredLevel
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2801)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2801)
+msgctxt "Inventory,QuestRequiredLevel"
+msgid "Required level: {0}"
+msgstr "Required level: {0}"
+
+#. Key:	JournalUnknown
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2832)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2832)
+msgctxt "Inventory,JournalUnknown"
+msgid "???"
+msgstr "???"
+
+#. Key:	Menu_JournalCaught
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2836)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2836)
+msgctxt "PikeUI,Menu_JournalCaught"
+msgid "Caught {0}"
+msgstr "Caught {0}"
+
+#. Key:	Menu_JournalEmpty
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2850)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2850)
+msgctxt "PikeUI,Menu_JournalEmpty"
+msgid "No species listed."
+msgstr "No species listed."
+
+#. Key:	JournalLakes
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2897)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2897)
+msgctxt "Inventory,JournalLakes"
+msgid "Lakes: {0}"
+msgstr "Lakes: {0}"
+
+#. Key:	Menu_JournalCaughtLabel
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2905)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2905)
+msgctxt "PikeUI,Menu_JournalCaughtLabel"
+msgid "Caught"
+msgstr "Caught"
+
+#. Key:	Menu_JournalBestLabel
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2910)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2910)
+msgctxt "PikeUI,Menu_JournalBestLabel"
+msgid "Best"
+msgstr "Best"
+
+#. Key:	Menu_CmFmt
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2911)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2911)
+msgctxt "PikeUI,Menu_CmFmt"
+msgid "{0} cm"
+msgstr "{0} cm"
+
+#. Key:	JournalHint
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2920)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2920)
+msgctxt "Inventory,JournalHint"
+msgid "Activity: {0}"
+msgstr "Activity: {0}"
+
+#. Key:	TrophyEmpty
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(2959)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(2959)
+msgctxt "Inventory,TrophyEmpty"
+msgid "No trophies yet. Press T on the catch screen to keep a fish."
+msgstr "No trophies yet. Press T on the catch screen to keep a fish."
+
+#. Key:	Menu_TrophyLength
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3035)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3035)
+msgctxt "PikeUI,Menu_TrophyLength"
+msgid "Length"
+msgstr "Length"
+
+#. Key:	Menu_TrophyWeight
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3040)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3040)
+msgctxt "PikeUI,Menu_TrophyWeight"
+msgid "Weight"
+msgstr "Weight"
+
+#. Key:	Menu_TrophyFight
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3045)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3045)
+msgctxt "PikeUI,Menu_TrophyFight"
+msgid "Fight"
+msgstr "Fight"
+
+#. Key:	Menu_TrophySell
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3050)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3050)
+msgctxt "PikeUI,Menu_TrophySell"
+msgid "Sell value"
+msgstr "Sell value"
+
+#. Key:	Menu_CoinsFmt
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3051)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3051)
+msgctxt "PikeUI,Menu_CoinsFmt"
+msgid "{0} coins"
+msgstr "{0} coins"
+
+#. Key:	Menu_MinFmt
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3172)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3172)
+msgctxt "PikeUI,Menu_MinFmt"
+msgid "{0} min"
+msgstr "{0} min"
+
+#. Key:	BoardEmpty
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3233)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3233)
+msgctxt "Inventory,BoardEmpty"
+msgid "No records yet."
+msgstr "No records yet."
+
+#. Key:	BoardEmptyDetail
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3237)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3237)
+msgctxt "Inventory,BoardEmptyDetail"
+msgid "Verified catches appear here (best length per species)."
+msgstr "Verified catches appear here (best length per species)."
+
+#. Key:	Menu_BoardRank
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3254)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3254)
+msgctxt "PikeUI,Menu_BoardRank"
+msgid "#"
+msgstr "#"
+
+#. Key:	Menu_BoardPlayer
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3258)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3258)
+msgctxt "PikeUI,Menu_BoardPlayer"
+msgid "Player"
+msgstr "Player"
+
+#. Key:	Menu_BoardBest
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3262)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3262)
+msgctxt "PikeUI,Menu_BoardBest"
+msgid "Best"
+msgstr "Best"
+
+#. Key:	Menu_BoardLake
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3266)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3266)
+msgctxt "PikeUI,Menu_BoardLake"
+msgid "Lake"
+msgstr "Lake"
+
+#. Key:	BoardDetail
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3326)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3326)
+msgctxt "Inventory,BoardDetail"
+msgid "Best verified length (cm). Your row is highlighted."
+msgstr "Best verified length (cm). Your row is highlighted."
+
+#. Key:	Menu_EventSeason
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3392)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3392)
+msgctxt "PikeUI,Menu_EventSeason"
+msgid "Season"
+msgstr "Season"
+
+#. Key:	Menu_EventChallenge
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3396)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3396)
+msgctxt "PikeUI,Menu_EventChallenge"
+msgid "Weekly challenge"
+msgstr "Weekly challenge"
+
+#. Key:	Menu_EventNoChallenge
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3397)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3397)
+msgctxt "PikeUI,Menu_EventNoChallenge"
+msgid "No challenge this week"
+msgstr "No challenge this week"
+
+#. Key:	Menu_EventFeatured
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3402)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3402)
+msgctxt "PikeUI,Menu_EventFeatured"
+msgid "Featured species"
+msgstr "Featured species"
+
+#. Key:	Menu_EventLast
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3406)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3406)
+msgctxt "PikeUI,Menu_EventLast"
+msgid "Last season"
+msgstr "Last season"
+
+#. Key:	EventsTabs
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3413)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3413)
+msgctxt "Inventory,EventsTabs"
+msgid "Weekly challenge and season"
+msgstr "Weekly challenge and season"
+
+#. Key:	EventsDetail
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(3441)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(3441)
+msgctxt "Inventory,EventsDetail"
+msgid "Weekly challenges award season points. Seasons last 4 weeks."
+msgstr "Weekly challenges award season points. Seasons last 4 weeks."
+
+#. Key:	Menu_CatRod
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(387)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(387)
+msgctxt "PikeUI,Menu_CatRod"
+msgid "Rod"
+msgstr "Rod"
+
+#. Key:	Menu_CatReel
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(388)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(388)
+msgctxt "PikeUI,Menu_CatReel"
+msgid "Reel"
+msgstr "Reel"
+
+#. Key:	Menu_CatLine
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(389)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(389)
+msgctxt "PikeUI,Menu_CatLine"
+msgid "Line"
+msgstr "Line"
+
+#. Key:	Menu_CatLure
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(390)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(390)
+msgctxt "PikeUI,Menu_CatLure"
+msgid "Lure"
+msgstr "Lure"
+
+#. Key:	Menu_CatLeader
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(391)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(391)
+msgctxt "PikeUI,Menu_CatLeader"
+msgid "Leader"
+msgstr "Leader"
+
+#. Key:	Menu_CatBoat
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(392)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(392)
+msgctxt "PikeUI,Menu_CatBoat"
+msgid "Boat"
+msgstr "Boat"
+
+#. Key:	Menu_CatUnknown
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(393)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(393)
+msgctxt "PikeUI,Menu_CatUnknown"
+msgid "?"
+msgstr "?"
+
+#. Key:	Menu_PageInventory
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(415)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(415)
+msgctxt "PikeUI,Menu_PageInventory"
+msgid "Inventory"
+msgstr "Inventory"
+
+#. Key:	Menu_PageShop
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(416)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(416)
+msgctxt "PikeUI,Menu_PageShop"
+msgid "Shop"
+msgstr "Shop"
+
+#. Key:	Menu_PageMap
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(417)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(417)
+msgctxt "PikeUI,Menu_PageMap"
+msgid "Map"
+msgstr "Map"
+
+#. Key:	Menu_PageQuests
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(418)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(418)
+msgctxt "PikeUI,Menu_PageQuests"
+msgid "Quests"
+msgstr "Quests"
+
+#. Key:	Menu_PageJournal
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(419)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(419)
+msgctxt "PikeUI,Menu_PageJournal"
+msgid "Journal"
+msgstr "Journal"
+
+#. Key:	Menu_PageTrophies
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(420)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(420)
+msgctxt "PikeUI,Menu_PageTrophies"
+msgid "Trophies"
+msgstr "Trophies"
+
+#. Key:	Menu_PageOnline
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(421)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(421)
+msgctxt "PikeUI,Menu_PageOnline"
+msgid "Online"
+msgstr "Online"
+
+#. Key:	Menu_PageBoards
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(422)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(422)
+msgctxt "PikeUI,Menu_PageBoards"
+msgid "Boards"
+msgstr "Boards"
+
+#. Key:	Menu_PageEvents
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(423)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(423)
+msgctxt "PikeUI,Menu_PageEvents"
+msgid "Events"
+msgstr "Events"
+
+#. Key:	BoardPike
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(515)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(515)
+msgctxt "Inventory,BoardPike"
+msgid "Northern Pike"
+msgstr "Northern Pike"
+
+#. Key:	BoardPerch
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(519)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(519)
+msgctxt "Inventory,BoardPerch"
+msgid "European Perch"
+msgstr "European Perch"
+
+#. Key:	BoardZander
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(523)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(523)
+msgctxt "Inventory,BoardZander"
+msgid "Zander"
+msgstr "Zander"
+
+#. Key:	BoardCarp
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(527)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(527)
+msgctxt "Inventory,BoardCarp"
+msgid "Common Carp"
+msgstr "Common Carp"
+
+#. Key:	BoardCatfish
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(531)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(531)
+msgctxt "Inventory,BoardCatfish"
+msgid "Wels Catfish"
+msgstr "Wels Catfish"
+
+#. Key:	OnlineStatusOff
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(573)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(573)
+msgctxt "Inventory,OnlineStatusOff"
+msgid "Offline"
+msgstr "Offline"
+
+#. Key:	OnlineStatusHost
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(589)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(589)
+msgctxt "Inventory,OnlineStatusHost"
+msgid "Hosting: {0} ({1}/{2})"
+msgstr "Hosting: {0} ({1}/{2})"
+
+#. Key:	OnlineStatusIn
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(597)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(597)
+msgctxt "Inventory,OnlineStatusIn"
+msgid "In room: {0} ({1}/{2})"
+msgstr "In room: {0} ({1}/{2})"
+
+#. Key:	Menu_UnknownLake
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(625)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(625)
+msgctxt "PikeUI,Menu_UnknownLake"
+msgid "Unknown"
+msgstr "Unknown"
+
+#. Key:	Stat_CastSpeed
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(687)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(687)
+msgctxt "PikeUI,Stat_CastSpeed"
+msgid "Cast speed"
+msgstr "Cast speed"
+
+#. Key:	Stat_BiteWindow
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(688)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(688)
+msgctxt "PikeUI,Stat_BiteWindow"
+msgid "Bite window"
+msgstr "Bite window"
+
+#. Key:	Stat_MaxDrag
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(689)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(689)
+msgctxt "PikeUI,Stat_MaxDrag"
+msgid "Max drag"
+msgstr "Max drag"
+
+#. Key:	Stat_ReelPower
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(690)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(690)
+msgctxt "PikeUI,Stat_ReelPower"
+msgid "Reel power"
+msgstr "Reel power"
+
+#. Key:	Stat_ReelSpeed
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(691)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(691)
+msgctxt "PikeUI,Stat_ReelSpeed"
+msgid "Reel speed"
+msgstr "Reel speed"
+
+#. Key:	Stat_LineBreak
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(692)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(692)
+msgctxt "PikeUI,Stat_LineBreak"
+msgid "Line break"
+msgstr "Line break"
+
+#. Key:	Stat_MaxLine
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(693)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(693)
+msgctxt "PikeUI,Stat_MaxLine"
+msgid "Max line"
+msgstr "Max line"
+
+#. Key:	Stat_BiteWait
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(694)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(694)
+msgctxt "PikeUI,Stat_BiteWait"
+msgid "Bite wait"
+msgstr "Bite wait"
+
+#. Key:	Stat_SizeBias
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(695)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(695)
+msgctxt "PikeUI,Stat_SizeBias"
+msgid "Size bias"
+msgstr "Size bias"
+
+#. Key:	Stat_ToothProof
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(696)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(696)
+msgctxt "PikeUI,Stat_ToothProof"
+msgid "Tooth proof"
+msgstr "Tooth proof"
+
+#. Key:	OnlineUnavailable
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(814)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(814)
+msgctxt "Inventory,OnlineUnavailable"
+msgid "Online unavailable"
+msgstr "Online unavailable"
+
+#. Key:	OnlineLeave
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(823)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(823)
+msgctxt "Inventory,OnlineLeave"
+msgid "Leave room"
+msgstr "Leave room"
+
+#. Key:	OnlineLeaveDetail
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(824)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(824)
+msgctxt "Inventory,OnlineLeaveDetail"
+msgid "Backspace or Enter leaves the room."
+msgstr "Backspace or Enter leaves the room."
+
+#. Key:	Menu_ActLeave
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(825)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(825)
+msgctxt "PikeUI,Menu_ActLeave"
+msgid "Leave room"
+msgstr "Leave room"
+
+#. Key:	OnlineHost
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(830)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(830)
+msgctxt "Inventory,OnlineHost"
+msgid "Host room"
+msgstr "Host room"
+
+#. Key:	OnlineHostDetail
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(831)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(831)
+msgctxt "Inventory,OnlineHostDetail"
+msgid "Create a LAN room on this lake (max 4)."
+msgstr "Create a LAN room on this lake (max 4)."
+
+#. Key:	Menu_ActHost
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(832)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(832)
+msgctxt "PikeUI,Menu_ActHost"
+msgid "Host room"
+msgstr "Host room"
+
+#. Key:	OnlineFind
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(834)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(834)
+msgctxt "Inventory,OnlineFind"
+msgid "Find rooms"
+msgstr "Find rooms"
+
+#. Key:	OnlineFindDetail
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(835)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(835)
+msgctxt "Inventory,OnlineFindDetail"
+msgid "Search LAN for open rooms."
+msgstr "Search LAN for open rooms."
+
+#. Key:	Menu_ActFind
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(836)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(836)
+msgctxt "PikeUI,Menu_ActFind"
+msgid "Find rooms"
+msgstr "Find rooms"
+
+#. Key:	Menu_ActJoin
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(853)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(853)
+msgctxt "PikeUI,Menu_ActJoin"
+msgid "Join room"
+msgstr "Join room"
+
+#. Key:	TourneyProgress
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(869)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(869)
+msgctxt "Inventory,TourneyProgress"
+msgid "Tournament in progress"
+msgstr "Tournament in progress"
+
+#. Key:	TourneyProgressDetail
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(870)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(870)
+msgctxt "Inventory,TourneyProgressDetail"
+msgid "Wait for the current tournament to finish."
+msgstr "Wait for the current tournament to finish."
+
+#. Key:	TourneyHostOnlyRow
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(875)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(875)
+msgctxt "Inventory,TourneyHostOnlyRow"
+msgid "Start tournament (Host only)"
+msgstr "Start tournament (Host only)"
+
+#. Key:	TourneyHostOnlyDetail
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(876)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(876)
+msgctxt "Inventory,TourneyHostOnlyDetail"
+msgid "Only the room host can start a tournament."
+msgstr "Only the room host can start a tournament."
+
+#. Key:	TourneyStart
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(882)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(882)
+msgctxt "Inventory,TourneyStart"
+msgid "Start tournament  Duration: {0} min"
+msgstr "Start tournament  Duration: {0} min"
+
+#. Key:	TourneyStartDetail
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(884)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(884)
+msgctxt "Inventory,TourneyStartDetail"
+msgid "Enter starts. Left/Right: 5 / 10 / 15 min."
+msgstr "Enter starts. Left/Right: 5 / 10 / 15 min."
+
+#. Key:	Menu_ActStart
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryWidget.cpp(885)
+#: Source/PikeHunter/Equipment/InventoryWidget.cpp(885)
+msgctxt "PikeUI,Menu_ActStart"
+msgid "Start tournament"
+msgstr "Start tournament"
+
+#. Key:	Key_F
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(142)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(142)
+msgctxt "PikeUI,Key_F"
+msgid "F"
+msgstr "F"
+
+#. Key:	Act_Sell
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(143)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(143)
+msgctxt "PikeUI,Act_Sell"
+msgid "Sell"
+msgstr "Sell"
+
+#. Key:	SellDetail
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(145)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(145)
+msgctxt "PikeUI,SellDetail"
+msgid "Sold for coins and XP"
+msgstr "Sold for coins and XP"
+
+#. Key:	Key_T
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(150)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(150)
+msgctxt "PikeUI,Key_T"
+msgid "T"
+msgstr "T"
+
+#. Key:	Act_Trophy
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(151)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(151)
+msgctxt "PikeUI,Act_Trophy"
+msgid "Trophy"
+msgstr "Trophy"
+
+#. Key:	TrophyDetail
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(153)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(153)
+msgctxt "PikeUI,TrophyDetail"
+msgid "Keep as a trophy"
+msgstr "Keep as a trophy"
+
+#. Key:	Key_G
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(158)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(158)
+msgctxt "PikeUI,Key_G"
+msgid "G"
+msgstr "G"
+
+#. Key:	Act_Release
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(159)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(159)
+msgctxt "PikeUI,Act_Release"
+msgid "Release"
+msgstr "Release"
+
+#. Key:	ReleaseDetail
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(161)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(161)
+msgctxt "PikeUI,ReleaseDetail"
+msgid "Back to the water for bonus XP"
+msgstr "Back to the water for bonus XP"
+
+#. Key:	NewSpeciesBadge
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(377)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(377)
+msgctxt "PikeUI,NewSpeciesBadge"
+msgid "NEW SPECIES!"
+msgstr "NEW SPECIES!"
+
+#. Key:	PersonalBestBadge
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(383)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(383)
+msgctxt "PikeUI,PersonalBestBadge"
+msgid "PERSONAL BEST"
+msgstr "PERSONAL BEST"
+
+#. Key:	UnknownLake
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(393)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(393)
+msgctxt "PikeUI,UnknownLake"
+msgid "Lake"
+msgstr "Lake"
+
+#. Key:	RarityUncommon
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(41)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(41)
+msgctxt "PikeUI,RarityUncommon"
+msgid "Uncommon"
+msgstr "Uncommon"
+
+#. Key:	RarityRare
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(42)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(42)
+msgctxt "PikeUI,RarityRare"
+msgid "Rare"
+msgstr "Rare"
+
+#. Key:	RarityLegendary
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(43)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(43)
+msgctxt "PikeUI,RarityLegendary"
+msgid "Legendary"
+msgstr "Legendary"
+
+#. Key:	TrophyDetailSlots
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(448)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(448)
+msgctxt "PikeUI,TrophyDetailSlots"
+msgid "Keep as a trophy · slot {0}/{1}"
+msgstr "Keep as a trophy · slot {0}/{1}"
+
+#. Key:	RarityCommon
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(45)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(45)
+msgctxt "PikeUI,RarityCommon"
+msgid "Common"
+msgstr "Common"
+
+#. Key:	TrophyFull
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(463)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(463)
+msgctxt "PikeUI,TrophyFull"
+msgid "Trophy room is full"
+msgstr "Trophy room is full"
+
+#. Key:	Pad_Y
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(470)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(470)
+msgctxt "PikeUI,Pad_Y"
+msgid "Y"
+msgstr "Y"
+
+#. Key:	Pad_X
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(477)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(477)
+msgctxt "PikeUI,Pad_X"
+msgid "X"
+msgstr "X"
+
+#. Key:	Pad_B
+#. SourceLocation:	Source/PikeHunter/Fishing/CatchScreenWidget.cpp(484)
+#: Source/PikeHunter/Fishing/CatchScreenWidget.cpp(484)
+msgctxt "PikeUI,Pad_B"
+msgid "B"
+msgstr "B"
+
+#. Key:	BestTwilight
+#. SourceLocation:	Source/PikeHunter/Fishing/FishActivity.cpp(138)
+#: Source/PikeHunter/Fishing/FishActivity.cpp(138)
+msgctxt "FishActivity,BestTwilight"
+msgid "Best: dusk/dawn"
+msgstr "Best: dusk/dawn"
+
+#. Key:	BestNight
+#. SourceLocation:	Source/PikeHunter/Fishing/FishActivity.cpp(142)
+#: Source/PikeHunter/Fishing/FishActivity.cpp(142)
+msgctxt "FishActivity,BestNight"
+msgid "Best: night"
+msgstr "Best: night"
+
+#. Key:	BestDay
+#. SourceLocation:	Source/PikeHunter/Fishing/FishActivity.cpp(144)
+#: Source/PikeHunter/Fishing/FishActivity.cpp(144)
+msgctxt "FishActivity,BestDay"
+msgid "Best: day"
+msgstr "Best: day"
+
+#. Key:	NorthernPike
+#. SourceLocation:	Source/PikeHunter/Fishing/FishData.h(104)
+#: Source/PikeHunter/Fishing/FishData.h(104)
+msgctxt "FishData,NorthernPike"
+msgid "Northern Pike"
+msgstr "Northern Pike"
+
+#. Key:	BiteOff
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(1287)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(1287)
+msgctxt "FishingHUD,BiteOff"
+msgid "The {0} bit through your leader! Try a steel leader."
+msgstr "The {0} bit through your leader! Try a steel leader."
+
+#. Key:	LineSnapped
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(1293)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(1293)
+msgctxt "FishingHUD,LineSnapped"
+msgid "Line snapped"
+msgstr "Line snapped"
+
+#. Key:	FishEscaped
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(1298)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(1298)
+msgctxt "FishingHUD,FishEscaped"
+msgid "Fish escaped"
+msgstr "Fish escaped"
+
+#. Key:	Pike
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(13494)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(13494)
+msgctxt "AutoTest,Pike"
+msgid "Northern Pike"
+msgstr "Northern Pike"
+
+#. Key:	Perch
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(13553)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(13553)
+msgctxt "AutoTest,Perch"
+msgid "European Perch"
+msgstr "European Perch"
+
+#. Key:	CaughtTitle
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(2304)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(2304)
+msgctxt "FishingHUD,CaughtTitle"
+msgid "CAUGHT!"
+msgstr "CAUGHT!"
+
+#. Key:	StopBoatToCast
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(419)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(419)
+msgctxt "Fishing,StopBoatToCast"
+msgid "Stop the boat to cast"
+msgstr "Stop the boat to cast"
+
+#. Key:	QuestToastDemo
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(8241)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(8241)
+msgctxt "PikeUI,QuestToastDemo"
+msgid "Catch 3 pike"
+msgstr "Catch 3 pike"
+
+#. Key:	QuestToastRelease
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(8242)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(8242)
+msgctxt "PikeUI,QuestToastRelease"
+msgid "Release one"
+msgstr "Release one"
+
+#. Key:	Tension
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingHUDWidget.cpp(121)
+#: Source/PikeHunter/Fishing/FishingHUDWidget.cpp(121)
+msgctxt "PikeUI,Tension"
+msgid "TENSION"
+msgstr "TENSION"
+
+#. Key:	FishOn
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingHUDWidget.cpp(189)
+#: Source/PikeHunter/Fishing/FishingHUDWidget.cpp(189)
+msgctxt "PikeUI,FishOn"
+msgid "FISH ON!"
+msgstr "FISH ON!"
+
+#. Key:	Key_Tab
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingHUDWidget.cpp(488)
+#: Source/PikeHunter/Fishing/FishingHUDWidget.cpp(488)
+msgctxt "PikeUI,Key_Tab"
+msgid "Tab"
+msgstr "Tab"
+
+#. Key:	Act_Menu
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingHUDWidget.cpp(489)
+#: Source/PikeHunter/Fishing/FishingHUDWidget.cpp(489)
+msgctxt "PikeUI,Act_Menu"
+msgid "Menu"
+msgstr "Menu"
+
+#. Key:	WelsCatfish
+#. SourceLocation:	Source/PikeHunter/Fishing/FishSpeciesCatalog.cpp(119)
+#: Source/PikeHunter/Fishing/FishSpeciesCatalog.cpp(119)
+msgctxt "FishData,WelsCatfish"
+msgid "Wels Catfish"
+msgstr "Wels Catfish"
+
+#. Key:	EuropeanPerch
+#. SourceLocation:	Source/PikeHunter/Fishing/FishSpeciesCatalog.cpp(18)
+#: Source/PikeHunter/Fishing/FishSpeciesCatalog.cpp(18)
+msgctxt "FishData,EuropeanPerch"
+msgid "European Perch"
+msgstr "European Perch"
+
+#. Key:	Zander
+#. SourceLocation:	Source/PikeHunter/Fishing/FishSpeciesCatalog.cpp(51)
+#: Source/PikeHunter/Fishing/FishSpeciesCatalog.cpp(51)
+msgctxt "FishData,Zander"
+msgid "Zander"
+msgstr "Zander"
+
+#. Key:	CommonCarp
+#. SourceLocation:	Source/PikeHunter/Fishing/FishSpeciesCatalog.cpp(83)
+#: Source/PikeHunter/Fishing/FishSpeciesCatalog.cpp(83)
+msgctxt "FishData,CommonCarp"
+msgid "Common Carp"
+msgstr "Common Carp"
+
+#. Key:	ZoneFarReef
+#. SourceLocation:	Source/PikeHunter/Lake/LakeCatalog.cpp(106)
+#: Source/PikeHunter/Lake/LakeCatalog.cpp(106)
+msgctxt "LakeCatalog,ZoneFarReef"
+msgid "Far Reef"
+msgstr "Far Reef"
+
+#. Key:	Lake01Name
+#. SourceLocation:	Source/PikeHunter/Lake/LakeCatalog.cpp(12)
+#: Source/PikeHunter/Lake/LakeCatalog.cpp(12)
+msgctxt "LakeCatalog,Lake01Name"
+msgid "Green Lake"
+msgstr "Green Lake"
+
+#. Key:	Lake01Desc
+#. SourceLocation:	Source/PikeHunter/Lake/LakeCatalog.cpp(13)
+#: Source/PikeHunter/Lake/LakeCatalog.cpp(13)
+msgctxt "LakeCatalog,Lake01Desc"
+msgid "A calm starter lake with pike, perch, zander and some carp."
+msgstr "A calm starter lake with pike, perch, zander and some carp."
+
+#. Key:	ZoneDeepHole
+#. SourceLocation:	Source/PikeHunter/Lake/LakeCatalog.cpp(24)
+#: Source/PikeHunter/Lake/LakeCatalog.cpp(24)
+msgctxt "LakeCatalog,ZoneDeepHole"
+msgid "Deep Hole"
+msgstr "Deep Hole"
+
+#. Key:	Lake02Name
+#. SourceLocation:	Source/PikeHunter/Lake/LakeCatalog.cpp(42)
+#: Source/PikeHunter/Lake/LakeCatalog.cpp(42)
+msgctxt "LakeCatalog,Lake02Name"
+msgid "Misty Lake"
+msgstr "Misty Lake"
+
+#. Key:	Lake02Desc
+#. SourceLocation:	Source/PikeHunter/Lake/LakeCatalog.cpp(43)
+#: Source/PikeHunter/Lake/LakeCatalog.cpp(43)
+msgctxt "LakeCatalog,Lake02Desc"
+msgid "Foggy waters where zander thrives; carp common, catfish rare."
+msgstr "Foggy waters where zander thrives; carp common, catfish rare."
+
+#. Key:	ZoneMistyDeep
+#. SourceLocation:	Source/PikeHunter/Lake/LakeCatalog.cpp(58)
+#: Source/PikeHunter/Lake/LakeCatalog.cpp(58)
+msgctxt "LakeCatalog,ZoneMistyDeep"
+msgid "Misty Deep"
+msgstr "Misty Deep"
+
+#. Key:	Lake03Name
+#. SourceLocation:	Source/PikeHunter/Lake/LakeCatalog.cpp(76)
+#: Source/PikeHunter/Lake/LakeCatalog.cpp(76)
+msgctxt "LakeCatalog,Lake03Name"
+msgid "Deep Lake"
+msgstr "Deep Lake"
+
+#. Key:	Lake03Desc
+#. SourceLocation:	Source/PikeHunter/Lake/LakeCatalog.cpp(77)
+#: Source/PikeHunter/Lake/LakeCatalog.cpp(77)
+msgctxt "LakeCatalog,Lake03Desc"
+msgid "A deep lake for experienced anglers. Catfish stronghold; no perch."
+msgstr "A deep lake for experienced anglers. Catfish stronghold; no perch."
+
+#. Key:	Lake
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1005)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1005)
+msgctxt "PikeUI,Lake"
+msgid "Lake"
+msgstr "Lake"
+
+#. Key:	CreateRoom
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1014)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1014)
+msgctxt "PikeUI,CreateRoom"
+msgid "Create room"
+msgstr "Create room"
+
+#. Key:	HostTitle
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1023)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1023)
+msgctxt "PikeUI,HostTitle"
+msgid "Host a room"
+msgstr "Host a room"
+
+#. Key:	VerMismatch
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1039)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1039)
+msgctxt "PikeUI,VerMismatch"
+msgid "Version mismatch"
+msgstr "Version mismatch"
+
+#. Key:	Full
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1040)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1040)
+msgctxt "PikeUI,Full"
+msgid "Full"
+msgstr "Full"
+
+#. Key:	NoRooms
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1059)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1059)
+msgctxt "PikeUI,NoRooms"
+msgid "No rooms found"
+msgstr "No rooms found"
+
+#. Key:	Refresh
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1067)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1067)
+msgctxt "PikeUI,Refresh"
+msgid "Find rooms"
+msgstr "Find rooms"
+
+#. Key:	JoinIp
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1076)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1076)
+msgctxt "PikeUI,JoinIp"
+msgid "Join by IP"
+msgstr "Join by IP"
+
+#. Key:	Connect
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1087)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1087)
+msgctxt "PikeUI,Connect"
+msgid "Connect"
+msgstr "Connect"
+
+#. Key:	RoomListTitle
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1095)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1095)
+msgctxt "PikeUI,RoomListTitle"
+msgid "Join a room"
+msgstr "Join a room"
+
+#. Key:	Waiting
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1108)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1108)
+msgctxt "PikeUI,Waiting"
+msgid "Waiting for player..."
+msgstr "Waiting for player..."
+
+#. Key:	Ready
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1115)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1115)
+msgctxt "PikeUI,Ready"
+msgid "READY"
+msgstr "READY"
+
+#. Key:	NotReady
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1116)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1116)
+msgctxt "PikeUI,NotReady"
+msgid "Not ready"
+msgstr "Not ready"
+
+#. Key:	Start
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1243)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1243)
+msgctxt "PikeUI,Start"
+msgid "Start"
+msgstr "Start"
+
+#. Key:	CloseRoom
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1252)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1252)
+msgctxt "PikeUI,CloseRoom"
+msgid "Close room"
+msgstr "Close room"
+
+#. Key:	ReadyToggle
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1260)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1260)
+msgctxt "PikeUI,ReadyToggle"
+msgid "Ready"
+msgstr "Ready"
+
+#. Key:	Leave
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1265)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1265)
+msgctxt "PikeUI,Leave"
+msgid "Leave"
+msgstr "Leave"
+
+#. Key:	LobbyLake
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1282)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1282)
+msgctxt "PikeUI,LobbyLake"
+msgid "Lake"
+msgstr "Lake"
+
+#. Key:	LobbyPlayers
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1293)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1293)
+msgctxt "PikeUI,LobbyPlayers"
+msgid "Players"
+msgstr "Players"
+
+#. Key:	LobbyTitle
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1306)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1306)
+msgctxt "PikeUI,LobbyTitle"
+msgid "Lobby"
+msgstr "Lobby"
+
+#. Key:	Resume
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1314)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1314)
+msgctxt "PikeUI,Resume"
+msgid "Resume"
+msgstr "Resume"
+
+#. Key:	MainMenu
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1331)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1331)
+msgctxt "PikeUI,MainMenu"
+msgid "Main menu"
+msgstr "Main menu"
+
+#. Key:	Paused
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(1367)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(1367)
+msgctxt "PikeUI,Paused"
+msgid "Paused"
+msgstr "Paused"
+
+#. Key:	Continue
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(352)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(352)
+msgctxt "PikeUI,Continue"
+msgid "Continue"
+msgstr "Continue"
+
+#. Key:	Play
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(357)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(357)
+msgctxt "PikeUI,Play"
+msgid "Play"
+msgstr "Play"
+
+#. Key:	Multiplayer
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(364)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(364)
+msgctxt "PikeUI,Multiplayer"
+msgid "Multiplayer"
+msgstr "Multiplayer"
+
+#. Key:	Settings
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(366)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(366)
+msgctxt "PikeUI,Settings"
+msgid "Settings"
+msgstr "Settings"
+
+#. Key:	Quit
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(368)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(368)
+msgctxt "PikeUI,Quit"
+msgid "Quit"
+msgstr "Quit"
+
+#. Key:	Logo
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(393)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(393)
+msgctxt "PikeUI,Logo"
+msgid "PIKE HUNTER"
+msgstr "PIKE HUNTER"
+
+#. Key:	Tagline
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(404)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(404)
+msgctxt "PikeUI,Tagline"
+msgid "A chill-competitive fishing game"
+msgstr "A chill-competitive fishing game"
+
+#. Key:	Version
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(431)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(431)
+msgctxt "PikeUI,Version"
+msgid "v0.9 · UE 5.8"
+msgstr "v0.9 · UE 5.8"
+
+#. Key:	UnderwaterView
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(494)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(494)
+msgctxt "PikeUI,UnderwaterView"
+msgid "Underwater view"
+msgstr "Underwater view"
+
+#. Key:	UwOff
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(504)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(504)
+msgctxt "PikeUI,UwOff"
+msgid "Off"
+msgstr "Off"
+
+#. Key:	UwCorner
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(508)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(508)
+msgctxt "PikeUI,UwCorner"
+msgid "Corner"
+msgstr "Corner"
+
+#. Key:	UwFlash
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(512)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(512)
+msgctxt "PikeUI,UwFlash"
+msgid "Fullscreen flash"
+msgstr "Fullscreen flash"
+
+#. Key:	GfxCycleFmt
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(554)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(554)
+msgctxt "PikeUI,GfxCycleFmt"
+msgid "{0}:  ◀  {1}  ▶"
+msgstr "{0}:  ◀  {1}  ▶"
+
+#. Key:	Language
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(617)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(617)
+msgctxt "PikeUI,Language"
+msgid "Language"
+msgstr "Language"
+
+#. Key:	GfxQuality
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(627)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(627)
+msgctxt "PikeUI,GfxQuality"
+msgid "Quality"
+msgstr "Quality"
+
+#. Key:	GfxWindow
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(644)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(644)
+msgctxt "PikeUI,GfxWindow"
+msgid "Window mode"
+msgstr "Window mode"
+
+#. Key:	GfxResolution
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(651)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(651)
+msgctxt "PikeUI,GfxResolution"
+msgid "Resolution"
+msgstr "Resolution"
+
+#. Key:	GfxVSync
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(658)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(658)
+msgctxt "PikeUI,GfxVSync"
+msgid "VSync"
+msgstr "VSync"
+
+#. Key:	GfxFpsCap
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(665)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(665)
+msgctxt "PikeUI,GfxFpsCap"
+msgid "FPS limit"
+msgstr "FPS limit"
+
+#. Key:	GfxShadows
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(672)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(672)
+msgctxt "PikeUI,GfxShadows"
+msgid "Shadows"
+msgstr "Shadows"
+
+#. Key:	GfxFoliage
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(679)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(679)
+msgctxt "PikeUI,GfxFoliage"
+msgid "Foliage"
+msgstr "Foliage"
+
+#. Key:	GfxViewDist
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(686)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(686)
+msgctxt "PikeUI,GfxViewDist"
+msgid "View distance"
+msgstr "View distance"
+
+#. Key:	GfxAA
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(693)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(693)
+msgctxt "PikeUI,GfxAA"
+msgid "Anti-aliasing"
+msgstr "Anti-aliasing"
+
+#. Key:	GfxScreenPct
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(700)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(700)
+msgctxt "PikeUI,GfxScreenPct"
+msgid "Render scale"
+msgstr "Render scale"
+
+#. Key:	GfxReset
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(706)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(706)
+msgctxt "PikeUI,GfxReset"
+msgid "Reset to defaults"
+msgstr "Reset to defaults"
+
+#. Key:	Back
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(716)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(716)
+msgctxt "PikeUI,Back"
+msgid "Back"
+msgstr "Back"
+
+#. Key:	ControlsHeader
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(738)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(738)
+msgctxt "PikeUI,ControlsHeader"
+msgid "Controls"
+msgstr "Controls"
+
+#. Key:	CtrlCast
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(745)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(745)
+msgctxt "PikeUI,CtrlCast"
+msgid "Cast"
+msgstr "Cast"
+
+#. Key:	CtrlCastKb
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(746)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(746)
+msgctxt "PikeUI,CtrlCastKb"
+msgid "LMB hold"
+msgstr "LMB hold"
+
+#. Key:	CtrlCastPad
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(747)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(747)
+msgctxt "PikeUI,CtrlCastPad"
+msgid "RT"
+msgstr "RT"
+
+#. Key:	CtrlReel
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(752)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(752)
+msgctxt "PikeUI,CtrlReel"
+msgid "Reel"
+msgstr "Reel"
+
+#. Key:	CtrlReelKb
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(753)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(753)
+msgctxt "PikeUI,CtrlReelKb"
+msgid "LMB"
+msgstr "LMB"
+
+#. Key:	CtrlReelPad
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(754)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(754)
+msgctxt "PikeUI,CtrlReelPad"
+msgid "A"
+msgstr "A"
+
+#. Key:	CtrlPayOut
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(759)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(759)
+msgctxt "PikeUI,CtrlPayOut"
+msgid "Pay out line"
+msgstr "Pay out line"
+
+#. Key:	CtrlPayOutKb
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(760)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(760)
+msgctxt "PikeUI,CtrlPayOutKb"
+msgid "RMB"
+msgstr "RMB"
+
+#. Key:	CtrlPayOutPad
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(761)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(761)
+msgctxt "PikeUI,CtrlPayOutPad"
+msgid "B"
+msgstr "B"
+
+#. Key:	CtrlCounter
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(766)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(766)
+msgctxt "PikeUI,CtrlCounter"
+msgid "Counter pressure"
+msgstr "Counter pressure"
+
+#. Key:	CtrlCounterKb
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(767)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(767)
+msgctxt "PikeUI,CtrlCounterKb"
+msgid "A / D"
+msgstr "A / D"
+
+#. Key:	CtrlCounterPad
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(768)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(768)
+msgctxt "PikeUI,CtrlCounterPad"
+msgid "D-pad"
+msgstr "D-pad"
+
+#. Key:	CtrlMenu
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(773)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(773)
+msgctxt "PikeUI,CtrlMenu"
+msgid "Menu"
+msgstr "Menu"
+
+#. Key:	CtrlMenuKb
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(774)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(774)
+msgctxt "PikeUI,CtrlMenuKb"
+msgid "Tab"
+msgstr "Tab"
+
+#. Key:	CtrlMenuPad
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(775)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(775)
+msgctxt "PikeUI,CtrlMenuPad"
+msgid "Menu"
+msgstr "Menu"
+
+#. Key:	CtrlBoat
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(780)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(780)
+msgctxt "PikeUI,CtrlBoat"
+msgid "Boat"
+msgstr "Boat"
+
+#. Key:	CtrlBoatKb
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(781)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(781)
+msgctxt "PikeUI,CtrlBoatKb"
+msgid "B"
+msgstr "B"
+
+#. Key:	CtrlBoatPad
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(782)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(782)
+msgctxt "PikeUI,CtrlBoatPad"
+msgid "Back"
+msgstr "Back"
+
+#. Key:	CtrlCatch
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(787)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(787)
+msgctxt "PikeUI,CtrlCatch"
+msgid "Sell / Trophy / Release"
+msgstr "Sell / Trophy / Release"
+
+#. Key:	CtrlCatchKb
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(788)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(788)
+msgctxt "PikeUI,CtrlCatchKb"
+msgid "F / T / G"
+msgstr "F / T / G"
+
+#. Key:	CtrlCatchPad
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(789)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(789)
+msgctxt "PikeUI,CtrlCatchPad"
+msgid "Y / X / B"
+msgstr "Y / X / B"
+
+#. Key:	VolMaster
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(793)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(793)
+msgctxt "PikeUI,VolMaster"
+msgid "Master"
+msgstr "Master"
+
+#. Key:	VolUi
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(794)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(794)
+msgctxt "PikeUI,VolUi"
+msgid "Interface"
+msgstr "Interface"
+
+#. Key:	VolSfx
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(795)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(795)
+msgctxt "PikeUI,VolSfx"
+msgid "Effects"
+msgstr "Effects"
+
+#. Key:	VolAmb
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(796)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(796)
+msgctxt "PikeUI,VolAmb"
+msgid "Ambience"
+msgstr "Ambience"
+
+#. Key:	GfxTab
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(822)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(822)
+msgctxt "PikeUI,GfxTab"
+msgid "Graphics"
+msgstr "Graphics"
+
+#. Key:	AudioTab
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(834)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(834)
+msgctxt "PikeUI,AudioTab"
+msgid "Audio"
+msgstr "Audio"
+
+#. Key:	SettingsTitle
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(866)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(866)
+msgctxt "PikeUI,SettingsTitle"
+msgid "Settings"
+msgstr "Settings"
+
+#. Key:	HostCard
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(880)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(880)
+msgctxt "PikeUI,HostCard"
+msgid "Host a room"
+msgstr "Host a room"
+
+#. Key:	HostSetup
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(885)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(885)
+msgctxt "PikeUI,HostSetup"
+msgid "Set up room"
+msgstr "Set up room"
+
+#. Key:	JoinCard
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(903)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(903)
+msgctxt "PikeUI,JoinCard"
+msgid "Join a room"
+msgstr "Join a room"
+
+#. Key:	FindRooms
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(908)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(908)
+msgctxt "PikeUI,FindRooms"
+msgid "Find rooms"
+msgstr "Find rooms"
+
+#. Key:	MultiplayerTitle
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(921)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(921)
+msgctxt "PikeUI,MultiplayerTitle"
+msgid "Multiplayer"
+msgstr "Multiplayer"
+
+#. Key:	RoomName
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(979)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(979)
+msgctxt "PikeUI,RoomName"
+msgid "Room name"
+msgstr "Room name"
+
+#. Key:	Players
+#. SourceLocation:	Source/PikeHunter/Menu/MainMenuWidget.cpp(992)
+#: Source/PikeHunter/Menu/MainMenuWidget.cpp(992)
+msgctxt "PikeUI,Players"
+msgid "Players"
+msgstr "Players"
+
+#. Key:	GfxCustom
+#. SourceLocation:	Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(539)
+#: Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(539)
+msgctxt "PikeUI,GfxCustom"
+msgid "Custom"
+msgstr "Custom"
+
+#. Key:	GfxFullscreen
+#. SourceLocation:	Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(549)
+#: Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(549)
+msgctxt "PikeUI,GfxFullscreen"
+msgid "Fullscreen"
+msgstr "Fullscreen"
+
+#. Key:	GfxBorderless
+#. SourceLocation:	Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(551)
+#: Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(551)
+msgctxt "PikeUI,GfxBorderless"
+msgid "Borderless"
+msgstr "Borderless"
+
+#. Key:	GfxWindowed
+#. SourceLocation:	Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(553)
+#: Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(553)
+msgctxt "PikeUI,GfxWindowed"
+msgid "Windowed"
+msgstr "Windowed"
+
+#. Key:	GfxOn
+#. SourceLocation:	Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(566)
+#: Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(566)
+msgctxt "PikeUI,GfxOn"
+msgid "On"
+msgstr "On"
+
+#. Key:	GfxOff
+#. SourceLocation:	Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(567)
+#: Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(567)
+msgctxt "PikeUI,GfxOff"
+msgid "Off"
+msgstr "Off"
+
+#. Key:	GfxUnlimited
+#. SourceLocation:	Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(575)
+#: Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(575)
+msgctxt "PikeUI,GfxUnlimited"
+msgid "Unlimited"
+msgstr "Unlimited"
+
+#. Key:	GfxLow
+#. SourceLocation:	Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(584)
+#: Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(584)
+msgctxt "PikeUI,GfxLow"
+msgid "Low"
+msgstr "Low"
+
+#. Key:	GfxMedium
+#. SourceLocation:	Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(585)
+#: Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(585)
+msgctxt "PikeUI,GfxMedium"
+msgid "Medium"
+msgstr "Medium"
+
+#. Key:	GfxHigh
+#. SourceLocation:	Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(586)
+#: Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(586)
+msgctxt "PikeUI,GfxHigh"
+msgid "High"
+msgstr "High"
+
+#. Key:	GfxEpic
+#. SourceLocation:	Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(587)
+#: Source/PikeHunter/Menu/PikeGraphicsSettings.cpp(587)
+msgctxt "PikeUI,GfxEpic"
+msgid "Epic"
+msgstr "Epic"
+
+#. Key:	LangTurkish
+#. SourceLocation:	Source/PikeHunter/Menu/PikeLanguageSettings.cpp(214)
+#: Source/PikeHunter/Menu/PikeLanguageSettings.cpp(214)
+msgctxt "PikeUI,LangTurkish"
+msgid "Türkçe"
+msgstr "Türkçe"
+
+#. Key:	LangEnglish
+#. SourceLocation:	Source/PikeHunter/Menu/PikeLanguageSettings.cpp(216)
+#: Source/PikeHunter/Menu/PikeLanguageSettings.cpp(216)
+msgctxt "PikeUI,LangEnglish"
+msgid "English"
+msgstr "English"
+
+#. Key:	Act_Cast
+#. SourceLocation:	Source/PikeHunter/Menu/PikeLanguageSettings.cpp(255)
+#: Source/PikeHunter/Menu/PikeLanguageSettings.cpp(255)
+msgctxt "PikeUI,Act_Cast"
+msgid "Cast"
+msgstr "Cast"
+
+#. Key:	QFirstCatchTitle
+#. SourceLocation:	Source/PikeHunter/Menu/PikeLanguageSettings.cpp(258)
+#: Source/PikeHunter/Menu/PikeLanguageSettings.cpp(258)
+msgctxt "QuestCatalog,QFirstCatchTitle"
+msgid "First Catch"
+msgstr "First Catch"
+
+#. Key:	RewardWinner
+#. SourceLocation:	Source/PikeHunter/PikeHunterCharacter.cpp(288)
+#: Source/PikeHunter/PikeHunterCharacter.cpp(288)
+msgctxt "Tournament,RewardWinner"
+msgid "You won +500 coins +300 XP"
+msgstr "You won +500 coins +300 XP"
+
+#. Key:	RewardPart
+#. SourceLocation:	Source/PikeHunter/PikeHunterCharacter.cpp(293)
+#: Source/PikeHunter/PikeHunterCharacter.cpp(293)
+msgctxt "Tournament,RewardPart"
+msgid "+50 coins participation"
+msgstr "+50 coins participation"
+
+#. Key:	UnlockedPrefix
+#. SourceLocation:	Source/PikeHunter/Progression/ProfileHUDWidget.cpp(101)
+#: Source/PikeHunter/Progression/ProfileHUDWidget.cpp(101)
+msgctxt "PikeUI,UnlockedPrefix"
+msgid "Unlocked:"
+msgstr "Unlocked:"
+
+#. Key:	LvDefault
+#. SourceLocation:	Source/PikeHunter/Progression/ProfileHUDWidget.cpp(325)
+#: Source/PikeHunter/Progression/ProfileHUDWidget.cpp(325)
+msgctxt "PikeUI,LvDefault"
+msgid "Lv 1"
+msgstr "Lv 1"
+
+#. Key:	Saved
+#. SourceLocation:	Source/PikeHunter/Progression/ProfileHUDWidget.cpp(388)
+#: Source/PikeHunter/Progression/ProfileHUDWidget.cpp(388)
+msgctxt "PikeUI,Saved"
+msgid "Saved"
+msgstr "Saved"
+
+#. Key:	ProfileSyncing
+#. SourceLocation:	Source/PikeHunter/Progression/ProfileHUDWidget.cpp(394)
+#: Source/PikeHunter/Progression/ProfileHUDWidget.cpp(394)
+msgctxt "PikeUI,ProfileSyncing"
+msgid "Profile syncing"
+msgstr "Profile syncing"
+
+#. Key:	WeatherClear
+#. SourceLocation:	Source/PikeHunter/Progression/ProfileHUDWidget.cpp(417)
+#: Source/PikeHunter/Progression/ProfileHUDWidget.cpp(417)
+msgctxt "PikeUI,WeatherClear"
+msgid "Clear"
+msgstr "Clear"
+
+#. Key:	LvFmt
+#. SourceLocation:	Source/PikeHunter/Progression/ProfileHUDWidget.cpp(779)
+#: Source/PikeHunter/Progression/ProfileHUDWidget.cpp(779)
+msgctxt "PikeUI,LvFmt"
+msgid "Lv {0}"
+msgstr "Lv {0}"
+
+#. Key:	BoatSpeedFmt
+#. SourceLocation:	Source/PikeHunter/Progression/ProfileHUDWidget.cpp(843)
+#: Source/PikeHunter/Progression/ProfileHUDWidget.cpp(843)
+msgctxt "PikeUI,BoatSpeedFmt"
+msgid "{0} km/h"
+msgstr "{0} km/h"
+
+#. Key:	LevelUpBanner
+#. SourceLocation:	Source/PikeHunter/Progression/ProfileHUDWidget.cpp(87)
+#: Source/PikeHunter/Progression/ProfileHUDWidget.cpp(87)
+msgctxt "PikeUI,LevelUpBanner"
+msgid "LEVEL UP!"
+msgstr "LEVEL UP!"
+
+#. Key:	TourneyCountdown
+#. SourceLocation:	Source/PikeHunter/Progression/ProfileHUDWidget.cpp(886)
+#: Source/PikeHunter/Progression/ProfileHUDWidget.cpp(886)
+msgctxt "PikeUI,TourneyCountdown"
+msgid "Tournament starts in {0}"
+msgstr "Tournament starts in {0}"
+
+#. Key:	TourneyRunning
+#. SourceLocation:	Source/PikeHunter/Progression/ProfileHUDWidget.cpp(898)
+#: Source/PikeHunter/Progression/ProfileHUDWidget.cpp(898)
+msgctxt "PikeUI,TourneyRunning"
+msgid "Tournament  {0}:{1}"
+msgstr "Tournament  {0}:{1}"
+
+#. Key:	LevelUpLevelFmt
+#. SourceLocation:	Source/PikeHunter/Progression/ProfileHUDWidget.cpp(92)
+#: Source/PikeHunter/Progression/ProfileHUDWidget.cpp(92)
+msgctxt "PikeUI,LevelUpLevelFmt"
+msgid "Level {0}"
+msgstr "Level {0}"
+
+#. Key:	TourneyWinner
+#. SourceLocation:	Source/PikeHunter/Progression/ProfileHUDWidget.cpp(933)
+#: Source/PikeHunter/Progression/ProfileHUDWidget.cpp(933)
+msgctxt "PikeUI,TourneyWinner"
+msgid "Winner: {0}  {1} cm"
+msgstr "Winner: {0}  {1} cm"
+
+#. Key:	QZander70Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(103)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(103)
+msgctxt "QuestCatalog,QZander70Title"
+msgid "Big Zander"
+msgstr "Big Zander"
+
+#. Key:	QZander70Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(104)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(104)
+msgctxt "QuestCatalog,QZander70Desc"
+msgid "Catch a zander at least 70 cm."
+msgstr "Catch a zander at least 70 cm."
+
+#. Key:	QCarp80Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(108)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(108)
+msgctxt "QuestCatalog,QCarp80Title"
+msgid "Big Carp"
+msgstr "Big Carp"
+
+#. Key:	QCarp80Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(109)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(109)
+msgctxt "QuestCatalog,QCarp80Desc"
+msgid "Catch a carp at least 80 cm."
+msgstr "Catch a carp at least 80 cm."
+
+#. Key:	QCatfish150Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(113)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(113)
+msgctxt "QuestCatalog,QCatfish150Title"
+msgid "Monster Catfish"
+msgstr "Monster Catfish"
+
+#. Key:	QCatfish150Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(114)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(114)
+msgctxt "QuestCatalog,QCatfish150Desc"
+msgid "Catch a catfish at least 150 cm."
+msgstr "Catch a catfish at least 150 cm."
+
+#. Key:	QTrophy1Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(118)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(118)
+msgctxt "QuestCatalog,QTrophy1Title"
+msgid "First Trophy"
+msgstr "First Trophy"
+
+#. Key:	QTrophy1Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(119)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(119)
+msgctxt "QuestCatalog,QTrophy1Desc"
+msgid "Mount 1 fish in the trophy room."
+msgstr "Mount 1 fish in the trophy room."
+
+#. Key:	QTrophy5Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(123)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(123)
+msgctxt "QuestCatalog,QTrophy5Title"
+msgid "Trophy Hunter"
+msgstr "Trophy Hunter"
+
+#. Key:	QTrophy5Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(124)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(124)
+msgctxt "QuestCatalog,QTrophy5Desc"
+msgid "Mount 5 fish in the trophy room."
+msgstr "Mount 5 fish in the trophy room."
+
+#. Key:	QEarn1000Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(128)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(128)
+msgctxt "QuestCatalog,QEarn1000Title"
+msgid "First Thousand"
+msgstr "First Thousand"
+
+#. Key:	QEarn1000Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(129)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(129)
+msgctxt "QuestCatalog,QEarn1000Desc"
+msgid "Earn 1000 coins from selling fish."
+msgstr "Earn 1000 coins from selling fish."
+
+#. Key:	QEarn5000Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(133)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(133)
+msgctxt "QuestCatalog,QEarn5000Title"
+msgid "Market Regular"
+msgstr "Market Regular"
+
+#. Key:	QEarn5000Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(134)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(134)
+msgctxt "QuestCatalog,QEarn5000Desc"
+msgid "Earn 5000 coins from selling fish."
+msgstr "Earn 5000 coins from selling fish."
+
+#. Key:	DCatch5Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(139)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(139)
+msgctxt "QuestCatalog,DCatch5Title"
+msgid "Daily Haul"
+msgstr "Daily Haul"
+
+#. Key:	DCatch5Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(140)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(140)
+msgctxt "QuestCatalog,DCatch5Desc"
+msgid "Catch 5 fish today."
+msgstr "Catch 5 fish today."
+
+#. Key:	DCatchPike2Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(144)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(144)
+msgctxt "QuestCatalog,DCatchPike2Title"
+msgid "Pike Pair"
+msgstr "Pike Pair"
+
+#. Key:	DCatchPike2Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(145)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(145)
+msgctxt "QuestCatalog,DCatchPike2Desc"
+msgid "Catch 2 pike today."
+msgstr "Catch 2 pike today."
+
+#. Key:	DCatchPerch3Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(149)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(149)
+msgctxt "QuestCatalog,DCatchPerch3Title"
+msgid "Perch Trio"
+msgstr "Perch Trio"
+
+#. Key:	DCatchPerch3Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(150)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(150)
+msgctxt "QuestCatalog,DCatchPerch3Desc"
+msgid "Catch 3 perch today."
+msgstr "Catch 3 perch today."
+
+#. Key:	DCatchZander1Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(154)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(154)
+msgctxt "QuestCatalog,DCatchZander1Title"
+msgid "Daily Zander"
+msgstr "Daily Zander"
+
+#. Key:	DCatchZander1Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(155)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(155)
+msgctxt "QuestCatalog,DCatchZander1Desc"
+msgid "Catch 1 zander today."
+msgstr "Catch 1 zander today."
+
+#. Key:	DCatchCarp1Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(159)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(159)
+msgctxt "QuestCatalog,DCatchCarp1Title"
+msgid "Daily Carp"
+msgstr "Daily Carp"
+
+#. Key:	DCatchCarp1Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(160)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(160)
+msgctxt "QuestCatalog,DCatchCarp1Desc"
+msgid "Catch 1 carp today."
+msgstr "Catch 1 carp today."
+
+#. Key:	DLength70Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(164)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(164)
+msgctxt "QuestCatalog,DLength70Title"
+msgid "Seventy Centimeters"
+msgstr "Seventy Centimeters"
+
+#. Key:	DLength70Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(165)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(165)
+msgctxt "QuestCatalog,DLength70Desc"
+msgid "Catch any fish at least 70 cm."
+msgstr "Catch any fish at least 70 cm."
+
+#. Key:	DRelease2Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(169)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(169)
+msgctxt "QuestCatalog,DRelease2Title"
+msgid "Catch and Release"
+msgstr "Catch and Release"
+
+#. Key:	DRelease2Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(170)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(170)
+msgctxt "QuestCatalog,DRelease2Desc"
+msgid "Release 2 fish today."
+msgstr "Release 2 fish today."
+
+#. Key:	DEarn150Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(174)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(174)
+msgctxt "QuestCatalog,DEarn150Title"
+msgid "Small Payday"
+msgstr "Small Payday"
+
+#. Key:	DEarn150Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(175)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(175)
+msgctxt "QuestCatalog,DEarn150Desc"
+msgid "Earn 150 coins from sales today."
+msgstr "Earn 150 coins from sales today."
+
+#. Key:	DTrophy1Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(179)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(179)
+msgctxt "QuestCatalog,DTrophy1Title"
+msgid "Daily Trophy"
+msgstr "Daily Trophy"
+
+#. Key:	DTrophy1Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(180)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(180)
+msgctxt "QuestCatalog,DTrophy1Desc"
+msgid "Mount 1 trophy today."
+msgstr "Mount 1 trophy today."
+
+#. Key:	DCatfish1Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(184)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(184)
+msgctxt "QuestCatalog,DCatfish1Title"
+msgid "Daily Catfish"
+msgstr "Daily Catfish"
+
+#. Key:	DCatfish1Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(185)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(185)
+msgctxt "QuestCatalog,DCatfish1Desc"
+msgid "Catch 1 catfish today."
+msgstr "Catch 1 catfish today."
+
+#. Key:	QFirstCatchDesc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(59)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(59)
+msgctxt "QuestCatalog,QFirstCatchDesc"
+msgid "Catch any fish."
+msgstr "Catch any fish."
+
+#. Key:	QCatch10Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(63)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(63)
+msgctxt "QuestCatalog,QCatch10Title"
+msgid "Getting Started"
+msgstr "Getting Started"
+
+#. Key:	QCatch10Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(64)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(64)
+msgctxt "QuestCatalog,QCatch10Desc"
+msgid "Catch 10 fish of any kind."
+msgstr "Catch 10 fish of any kind."
+
+#. Key:	QCatch50Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(68)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(68)
+msgctxt "QuestCatalog,QCatch50Title"
+msgid "Dedicated Angler"
+msgstr "Dedicated Angler"
+
+#. Key:	QCatch50Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(69)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(69)
+msgctxt "QuestCatalog,QCatch50Desc"
+msgid "Catch 50 fish of any kind."
+msgstr "Catch 50 fish of any kind."
+
+#. Key:	QFirstPikeTitle
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(73)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(73)
+msgctxt "QuestCatalog,QFirstPikeTitle"
+msgid "First Pike"
+msgstr "First Pike"
+
+#. Key:	QFirstPikeDesc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(74)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(74)
+msgctxt "QuestCatalog,QFirstPikeDesc"
+msgid "Catch a Northern Pike."
+msgstr "Catch a Northern Pike."
+
+#. Key:	QFirstPerchTitle
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(78)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(78)
+msgctxt "QuestCatalog,QFirstPerchTitle"
+msgid "First Perch"
+msgstr "First Perch"
+
+#. Key:	QFirstPerchDesc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(79)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(79)
+msgctxt "QuestCatalog,QFirstPerchDesc"
+msgid "Catch a European Perch."
+msgstr "Catch a European Perch."
+
+#. Key:	QFirstZanderTitle
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(83)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(83)
+msgctxt "QuestCatalog,QFirstZanderTitle"
+msgid "First Zander"
+msgstr "First Zander"
+
+#. Key:	QFirstZanderDesc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(84)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(84)
+msgctxt "QuestCatalog,QFirstZanderDesc"
+msgid "Catch a Zander."
+msgstr "Catch a Zander."
+
+#. Key:	QFirstCarpTitle
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(88)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(88)
+msgctxt "QuestCatalog,QFirstCarpTitle"
+msgid "First Carp"
+msgstr "First Carp"
+
+#. Key:	QFirstCarpDesc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(89)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(89)
+msgctxt "QuestCatalog,QFirstCarpDesc"
+msgid "Catch a Carp."
+msgstr "Catch a Carp."
+
+#. Key:	QFirstCatfishTitle
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(93)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(93)
+msgctxt "QuestCatalog,QFirstCatfishTitle"
+msgid "First Catfish"
+msgstr "First Catfish"
+
+#. Key:	QFirstCatfishDesc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(94)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(94)
+msgctxt "QuestCatalog,QFirstCatfishDesc"
+msgid "Catch a Catfish."
+msgstr "Catch a Catfish."
+
+#. Key:	QPike80Title
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(98)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(98)
+msgctxt "QuestCatalog,QPike80Title"
+msgid "Big Pike"
+msgstr "Big Pike"
+
+#. Key:	QPike80Desc
+#. SourceLocation:	Source/PikeHunter/Quests/QuestCatalog.cpp(99)
+#: Source/PikeHunter/Quests/QuestCatalog.cpp(99)
+msgctxt "QuestCatalog,QPike80Desc"
+msgid "Catch a pike at least 80 cm."
+msgstr "Catch a pike at least 80 cm."
+
+#. Key:	Key_LMBHold
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(114)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(114)
+msgctxt "PikeUI,Key_LMBHold"
+msgid "LMB hold"
+msgstr "LMB hold"
+
+#. Key:	Key_LMB
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(115)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(115)
+msgctxt "PikeUI,Key_LMB"
+msgid "LMB"
+msgstr "LMB"
+
+#. Key:	Key_RMB
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(117)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(117)
+msgctxt "PikeUI,Key_RMB"
+msgid "RMB"
+msgstr "RMB"
+
+#. Key:	Key_AD
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(118)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(118)
+msgctxt "PikeUI,Key_AD"
+msgid "A / D"
+msgstr "A / D"
+
+#. Key:	Key_B
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(122)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(122)
+msgctxt "PikeUI,Key_B"
+msgid "B"
+msgstr "B"
+
+#. Key:	Pad_RTHold
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(132)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(132)
+msgctxt "PikeUI,Pad_RTHold"
+msgid "RT hold"
+msgstr "RT hold"
+
+#. Key:	StepperMinus
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(1320)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(1320)
+msgctxt "PikeUI,StepperMinus"
+msgid "−"
+msgstr "−"
+
+#. Key:	Pad_RT
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(133)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(133)
+msgctxt "PikeUI,Pad_RT"
+msgid "RT"
+msgstr "RT"
+
+#. Key:	StepperPlus
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(1336)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(1336)
+msgctxt "PikeUI,StepperPlus"
+msgid "+"
+msgstr "+"
+
+#. Key:	Pad_LT
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(135)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(135)
+msgctxt "PikeUI,Pad_LT"
+msgid "LT"
+msgstr "LT"
+
+#. Key:	Pad_LStick
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(136)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(136)
+msgctxt "PikeUI,Pad_LStick"
+msgid "L-Stick"
+msgstr "L-Stick"
+
+#. Key:	Pad_Back
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(140)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(140)
+msgctxt "PikeUI,Pad_Back"
+msgid "Back"
+msgstr "Back"
+
+#. Key:	Act_Hook
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(151)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(151)
+msgctxt "PikeUI,Act_Hook"
+msgid "Hook!"
+msgstr "Hook!"
+
+#. Key:	Act_Reel
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(152)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(152)
+msgctxt "PikeUI,Act_Reel"
+msgid "Reel"
+msgstr "Reel"
+
+#. Key:	Act_PayOut
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(153)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(153)
+msgctxt "PikeUI,Act_PayOut"
+msgid "Pay out"
+msgstr "Pay out"
+
+#. Key:	Act_Counter
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(154)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(154)
+msgctxt "PikeUI,Act_Counter"
+msgid "Counter"
+msgstr "Counter"
+
+#. Key:	Act_LeaveBoat
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(158)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(158)
+msgctxt "PikeUI,Act_LeaveBoat"
+msgid "Leave boat"
+msgstr "Leave boat"
+
+#. Key:	Act_BoardBoat
+#. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(159)
+#: Source/PikeHunter/UI/PikeWidgets.cpp(159)
+msgctxt "PikeUI,Act_BoardBoat"
+msgid "Board boat"
+msgstr "Board boat"
+
+#. Key:	UnderwaterLabel
+#. SourceLocation:	Source/PikeHunter/UI/UnderwaterWidget.cpp(102)
+#: Source/PikeHunter/UI/UnderwaterWidget.cpp(102)
+msgctxt "PikeUI,UnderwaterLabel"
+msgid "UNDERWATER"
+msgstr "UNDERWATER"
+
+#. Key:	Clear
+#. SourceLocation:	Source/PikeHunter/Weather/WeatherCatalog.cpp(41)
+#: Source/PikeHunter/Weather/WeatherCatalog.cpp(41)
+msgctxt "WeatherCatalog,Clear"
+msgid "Clear"
+msgstr "Clear"
+
+#. Key:	Cloudy
+#. SourceLocation:	Source/PikeHunter/Weather/WeatherCatalog.cpp(46)
+#: Source/PikeHunter/Weather/WeatherCatalog.cpp(46)
+msgctxt "WeatherCatalog,Cloudy"
+msgid "Cloudy"
+msgstr "Cloudy"
+
+#. Key:	Rain
+#. SourceLocation:	Source/PikeHunter/Weather/WeatherCatalog.cpp(52)
+#: Source/PikeHunter/Weather/WeatherCatalog.cpp(52)
+msgctxt "WeatherCatalog,Rain"
+msgid "Rain"
+msgstr "Rain"
+
+#. Key:	Fog
+#. SourceLocation:	Source/PikeHunter/Weather/WeatherCatalog.cpp(58)
+#: Source/PikeHunter/Weather/WeatherCatalog.cpp(58)
+msgctxt "WeatherCatalog,Fog"
+msgid "Fog"
+msgstr "Fog"
+

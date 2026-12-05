@@ -51,3 +51,9 @@ Desktop.ini
 # --- Plugin / engine build leftovers ---
 Plugins/**/Binaries/
 Plugins/**/Intermediate/
+
+# devlog tools (downloaded, large)
+Tools/devlog/pylib/
+Tools/devlog/bin/
+Tools/devlog/out/
+Tools/devlog/work/

@@ -205,6 +205,24 @@ FSlateFontInfo FPikeUITheme::MakeFileFont(const FString& Path, float Size, const
 			Path,
 			EFontHinting::Default,
 			EFontLoadingPolicy::LazyLoad));
+
+		// Kenney (headings) lacks Turkish glyphs (ç ğ ı İ ö ş ü). Fall back to Roboto
+		// for Latin Extended-A / Turkish ranges so localized UI stays readable.
+		const FString RobotoPath = FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Regular.ttf");
+		if (FPaths::FileExists(RobotoPath) && !Path.Equals(RobotoPath, ESearchCase::IgnoreCase))
+		{
+			FCompositeSubFont& Sub = Composite->SubTypefaces.AddDefaulted_GetRef();
+			Sub.CharacterRanges.Add(FInt32Range(0x00C0, 0x024F)); // Latin Extended-A/B
+			Sub.CharacterRanges.Add(FInt32Range(0x011E, 0x011F)); // Ğ ğ
+			Sub.CharacterRanges.Add(FInt32Range(0x0130, 0x0131)); // İ ı
+			Sub.CharacterRanges.Add(FInt32Range(0x015E, 0x015F)); // Ş ş
+			Sub.Typeface.Fonts.Add(FTypefaceEntry(
+				FName(TEXT("Regular")),
+				RobotoPath,
+				EFontHinting::Default,
+				EFontLoadingPolicy::LazyLoad));
+		}
+
 		return FSlateFontInfo(Composite, Size, FName(TEXT("Regular")));
 	}
 	return MakeFallbackFont(Size, TEXT("Bold"));

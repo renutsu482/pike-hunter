@@ -374,7 +374,8 @@ namespace InventoryWidgetPrivate
 
 	FText SectionLabel(const FText& Text)
 	{
-		return FText::FromString(Text.ToString().ToUpper());
+		// Culture-aware uppercasing (Turkish i/İ).
+		return Text.ToUpper();
 	}
 
 	// ---- Labels / icons ----

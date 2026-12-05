@@ -533,7 +533,7 @@ void UInventoryComponent::BuyItem(FName ItemId)
 
 	if (OwnsItem(ItemId))
 	{
-		SetMenuMessage(FText::FromString(TEXT("Already owned")));
+		SetMenuMessage(NSLOCTEXT("Inventory", "AlreadyOwned", "Already owned"));
 		return;
 	}
 
@@ -687,7 +687,7 @@ void UInventoryComponent::ToggleMenu()
 		{
 			Audio->Play2D(EPikeSound::UiError, 1.f, 1.f);
 		}
-		SetMenuMessage(FText::FromString(TEXT("Inventory locked while fishing")));
+		SetMenuMessage(NSLOCTEXT("Inventory", "LockedFishing", "Inventory locked while fishing"));
 		return;
 	}
 
@@ -1374,7 +1374,7 @@ void UInventoryComponent::MenuConfirm()
 		{
 			Audio->Play2D(EPikeSound::UiError, 1.f, 1.f);
 		}
-		SetMenuMessage(FText::FromString(TEXT("Already owned")));
+		SetMenuMessage(NSLOCTEXT("Inventory", "AlreadyOwned", "Already owned"));
 		return;
 	}
 

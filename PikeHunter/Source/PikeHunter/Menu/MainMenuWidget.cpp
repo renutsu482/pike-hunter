@@ -19,6 +19,7 @@
 #include "Lake/LakeCatalog.h"
 #include "Fishing/UnderwaterSettings.h"
 #include "Menu/PikeGraphicsSettings.h"
+#include "Menu/PikeLanguageSettings.h"
 #include "Net/PikeSessionSubsystem.h"
 #include "UI/PikeUITheme.h"
 #include "UI/PikeWidgets.h"
@@ -46,6 +47,7 @@ void UMainMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 	FPikeUITheme::EnsureInitialized();
+	FPikeLanguageSettings::EnsureAppliedAtStartup();
 	FPikeGraphicsSettings::EnsureAppliedAtStartup();
 	if (UPikeSessionSubsystem* Sess = GetSessions())
 	{
@@ -140,6 +142,11 @@ UMainMenuWidget* UMainMenuWidget::ShowPause(APlayerController* InPC)
 void UMainMenuWidget::ForceScreen(EMainMenuScreen InScreen)
 {
 	SetScreen(InScreen);
+}
+
+void UMainMenuWidget::RefreshAfterLanguageChange()
+{
+	RefreshScreen();
 }
 
 void UMainMenuWidget::ForceSimulatedSave(bool bHasSave, int32 Level, int32 Money, FName LakeId)
@@ -591,6 +598,7 @@ TSharedRef<SWidget> UMainMenuWidget::MakeGraphicsCycleRow(const FText& Label, co
 TSharedRef<SWidget> UMainMenuWidget::BuildGraphicsSettingsBody()
 {
 	FPikeGraphicsSettings::EnsureAppliedAtStartup();
+	FPikeLanguageSettings::EnsureAppliedAtStartup();
 
 	auto CycleAndRefresh = [this](TFunction<void(int32)> Cycle)
 	{
@@ -603,6 +611,16 @@ TSharedRef<SWidget> UMainMenuWidget::BuildGraphicsSettingsBody()
 	};
 
 	TSharedRef<SVerticalBox> Col = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeGraphicsCycleRow(
+				NSLOCTEXT("PikeUI", "Language", "Language"),
+				FPikeLanguageSettings::CultureLabel(),
+				CycleAndRefresh([](int32 Delta)
+				{
+					FPikeLanguageSettings::CycleCulture(Delta);
+				}))
+		]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			MakeGraphicsCycleRow(

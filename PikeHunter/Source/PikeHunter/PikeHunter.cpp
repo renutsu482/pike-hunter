@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PikeHunter.h"
+#include "Menu/PikeLanguageSettings.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Progression/PlayerProfileComponent.h"
@@ -11,12 +12,13 @@ public:
 	virtual void StartupModule() override
 	{
 		FDefaultGameModuleImpl::StartupModule();
-#if !UE_BUILD_SHIPPING
 		FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 		{
+			FPikeLanguageSettings::EnsureAppliedAtStartup();
+#if !UE_BUILD_SHIPPING
 			UPlayerProfileComponent::MaybeSeedNetClientSaveFromCommandLine();
-		});
 #endif
+		});
 	}
 };
 
