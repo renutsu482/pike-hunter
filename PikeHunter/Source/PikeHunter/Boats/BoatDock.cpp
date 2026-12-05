@@ -21,6 +21,29 @@ ABoatDock::ABoatDock()
 	DisembarkPoint->SetRelativeLocation(FVector(-150.f, 0.f, 0.f));
 }
 
+FBox ABoatDock::GetDockBounds() const
+{
+	FBox Box = GetComponentsBoundingBox(true);
+	if (!Box.IsValid)
+	{
+		const FVector Loc = GetActorLocation();
+		Box = FBox(Loc - FVector(50.f), Loc + FVector(50.f));
+	}
+	return Box;
+}
+
+float ABoatDock::DistanceToClosestPoint(const FVector& WorldLocation) const
+{
+	const FBox Box = GetDockBounds();
+	const FVector Closest = Box.GetClosestPointTo(WorldLocation);
+	return FVector::Dist(WorldLocation, Closest);
+}
+
+bool ABoatDock::IsLocationInZone(const FVector& WorldLocation) const
+{
+	return DistanceToClosestPoint(WorldLocation) <= DockZoneRadiusCm;
+}
+
 ABoatDock* ABoatDock::FindNearest(const UWorld* World, const FVector& Origin, float MaxDistance)
 {
 	if (!World || MaxDistance < 0.f)
@@ -29,7 +52,7 @@ ABoatDock* ABoatDock::FindNearest(const UWorld* World, const FVector& Origin, fl
 	}
 
 	ABoatDock* Best = nullptr;
-	float BestDistSq = MaxDistance * MaxDistance;
+	float BestDist = MaxDistance;
 
 	for (TActorIterator<ABoatDock> It(World); It; ++It)
 	{
@@ -39,10 +62,10 @@ ABoatDock* ABoatDock::FindNearest(const UWorld* World, const FVector& Origin, fl
 			continue;
 		}
 
-		const float DistSq = FVector::DistSquared(Origin, Dock->GetActorLocation());
-		if (DistSq <= BestDistSq)
+		const float Dist = Dock->DistanceToClosestPoint(Origin);
+		if (Dist <= BestDist)
 		{
-			BestDistSq = DistSq;
+			BestDist = Dist;
 			Best = Dock;
 		}
 	}

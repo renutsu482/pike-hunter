@@ -119,8 +119,8 @@ FText SPikeKeyCap::KeyboardLabelFor(EAction Action)
 	case EAction::Sell: return NSLOCTEXT("PikeUI", "Key_F", "F");
 	case EAction::Trophy: return NSLOCTEXT("PikeUI", "Key_T", "T");
 	case EAction::Release: return NSLOCTEXT("PikeUI", "Key_G", "G");
-	case EAction::LeaveBoat: return NSLOCTEXT("PikeUI", "Key_B", "B");
-	case EAction::BoardBoat: return NSLOCTEXT("PikeUI", "Key_B", "B");
+	case EAction::LeaveBoat: return NSLOCTEXT("PikeUI", "Key_E", "E");
+	case EAction::BoardBoat: return NSLOCTEXT("PikeUI", "Key_E", "E");
 	default: return FText::GetEmpty();
 	}
 }

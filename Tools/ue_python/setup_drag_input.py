@@ -24,8 +24,8 @@ ACTIONS = {
     # inventory / shop page switch (step 2.4)
     "IA_MenuPagePrev": ("menu_page_prev_action", ["Q", "Gamepad_LeftShoulder"]),
     "IA_MenuPageNext": ("menu_page_next_action", ["E", "Gamepad_RightShoulder"]),
-    # boats (step 4.2): board / leave at a dock. F and gamepad Y are taken by the catch screen, so B / Back are used.
-    "IA_Interact": ("interact_action", ["B", "Gamepad_Special_Left"]),
+    # boats (step 15.2): board / leave at dock — E / Back (B was conflicting with UX copy; menu uses E only while open).
+    "IA_Interact": ("interact_action", ["E", "Gamepad_Special_Left"]),
     # modern fishing controls (step 7.1): hold left mouse = reel, hold right mouse = pay out line
     "IA_Reel": ("reel_action", ["R", "LeftMouseButton", "Gamepad_RightTrigger"]),
     "IA_LineOut": ("line_out_action", ["RightMouseButton", "Gamepad_LeftTrigger"]),

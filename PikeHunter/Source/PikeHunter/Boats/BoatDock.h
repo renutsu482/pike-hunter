@@ -32,10 +32,19 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Dock")
 	TObjectPtr<USceneComponent> DisembarkPoint;
 
-	/** Board / leave radius around the dock root (cm). */
+	/** Board / leave radius from the nearest dock surface point (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dock", meta=(ClampMin="1.0"))
-	float DockZoneRadiusCm = 900.f;
+	float DockZoneRadiusCm = 1200.f;
 
-	/** Nearest dock within MaxDistance, or nullptr. */
+	/** Distance from WorldLocation to the closest point on this dock's component bounds (cm). */
+	float DistanceToClosestPoint(const FVector& WorldLocation) const;
+
+	/** True when DistanceToClosestPoint <= DockZoneRadiusCm. */
+	bool IsLocationInZone(const FVector& WorldLocation) const;
+
+	/** Axis-aligned bounds of dock components (for line-clip / UX tests). */
+	FBox GetDockBounds() const;
+
+	/** Nearest dock within MaxDistance (center), or nullptr. */
 	static ABoatDock* FindNearest(const UWorld* World, const FVector& Origin, float MaxDistance);
 };

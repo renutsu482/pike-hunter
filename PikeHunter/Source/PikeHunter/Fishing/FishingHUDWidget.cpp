@@ -87,6 +87,22 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 			]
 		];
 
+	BoatHintText = SNew(STextBlock)
+		.Text(FText::GetEmpty())
+		.Font(FPikeUITheme::FontBody(FPikeUITheme::BodyPx))
+		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+		.Justification(ETextJustify::Center);
+
+	BoatHintBox = SNew(SBox)
+		.Visibility(EVisibility::Collapsed)
+		[
+			SNew(SPikePanel)
+			.Padding(FMargin(12.f, 6.f))
+			[
+				BoatHintText.ToSharedRef()
+			]
+		];
+
 	CastPowerBar = SNew(SPikeBar)
 		.Value(0.f)
 		.FillColor(FPikeUITheme::Accent())
@@ -377,6 +393,13 @@ TSharedRef<SWidget> UFishingHUDWidget::RebuildWidget()
 		+ SOverlay::Slot()
 		.VAlign(VAlign_Bottom)
 		.HAlign(HAlign_Center)
+		.Padding(FMargin(0.f, 0.f, 0.f, BottomPad + FPikeUITheme::Scaled(52.f)))
+		[
+			BoatHintBox.ToSharedRef()
+		]
+		+ SOverlay::Slot()
+		.VAlign(VAlign_Bottom)
+		.HAlign(HAlign_Center)
 		.Padding(FMargin(0.f, 0.f, 0.f, BottomPad))
 		[
 			CommandBarBox.ToSharedRef()
@@ -403,23 +426,11 @@ void UFishingHUDWidget::RebuildCommandPrompts(UFishingComponent* Comp)
 
 	const EFishingState State = Comp ? Comp->GetState() : EFishingState::Idle;
 	bool bOnBoat = Rider && Rider->IsOnBoat();
-	bool bNearDock = false;
+	bool bNearDock = Rider && Rider->IsNearDock();
 	bool bHasBoat = false;
 	if (Char && Inv && !bOnBoat)
 	{
-		const FName BoatId = Inv->GetEquippedBoatId();
-		bHasBoat = !BoatId.IsNone() && BoatId != FName(TEXT("boat_none"));
-		if (bHasBoat && GetWorld())
-		{
-			for (TActorIterator<ABoatDock> It(GetWorld()); It; ++It)
-			{
-				if (FVector::Dist(Char->GetActorLocation(), It->GetActorLocation()) <= 1000.f)
-				{
-					bNearDock = true;
-					break;
-				}
-			}
-		}
+		bHasBoat = Inv->GetEquippedBoatDef() != nullptr;
 	}
 
 	enum class EPromptSet : uint8 { Idle, IdleBoat, Bite, Fight, BoatLeave, None };
@@ -537,6 +548,26 @@ void UFishingHUDWidget::RebuildCommandPrompts(UFishingComponent* Comp)
 	Key0->TickLocal(0.f);
 	Key1->TickLocal(0.f);
 	Key2->TickLocal(0.f);
+}
+
+void UFishingHUDWidget::UpdateBoatHint(UFishingComponent* Comp)
+{
+	if (!BoatHintBox.IsValid() || !BoatHintText.IsValid())
+	{
+		return;
+	}
+
+	APikeHunterCharacter* Char = Comp ? Cast<APikeHunterCharacter>(Comp->GetOwner()) : nullptr;
+	UBoatRiderComponent* Rider = Char ? Char->FindComponentByClass<UBoatRiderComponent>() : nullptr;
+	const FText Hint = Rider ? Rider->GetBoatUxHintText() : FText::GetEmpty();
+	if (Hint.IsEmpty())
+	{
+		BoatHintBox->SetVisibility(EVisibility::Collapsed);
+		return;
+	}
+
+	BoatHintText->SetText(Hint);
+	BoatHintBox->SetVisibility(EVisibility::HitTestInvisible);
 }
 
 void UFishingHUDWidget::UpdateCastPower(UFishingComponent* Comp, float DeltaTime)
@@ -794,6 +825,7 @@ void UFishingHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 
 	UFishingComponent* Comp = FishingComponent.Get();
 	RebuildCommandPrompts(Comp);
+	UpdateBoatHint(Comp);
 	UpdateCastPower(Comp, InDeltaTime);
 	UpdateFightVisuals(Comp, InDeltaTime);
 	UpdateBanners(InDeltaTime);

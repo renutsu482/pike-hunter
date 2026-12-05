@@ -20,6 +20,9 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Kismet/GameplayStatics.h"
+#include "CollisionQueryParams.h"
+#include "Engine/OverlapResult.h"
+#include "WorldCollision.h"
 
 UFishingLineComponent::UFishingLineComponent()
 {
@@ -99,10 +102,121 @@ void UFishingLineComponent::SetLineHidden()
 	bLineVisible = false;
 	CachedTipLocation = FVector::ZeroVector;
 	CachedLureLocation = FVector::ZeroVector;
+	LastLinePoints.Reset();
 	if (LineISM)
 	{
 		LineISM->SetVisibility(false, true);
 		LineISM->SetHiddenInGame(true, true);
+	}
+}
+
+void UFishingLineComponent::ForceUpdateLineForTest(const FVector& Tip, const FVector& Lure, float CurveTension)
+{
+	ClipFrameCounter = 0; // force clip this frame
+	UpdateLineGeometry(Tip, Lure, CurveTension, CurveTension);
+}
+
+void UFishingLineComponent::ApplyWorldClipping(TArray<FVector>& Points)
+{
+	UWorld* World = GetWorld();
+	if (!World || Points.Num() < 2)
+	{
+		return;
+	}
+
+	// Cheap (~16 short sphere sweeps); run every frame so the line never pops through geo.
+	++ClipFrameCounter;
+
+	AActor* Owner = GetOwner();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(FishingLineClip), false, Owner);
+	if (Owner)
+	{
+		Params.AddIgnoredActor(Owner);
+		if (const APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(Owner))
+		{
+			if (const UFishingComponent* Fishing = Char->GetFishingComponent())
+			{
+				if (ALure* Lure = Fishing->GetActiveLure())
+				{
+					Params.AddIgnoredActor(Lure);
+				}
+			}
+		}
+	}
+
+	constexpr float SphereRadiusCm = 3.f;
+	const FCollisionShape Sphere = FCollisionShape::MakeSphere(SphereRadiusCm);
+
+	auto PushPointOut = [&](FVector& P)
+	{
+		for (int32 Iter = 0; Iter < 4; ++Iter)
+		{
+			FHitResult Hit;
+			const bool bHit = World->SweepSingleByChannel(
+				Hit,
+				P + FVector(0.f, 0.f, 0.5f),
+				P - FVector(0.f, 0.f, 0.5f),
+				FQuat::Identity,
+				ECC_Visibility,
+				Sphere,
+				Params);
+			TArray<FOverlapResult> Overlaps;
+			const bool bOverlap = World->OverlapMultiByChannel(
+				Overlaps, P, FQuat::Identity, ECC_Visibility, Sphere, Params);
+			if (!bHit && !bOverlap)
+			{
+				return;
+			}
+
+			FVector Normal = (bHit && !Hit.ImpactNormal.IsNearlyZero())
+				? Hit.ImpactNormal
+				: FVector::UpVector;
+			Normal.Normalize();
+			P += Normal * SphereRadiusCm;
+			(void)bOverlap;
+		}
+	};
+
+	for (int32 i = 1; i < Points.Num(); ++i)
+	{
+		FHitResult Hit;
+		const FVector Start = Points[i - 1];
+		const FVector End = Points[i];
+		if (!Start.Equals(End, 0.1f)
+			&& World->SweepSingleByChannel(
+				Hit, Start, End, FQuat::Identity, ECC_Visibility, Sphere, Params))
+		{
+			FVector Normal = Hit.ImpactNormal;
+			if (Normal.IsNearlyZero())
+			{
+				Normal = FVector::UpVector;
+			}
+			Normal.Normalize();
+			Points[i] = Hit.ImpactPoint + Normal * SphereRadiusCm;
+			if (i > 1 && i < Points.Num() - 1)
+			{
+				Points[i - 1] = Points[i - 1] + Normal * (SphereRadiusCm * 0.5f);
+			}
+		}
+	}
+
+	// Endpoints stay at tip/lure; interior points must leave solid geometry.
+	for (int32 i = 1; i < Points.Num() - 1; ++i)
+	{
+		PushPointOut(Points[i]);
+	}
+
+	// Soften neighbors so the line drapes over/around instead of kinking.
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		for (int32 i = 1; i < Points.Num() - 1; ++i)
+		{
+			Points[i] = (Points[i - 1] + Points[i] * 2.f + Points[i + 1]) * 0.25f;
+		}
+		for (int32 i = 1; i < Points.Num() - 1; ++i)
+		{
+			PushPointOut(Points[i]);
+		}
 	}
 }
 
@@ -280,7 +394,7 @@ void UFishingLineComponent::UpdateLineGeometry(
 	const FVector TipUse = Tip + TipJitter;
 
 	const int32 PointCount = SegmentCount + 1;
-	TArray<FVector, TInlineAllocator<33>> Points;
+	TArray<FVector> Points;
 	Points.SetNum(PointCount);
 	for (int32 i = 0; i < PointCount; ++i)
 	{
@@ -290,6 +404,9 @@ void UFishingLineComponent::UpdateLineGeometry(
 		P.Z -= SagAmount * Parabola;
 		Points[i] = P;
 	}
+
+	ApplyWorldClipping(Points);
+	LastLinePoints = Points;
 
 	while (LineISM->GetInstanceCount() < SegmentCount)
 	{

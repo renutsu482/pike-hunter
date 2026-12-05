@@ -49,6 +49,7 @@ protected:
 private:
 
 	void RebuildCommandPrompts(UFishingComponent* Comp);
+	void UpdateBoatHint(UFishingComponent* Comp);
 	void UpdateFightVisuals(UFishingComponent* Comp, float DeltaTime);
 	void UpdateCastPower(UFishingComponent* Comp, float DeltaTime);
 	void UpdateBanners(float DeltaTime);
@@ -61,6 +62,8 @@ private:
 	TSharedPtr<SPikeKeyCap> Key0;
 	TSharedPtr<SPikeKeyCap> Key1;
 	TSharedPtr<SPikeKeyCap> Key2;
+	TSharedPtr<SBox> BoatHintBox;
+	TSharedPtr<STextBlock> BoatHintText;
 
 	TSharedPtr<SBox> CastPowerBox;
 	TSharedPtr<SPikeBar> CastPowerBar;

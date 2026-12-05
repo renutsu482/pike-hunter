@@ -4,8 +4,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: PikeHunter\n"
-"POT-Creation-Date: 2026-12-05 06:09\n"
-"PO-Revision-Date: 2026-12-05 06:09\n"
+"POT-Creation-Date: 2026-12-05 12:20\n"
+"PO-Revision-Date: 2026-12-05 12:20\n"
 "Language-Team: \n"
 "Language: tr\n"
 "MIME-Version: 1.0\n"
@@ -13,23 +13,51 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#. Key:	HintDriveLeave
+#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(131)
+#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(131)
+msgctxt "Boat,HintDriveLeave"
+msgid "W/S throttle · A/D steer · [E] Leave (at dock)"
+msgstr "W/S gaz · A/D dümen · [E] İn (iskelede)"
+
 #. Key:	ReturnToDock
-#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(321)
-#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(321)
+#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(134)
+#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(134)
 msgctxt "Boat,ReturnToDock"
 msgid "Return to the dock to get off"
 msgstr "İnmek için iskeleye dön"
 
+#. Key:	HintEquipBoat
+#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(144)
+#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(144)
+msgctxt "Boat,HintEquipBoat"
+msgid "Equip your boat (Tab → Inventory → Boat)"
+msgstr "Tekneni kuşan (Tab → Envanter → Tekne)"
+
+#. Key:	HintBoard
+#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(152)
+#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(152)
+msgctxt "Boat,HintBoard"
+msgid "[E] Board boat"
+msgstr "[E] Tekneye bin"
+
+#. Key:	HintDockDir
+#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(165)
+#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(165)
+msgctxt "Boat,HintDockDir"
+msgid "Dock {0} m ▸"
+msgstr "İskele {0} m ▸"
+
 #. Key:	EquipBoatFirst
-#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(333)
-#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(333)
+#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(402)
+#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(402)
 msgctxt "Boat,EquipBoatFirst"
 msgid "Equip a boat in the shop first"
 msgstr "Önce mağazadan bir tekne kuşan"
 
 #. Key:	GoToDock
-#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(342)
-#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(342)
+#. SourceLocation:	Source/PikeHunter/Boats/BoatRiderComponent.cpp(411)
+#: Source/PikeHunter/Boats/BoatRiderComponent.cpp(411)
 msgctxt "Boat,GoToDock"
 msgid "Go to a dock to board"
 msgstr "Binmek için iskeleye git"
@@ -476,127 +504,127 @@ msgid "Standard mono line with a 10 kg break strength."
 msgstr "10 kg kopma dayanımlı standart mono misina."
 
 #. Key:	TrophyNothing
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1195)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1195)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1232)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1232)
 msgctxt "Inventory,TrophyNothing"
 msgid "Nothing to sell"
 msgstr "Satılacak bir şey yok"
 
 #. Key:	TrophySellConfirm
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1229)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1229)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1266)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1266)
 msgctxt "Inventory,TrophySellConfirm"
 msgid "Press Enter again to sell for {0} coins (Backspace cancels)"
 msgstr "{0} jetona satmak için Enter'a tekrar bas (Backspace iptal)"
 
 #. Key:	LakeLevelTooLow
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1266)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1266)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1303)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1303)
 msgctxt "Inventory,LakeLevelTooLow"
 msgid "Level {0} required"
 msgstr "Seviye {0} gerekli"
 
 #. Key:	OnlineNoSess
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1281)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1281)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1318)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1318)
 msgctxt "Inventory,OnlineNoSess"
 msgid "Online unavailable"
 msgstr "Çevrimiçi kullanılamıyor"
 
 #. Key:	TourneyBusy
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1297)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1297)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1334)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1334)
 msgctxt "Inventory,TourneyBusy"
 msgid "Tournament in progress"
 msgstr "Turnuva devam ediyor"
 
 #. Key:	TourneyHostOnly
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1308)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1308)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1345)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1345)
 msgctxt "Inventory,TourneyHostOnly"
 msgid "Host only"
 msgstr "Yalnızca ev sahibi"
 
 #. Key:	TourneyStarting
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1315)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1315)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1352)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1352)
 msgctxt "Inventory,TourneyStarting"
 msgid "Starting {0} min tournament..."
 msgstr "{0} dk turnuva başlıyor..."
 
 #. Key:	OnlineHosting
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1331)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1331)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1368)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1368)
 msgctxt "Inventory,OnlineHosting"
 msgid "Hosting room..."
 msgstr "Oda kuruluyor..."
 
 #. Key:	OnlineFinding
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1337)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1337)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1374)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1374)
 msgctxt "Inventory,OnlineFinding"
 msgid "Searching..."
 msgstr "Aranıyor..."
 
 #. Key:	OnlineJoinFail
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1344)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1344)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1381)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1381)
 msgctxt "Inventory,OnlineJoinFail"
 msgid "Cannot join (version or full)"
 msgstr "Katılınamıyor (sürüm veya dolu)"
 
 #. Key:	OnlineJoining
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1347)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1347)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1384)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1384)
 msgctxt "Inventory,OnlineJoining"
 msgid "Joining..."
 msgstr "Katılıyor..."
 
 #. Key:	TrophySold
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1434)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1434)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1471)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1471)
 msgctxt "Inventory,TrophySold"
 msgid "Sold trophy for {0} coins"
 msgstr "Kupa {0} jetona satıldı"
 
 #. Key:	TravelOk
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1621)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1621)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1658)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1658)
 msgctxt "Inventory,TravelOk"
 msgid "Traveling to {0}..."
 msgstr "{0} konumuna gidiliyor..."
 
 #. Key:	TravelUnknown
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1625)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1625)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1662)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1662)
 msgctxt "Inventory,TravelUnknown"
 msgid "Unknown lake"
 msgstr "Bilinmeyen göl"
 
 #. Key:	TravelLevel
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1632)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1632)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1669)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1669)
 msgctxt "Inventory,TravelLevel"
 msgid "Level too low"
 msgstr "Seviye çok düşük"
 
 #. Key:	TravelMapMissing
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1635)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1635)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1672)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1672)
 msgctxt "Inventory,TravelMapMissing"
 msgid "Map coming soon"
 msgstr "Harita yakında"
 
 #. Key:	TravelBusy
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1641)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1641)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1678)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1678)
 msgctxt "Inventory,TravelBusy"
 msgid "Busy"
 msgstr "Meşgul"
 
 #. Key:	TravelFail
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1644)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1644)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(1681)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(1681)
 msgctxt "Inventory,TravelFail"
 msgid "Cannot travel"
 msgstr "Seyahat edilemiyor"
@@ -615,16 +643,23 @@ msgctxt "Inventory,AlreadyOwned"
 msgid "Already owned"
 msgstr "Zaten sahip"
 
+#. Key:	BoatEquippedToast
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(698)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(698)
+msgctxt "Boat,BoatEquippedToast"
+msgid "Boat equipped — go to the dock and press E"
+msgstr "Tekne kuşandı — iskeleye git ve E'ye bas"
+
 #. Key:	LockedFishing
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(690)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(690)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(727)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(727)
 msgctxt "Inventory,LockedFishing"
 msgid "Inventory locked while fishing"
 msgstr "Balık tutarken envanter kilitli"
 
 #. Key:	OnlineLeft
-#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(776)
-#: Source/PikeHunter/Equipment/InventoryComponent.cpp(776)
+#. SourceLocation:	Source/PikeHunter/Equipment/InventoryComponent.cpp(813)
+#: Source/PikeHunter/Equipment/InventoryComponent.cpp(813)
 msgctxt "Inventory,OnlineLeft"
 msgid "Left room"
 msgstr "Odadan çıktı"
@@ -1799,92 +1834,99 @@ msgid "Northern Pike"
 msgstr "Turna"
 
 #. Key:	BiteOff
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(1287)
-#: Source/PikeHunter/Fishing/FishingComponent.cpp(1287)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(1292)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(1292)
 msgctxt "FishingHUD,BiteOff"
 msgid "The {0} bit through your leader! Try a steel leader."
 msgstr "{0} forlıderini kesti! Çelik forlıder dene."
 
 #. Key:	LineSnapped
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(1293)
-#: Source/PikeHunter/Fishing/FishingComponent.cpp(1293)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(1298)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(1298)
 msgctxt "FishingHUD,LineSnapped"
 msgid "Line snapped"
 msgstr "Misina koptu"
 
 #. Key:	FishEscaped
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(1298)
-#: Source/PikeHunter/Fishing/FishingComponent.cpp(1298)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(1303)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(1303)
 msgctxt "FishingHUD,FishEscaped"
 msgid "Fish escaped"
 msgstr "Balık kaçtı"
 
 #. Key:	Pike
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(13494)
-#: Source/PikeHunter/Fishing/FishingComponent.cpp(13494)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(14607)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(14607)
 msgctxt "AutoTest,Pike"
 msgid "Northern Pike"
 msgstr "Turna"
 
 #. Key:	Perch
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(13553)
-#: Source/PikeHunter/Fishing/FishingComponent.cpp(13553)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(14666)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(14666)
 msgctxt "AutoTest,Perch"
 msgid "European Perch"
 msgstr "Tatlısu levreği"
 
+#. Key:	TooShallowCast
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(1522)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(1522)
+msgctxt "Fishing,TooShallowCast"
+msgid "Too shallow — cast farther"
+msgstr "Çok sığ — daha uzağa at"
+
 #. Key:	CaughtTitle
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(2304)
-#: Source/PikeHunter/Fishing/FishingComponent.cpp(2304)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(2485)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(2485)
 msgctxt "FishingHUD,CaughtTitle"
 msgid "CAUGHT!"
 msgstr "YAKALANDI!"
 
 #. Key:	StopBoatToCast
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(419)
-#: Source/PikeHunter/Fishing/FishingComponent.cpp(419)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(422)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(422)
 msgctxt "Fishing,StopBoatToCast"
 msgid "Stop the boat to cast"
 msgstr "Fırlatmak için tekneyi durdur"
 
 #. Key:	QuestToastDemo
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(8241)
-#: Source/PikeHunter/Fishing/FishingComponent.cpp(8241)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(8422)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(8422)
 msgctxt "PikeUI,QuestToastDemo"
 msgid "Catch 3 pike"
 msgstr "3 turna yakala"
 
 #. Key:	QuestToastRelease
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(8242)
-#: Source/PikeHunter/Fishing/FishingComponent.cpp(8242)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingComponent.cpp(8423)
+#: Source/PikeHunter/Fishing/FishingComponent.cpp(8423)
 msgctxt "PikeUI,QuestToastRelease"
 msgid "Release one"
 msgstr "Birini bırak"
 
 #. Key:	Tension
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingHUDWidget.cpp(121)
-#: Source/PikeHunter/Fishing/FishingHUDWidget.cpp(121)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingHUDWidget.cpp(137)
+#: Source/PikeHunter/Fishing/FishingHUDWidget.cpp(137)
 msgctxt "PikeUI,Tension"
 msgid "TENSION"
 msgstr "GERİLİM"
 
 #. Key:	FishOn
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingHUDWidget.cpp(189)
-#: Source/PikeHunter/Fishing/FishingHUDWidget.cpp(189)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingHUDWidget.cpp(205)
+#: Source/PikeHunter/Fishing/FishingHUDWidget.cpp(205)
 msgctxt "PikeUI,FishOn"
 msgid "FISH ON!"
 msgstr "BALIK VAR!"
 
 #. Key:	Key_Tab
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingHUDWidget.cpp(488)
-#: Source/PikeHunter/Fishing/FishingHUDWidget.cpp(488)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingHUDWidget.cpp(499)
+#: Source/PikeHunter/Fishing/FishingHUDWidget.cpp(499)
 msgctxt "PikeUI,Key_Tab"
 msgid "Tab"
 msgstr "Tab"
 
 #. Key:	Act_Menu
-#. SourceLocation:	Source/PikeHunter/Fishing/FishingHUDWidget.cpp(489)
-#: Source/PikeHunter/Fishing/FishingHUDWidget.cpp(489)
+#. SourceLocation:	Source/PikeHunter/Fishing/FishingHUDWidget.cpp(500)
+#: Source/PikeHunter/Fishing/FishingHUDWidget.cpp(500)
 msgctxt "PikeUI,Act_Menu"
 msgid "Menu"
 msgstr "Menü"
@@ -2681,15 +2723,15 @@ msgid "First Catch"
 msgstr "İlk Av"
 
 #. Key:	RewardWinner
-#. SourceLocation:	Source/PikeHunter/PikeHunterCharacter.cpp(288)
-#: Source/PikeHunter/PikeHunterCharacter.cpp(288)
+#. SourceLocation:	Source/PikeHunter/PikeHunterCharacter.cpp(352)
+#: Source/PikeHunter/PikeHunterCharacter.cpp(352)
 msgctxt "Tournament,RewardWinner"
 msgid "You won +500 coins +300 XP"
 msgstr "+500 jeton +300 XP kazandın"
 
 #. Key:	RewardPart
-#. SourceLocation:	Source/PikeHunter/PikeHunterCharacter.cpp(293)
-#: Source/PikeHunter/PikeHunterCharacter.cpp(293)
+#. SourceLocation:	Source/PikeHunter/PikeHunterCharacter.cpp(357)
+#: Source/PikeHunter/PikeHunterCharacter.cpp(357)
 msgctxt "Tournament,RewardPart"
 msgid "+50 coins participation"
 msgstr "+50 jeton katılım"
@@ -3163,12 +3205,12 @@ msgctxt "PikeUI,Key_AD"
 msgid "A / D"
 msgstr "A / D"
 
-#. Key:	Key_B
+#. Key:	Key_E
 #. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(122)
 #: Source/PikeHunter/UI/PikeWidgets.cpp(122)
-msgctxt "PikeUI,Key_B"
-msgid "B"
-msgstr "B"
+msgctxt "PikeUI,Key_E"
+msgid "E"
+msgstr "E"
 
 #. Key:	Pad_RTHold
 #. SourceLocation:	Source/PikeHunter/UI/PikeWidgets.cpp(132)

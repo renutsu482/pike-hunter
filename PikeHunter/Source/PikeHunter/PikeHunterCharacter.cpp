@@ -155,6 +155,8 @@ void APikeHunterCharacter::ApplyAnglerMovementDefaults()
 		Move->GroundFriction = 8.f;
 		Move->JumpZVelocity = 420.f;
 		Move->AirControl = 0.35f;
+		Move->MaxStepHeight = 60.f;
+		Move->SetWalkableFloorAngle(55.f);
 	}
 }
 

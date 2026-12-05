@@ -1,7 +1,7 @@
 # STATUS: Pike Hunter
 
 Son güncelleme: 2026-12-05
-**Mevcut faz: Recep'in ilk oynanış testi sonrası düzeltme programı (Faz 7–13, bkz. `docs/POLISH_PLAN.md`). Bitti: Faz 7–14.9 ve **15.1** (makara kolu yalnız elle döner / bobin serbest, kıyı-sığ ısırık mantığı + mod 71, yürüme 520 + sprint 820 Shift/L3; mod 3 hâlâ `Landed 59.4 sn` +21 coin +67 xp; 53/61/63–67/69–71 OK). Sürüyor: 12.3 menü yerleşim, dünya ışık/sis, göl 2/3 su, ağaç/ot yoğunluğu, Steam.**
+**Mevcut faz: Recep'in ilk oynanış testi sonrası düzeltme programı (Faz 7–13, bkz. `docs/POLISH_PLAN.md`). Bitti: Faz 7–14.9, **15.1** ve **15.2** (tekne satın alınca otomatik kuşan + iskele HUD ipuçları + zone bounds/1200 cm, misina dünya clip, MaxStepHeight 60 / WalkableFloorAngle 55; mod 72 BOATUX / 73 LINECLIP OK; mod 74 ROCKCLIMB bu haritada yeşil; Interact = E; mod 3 `Landed ~59.3 sn` +21/+67; 40/42/53/61/63/65–67/69–72/74 + net BASIC OK). Sürüyor: 12.3 menü yerleşim, dünya ışık/sis, göl 2/3 su, ağaç/ot yoğunluğu, Steam; Claude tarafında kaya/LakeBarrier içerik düzeltmesi (foliage collision) hâlâ açık.**
 
 ## Faz 0 özeti (bitti)
 Bitti ölçütü (GDD): boş sahnede yürüyen/bakan karakter, 60 FPS, repo hazır. Üçü de sağlandı.

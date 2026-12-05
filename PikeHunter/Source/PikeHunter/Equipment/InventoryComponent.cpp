@@ -615,6 +615,27 @@ void UInventoryComponent::Server_BuyItem_Implementation(FName ItemId)
 		return;
 	}
 
+	// Boats: auto-equip when none equipped, or when the new boat is faster.
+	if (Def->Category == EEquipmentCategory::Boat && ItemId != FName(TEXT("boat_none")))
+	{
+		bool bShouldEquip = GetEquippedBoatDef() == nullptr;
+		if (!bShouldEquip)
+		{
+			const UBoatCatalog* Boats = UBoatCatalog::Get();
+			const FBoatDef* NewDef = Boats ? Boats->Find(ItemId) : nullptr;
+			const FBoatDef* CurDef = GetEquippedBoatDef();
+			if (NewDef && CurDef
+				&& NewDef->MaxSpeedCmPerSec > CurDef->MaxSpeedCmPerSec + KINDA_SMALL_NUMBER)
+			{
+				bShouldEquip = true;
+			}
+		}
+		if (bShouldEquip)
+		{
+			EquipItem(ItemId);
+		}
+	}
+
 	RequestSave();
 
 	UE_LOG(LogPikeInventory, Log, TEXT("Shop: bought %s for %d coins -> money=%d"),
@@ -669,7 +690,23 @@ void UInventoryComponent::Client_ShopResult_Implementation(EShopResult Result, F
 		}
 	}
 
-	SetMenuMessage(FText::FromString(Message));
+	const bool bBoughtBoat = Result == EShopResult::Bought
+		&& Def && Def->Category == EEquipmentCategory::Boat
+		&& ItemId != FName(TEXT("boat_none"));
+	if (bBoughtBoat)
+	{
+		const FText BoatToast = NSLOCTEXT("Boat", "BoatEquippedToast",
+			"Boat equipped — go to the dock and press E");
+		SetMenuMessage(BoatToast);
+		if (UPlayerProfileComponent* Profile = ResolveProfile())
+		{
+			Profile->ShowHudMessage(BoatToast);
+		}
+	}
+	else
+	{
+		SetMenuMessage(FText::FromString(Message));
+	}
 }
 
 void UInventoryComponent::ToggleMenu()

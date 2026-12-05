@@ -815,13 +815,12 @@ EPikeSound UPikeAudioSubsystem::ClassifyFootstepAt(const FVector& FeetLoc) const
 		return EPikeSound::FootstepGrassA;
 	}
 
-	// Wood: near dock deck.
-	if (ABoatDock* Dock = ABoatDock::FindNearest(World, FeetLoc, 1000.f))
+	// Wood: near dock deck (closest surface point, same zone as boarding).
+	if (ABoatDock* Dock = ABoatDock::FindNearest(World, FeetLoc, 2000.f))
 	{
-		const FVector DockLoc = Dock->GetActorLocation();
-		const float DistXY = FVector::Dist2D(FeetLoc, DockLoc);
-		if (DistXY <= Dock->DockZoneRadiusCm)
+		if (Dock->IsLocationInZone(FeetLoc))
 		{
+			const FVector DockLoc = Dock->GetActorLocation();
 			const float DeckZ = DockLoc.Z;
 			if (FeetLoc.Z >= DeckZ - 20.f && FeetLoc.Z <= DeckZ + 80.f)
 			{

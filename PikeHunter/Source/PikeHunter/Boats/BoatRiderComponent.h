@@ -59,6 +59,19 @@ public:
 	/** Absolute boat speed cm/s (0 if not aboard). */
 	float GetBoatAbsSpeed() const;
 
+	/**
+	 * Persistent boat UX hint for HUD / autotest (Idle / aboard).
+	 * Empty when no boat-related prompt applies.
+	 */
+	UFUNCTION(BlueprintPure, Category="Boat")
+	FText GetBoatUxHintText() const;
+
+	/** Nearest dock within a generous search radius (any distance). */
+	ABoatDock* FindNearestDock() const;
+
+	/** True when owner (or boat when aboard) is inside a dock zone. */
+	bool IsNearDock() const;
+
 protected:
 
 	UInventoryComponent* ResolveInventory() const;

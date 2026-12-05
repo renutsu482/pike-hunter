@@ -53,11 +53,20 @@ public:
 	/** Cosmetic slack after a fish jump (does not affect sim). */
 	void SetVisualSlack(float InSlack01, float DurationSec);
 
+	/** Last computed polyline points (tip → lure), world space. Empty when hidden. */
+	const TArray<FVector>& GetLastLinePoints() const { return LastLinePoints; }
+
+	/**
+	 * Autotest / debug: rebuild geometry from tip→lure with clipping (does not require fishing state).
+	 */
+	void ForceUpdateLineForTest(const FVector& Tip, const FVector& Lure, float CurveTension = 0.12f);
+
 protected:
 
 	void EnsureLineMesh();
 	bool ResolveEndpoints(FVector& OutTip, FVector& OutLure, float& OutCurveTension, float& OutColorTension) const;
 	void UpdateLineGeometry(const FVector& Tip, const FVector& Lure, float CurveTension, float ColorTension);
+	void ApplyWorldClipping(TArray<FVector>& Points);
 	void SetLineHidden();
 	void ApplyTensionColor(float ColorTension);
 
@@ -92,4 +101,7 @@ protected:
 	float LineEntryRippleCooldown = 0.f;
 	FVector PrevLureLocForEntry = FVector::ZeroVector;
 	bool bHasPrevLureLocForEntry = false;
+
+	TArray<FVector> LastLinePoints;
+	int32 ClipFrameCounter = 0;
 };

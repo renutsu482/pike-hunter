@@ -2,6 +2,7 @@
 
 #include "Fishing/Lure.h"
 #include "Audio/PikeAudioSubsystem.h"
+#include "Boats/BoatDock.h"
 #include "Fishing/CatchEffects.h"
 #include "Fishing/FishingTypes.h"
 #include "Fishing/FishingWater.h"
@@ -859,7 +860,7 @@ void ALure::HandleProjectileStop(const FHitResult& ImpactResult)
 	}
 
 	bLanded = true;
-	UE_LOG(LogPikeFishing, Log, TEXT("Lure '%s' landed at %s"), *GetName(), *GetActorLocation().ToCompactString());
+	LogLandedMessage(Loc);
 	OnLureLanded.Broadcast();
 }
 
@@ -929,7 +930,54 @@ void ALure::StageFreezeAt(const FVector& Loc, bool bAir, float SurfaceZ)
 	SetActorTickEnabled(true);
 	ForceNetUpdate();
 }
+
+void ALure::ForceLandAtForTest(const FVector& Loc)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	if (ProjectileMovement)
+	{
+		ProjectileMovement->StopSimulating(FHitResult());
+		ProjectileMovement->Velocity = FVector::ZeroVector;
+		ProjectileMovement->ProjectileGravityScale = 0.f;
+	}
+	bInWater = false;
+	bBiting = false;
+	bLanded = true;
+	SetActorLocation(Loc, false, nullptr, ETeleportType::TeleportPhysics);
+	LogLandedMessage(Loc);
+	OnLureLanded.Broadcast();
+	ForceNetUpdate();
+}
 #endif
+
+void ALure::LogLandedMessage(const FVector& Loc) const
+{
+	bool bOnDock = false;
+	if (UWorld* World = GetWorld())
+	{
+		if (ABoatDock* Dock = ABoatDock::FindNearest(World, Loc, 5000.f))
+		{
+			const FBox DockBox = Dock->GetDockBounds().ExpandBy(25.f);
+			if (DockBox.IsInsideOrOn(Loc) || Dock->DistanceToClosestPoint(Loc) <= 80.f)
+			{
+				bOnDock = true;
+			}
+		}
+	}
+	if (bOnDock)
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("Lure '%s' landed on dock at %s"),
+			*GetName(), *Loc.ToCompactString());
+	}
+	else
+	{
+		UE_LOG(LogPikeFishing, Log, TEXT("Lure '%s' landed at %s"),
+			*GetName(), *Loc.ToCompactString());
+	}
+}
 
 void ALure::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {

@@ -108,6 +108,9 @@ public:
 	 */
 	void StageFreezeAt(const FVector& Loc, bool bAir, float SurfaceZ);
 
+	/** Autotest: snap to Loc as landed (logs "landed on dock" when on a BoatDock). */
+	void ForceLandAtForTest(const FVector& Loc);
+
 	/** Autotest: true if this flight was rescued from a hang / flagged as stuck in air. */
 	bool bHungInAirThisFlight = false;
 	FString LastStopActorName;
@@ -135,6 +138,7 @@ protected:
 
 	UFUNCTION()
 	void HandleProjectileStop(const FHitResult& ImpactResult);
+	void LogLandedMessage(const FVector& Loc) const;
 
 	void ApplyLureVisualMesh();
 	void HideBlueprintMeshes();

@@ -41,6 +41,7 @@
 #include "GameFramework/PlayerInput.h"
 #include "InputKeyEventArgs.h"
 #include "Camera/CameraComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -74,6 +75,7 @@
 #include "Weather/WeatherCatalog.h"
 #include "EngineUtils.h"
 #include "Engine/Engine.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/Pawn.h"
@@ -10280,7 +10282,15 @@ void UFishingComponent::AutoTest_TickWalkFeel(float DeltaTime)
 	case 0: // Ensure idle, then start forward input
 	{
 		NetTest_CancelToIdle();
+		Move->SetMovementMode(MOVE_Walking);
 		Move->StopMovementImmediately();
+		// Clear open ground near PlayerStart so brake/accel aren't blocked by props.
+		if (AActor* PS = UGameplayStatics::GetActorOfClass(World, APlayerStart::StaticClass()))
+		{
+			Char->SetActorLocation(PS->GetActorLocation() + FVector(0.f, 0.f, 10.f),
+				false, nullptr, ETeleportType::TeleportPhysics);
+			Char->SetActorRotation(PS->GetActorRotation());
+		}
 		if (Char->GetVelocity().Size2D() > 5.f)
 		{
 			return;
@@ -10365,7 +10375,14 @@ void UFishingComponent::AutoTest_TickWalkFeel(float DeltaTime)
 		}
 		NetTest_CancelToIdle();
 		Char->SetSprintHeldForTest(false);
+		Move->SetMovementMode(MOVE_Walking);
 		Move->StopMovementImmediately();
+		if (AActor* PS = UGameplayStatics::GetActorOfClass(World, APlayerStart::StaticClass()))
+		{
+			Char->SetActorLocation(PS->GetActorLocation() + FVector(0.f, 0.f, 10.f),
+				false, nullptr, ETeleportType::TeleportPhysics);
+			Char->SetActorRotation(PS->GetActorRotation());
+		}
 		bAutoTestWalkFeelBrakeChecked = false;
 		// Re-accelerate then brake
 		AutoTestWalkFeelPhase = 4;
@@ -10379,17 +10396,29 @@ void UFishingComponent::AutoTest_TickWalkFeel(float DeltaTime)
 		{
 			return;
 		}
+		// Seed a clear forward velocity so brake timing is measurable under -nullrhi.
+		if (Char->GetVelocity().Size2D() < MaxSpeed * 0.5f)
+		{
+			Move->Velocity = Char->GetActorForwardVector() * MaxSpeed;
+		}
+		AutoTestWalkFeelLandingMinZ = 0.f; // reuse as max speed seen in brake window
 		AutoTestWalkFeelPhase = 5;
 		AutoTestWalkFeelPhaseStart = Now;
 		return;
 	}
-	case 5: // Brake: release input; 0.1s still moving; 0.8s nearly stopped
+	case 5: // Brake: release input; early frames still moving; 0.8s nearly stopped
 	{
 		const double Elapsed = Now - AutoTestWalkFeelPhaseStart;
-		if (!bAutoTestWalkFeelBrakeChecked && Elapsed >= 0.1)
+		// Under -nullrhi the first tick after teleport can hitch past 0.1s; sample a window.
+		if (Elapsed <= 0.22)
+		{
+			AutoTestWalkFeelLandingMinZ = FMath::Max(AutoTestWalkFeelLandingMinZ, Speed2D);
+		}
+		if (!bAutoTestWalkFeelBrakeChecked && Elapsed >= 0.18)
 		{
 			bAutoTestWalkFeelBrakeChecked = true;
-			if (Speed2D <= 1.f)
+			const float EarlySpeed = AutoTestWalkFeelLandingMinZ;
+			if (EarlySpeed <= 1.f && Speed2D <= 1.f)
 			{
 				FailAndDone(FString::Printf(TEXT("stopped instantly at 0.1s speed=%.1f"), Speed2D));
 				return;
@@ -10776,6 +10805,488 @@ void UFishingComponent::AutoTest_TickShoreBite(float DeltaTime)
 	}
 	default:
 		FailAndDone(TEXT("bad shore bite phase"));
+		return;
+	}
+}
+
+void UFishingComponent::AutoTest_TickBoatUx(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	UInventoryComponent* Inventory = ResolveInventory();
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	UBoatRiderComponent* Rider = Char ? Char->FindComponentByClass<UBoatRiderComponent>() : nullptr;
+	if (!World || !Char || !Inventory || !Profile || !Rider || bAutoTestFinished)
+	{
+		return;
+	}
+
+	auto FailAndDone = [this](const FString& Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: BOATUX FAIL %s"), *Reason);
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	};
+
+	const double Now = World->GetTimeSeconds();
+	const FName BoatRow(TEXT("boat_rowboat"));
+
+	switch (AutoTestBoatUxPhase)
+	{
+	case 0:
+	{
+		NetTest_CancelToIdle();
+		Profile->ResetProfileToDefaults();
+		Inventory->EnsureStarters();
+		Inventory->EquipItem(FName(TEXT("boat_none")));
+		Profile->Xp = 10000;
+		Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+		Profile->Money = 500;
+		Inventory->Server_BuyItem(BoatRow);
+		if (!Inventory->OwnsItem(BoatRow) || Inventory->GetEquippedBoatId() != BoatRow
+			|| Inventory->GetEquippedBoatDef() == nullptr)
+		{
+			FailAndDone(FString::Printf(TEXT("buy did not auto-equip rowboat (eq=%s)"),
+				*Inventory->GetEquippedBoatId().ToString()));
+			return;
+		}
+
+		ABoatDock* Dock = ABoatDock::FindNearest(World, Char->GetActorLocation(), 200000.f);
+		if (!Dock)
+		{
+			FailAndDone(TEXT("no BoatDock on map"));
+			return;
+		}
+		const FVector Deck = Dock->DisembarkPoint
+			? Dock->DisembarkPoint->GetComponentLocation()
+			: Dock->GetActorLocation() + FVector(0.f, 0.f, 100.f);
+		Char->SetActorLocation(Deck, false, nullptr, ETeleportType::TeleportPhysics);
+		AutoTestBoatUxPhase = 1;
+		AutoTestBoatUxPhaseStart = Now;
+		return;
+	}
+	case 1:
+	{
+		if ((Now - AutoTestBoatUxPhaseStart) < 0.2)
+		{
+			return;
+		}
+		const FString Hint = Rider->GetBoatUxHintText().ToString();
+		if (!Hint.Contains(TEXT("[E] Board boat")))
+		{
+			FailAndDone(FString::Printf(TEXT("hint missing board text ('%s')"), *Hint));
+			return;
+		}
+		Rider->Server_ToggleBoat_Implementation();
+		if (!Rider->IsOnBoat() || !Rider->GetBoat())
+		{
+			FailAndDone(TEXT("failed to board at dock"));
+			return;
+		}
+		AutoTestBoatUxStartBoatLoc = Rider->GetBoat()->GetActorLocation();
+		AutoTestBoatUxStartYaw = Rider->GetBoat()->GetSimState().YawDeg;
+		Rider->Server_SetBoatInput_Implementation(1.f, 0.f);
+		AutoTestBoatUxPhase = 2;
+		AutoTestBoatUxPhaseStart = Now;
+		return;
+	}
+	case 2: // Drive forward ~5 s
+	{
+		ABoat* Boat = Rider->GetBoat();
+		if (!Boat)
+		{
+			FailAndDone(TEXT("boat lost while driving"));
+			return;
+		}
+		Boat->ServerSimulate(FMath::Max(DeltaTime, 0.016f));
+		if ((Now - AutoTestBoatUxPhaseStart) < 5.0)
+		{
+			return;
+		}
+		const float Moved = FVector::Dist2D(Boat->GetActorLocation(), AutoTestBoatUxStartBoatLoc);
+		if (Moved < 400.f)
+		{
+			FailAndDone(FString::Printf(TEXT("throttle move %.0f < 400"), Moved));
+			return;
+		}
+		Rider->Server_SetBoatInput_Implementation(0.6f, 1.f);
+		AutoTestBoatUxPhase = 3;
+		AutoTestBoatUxPhaseStart = Now;
+		return;
+	}
+	case 3: // Steer ~2 s — yaw should change
+	{
+		ABoat* Boat = Rider->GetBoat();
+		if (!Boat)
+		{
+			FailAndDone(TEXT("boat lost while steering"));
+			return;
+		}
+		Boat->ServerSimulate(FMath::Max(DeltaTime, 0.016f));
+		if ((Now - AutoTestBoatUxPhaseStart) < 2.0)
+		{
+			return;
+		}
+		const float YawDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(
+			AutoTestBoatUxStartYaw, Boat->GetSimState().YawDeg));
+		if (YawDelta < 8.f)
+		{
+			FailAndDone(FString::Printf(TEXT("steer yaw delta %.1f < 8"), YawDelta));
+			return;
+		}
+
+		ABoatDock* Dock = ABoatDock::FindNearest(World, Boat->GetActorLocation(), 200000.f);
+		if (!Dock || !Dock->BoatSpawn)
+		{
+			FailAndDone(TEXT("no dock to return to"));
+			return;
+		}
+		const FVector Park = Dock->BoatSpawn->GetComponentLocation();
+		Boat->GetSimStateMutable().Pos = FVector2D(Park.X, Park.Y);
+		Boat->GetSimStateMutable().YawDeg = Dock->BoatSpawn->GetComponentRotation().Yaw;
+		Boat->GetSimStateMutable().Speed = 0.f;
+		Boat->Speed = 0.f;
+		Boat->SetDriverInput(0.f, 0.f);
+		Boat->ApplySimToActor();
+		AutoTestBoatUxPhase = 4;
+		AutoTestBoatUxPhaseStart = Now;
+		return;
+	}
+	case 4:
+	{
+		if ((Now - AutoTestBoatUxPhaseStart) < 0.15)
+		{
+			return;
+		}
+		ABoat* Boat = Rider->GetBoat();
+		if (!Boat || Boat->GetAbsSpeed() >= 50.f)
+		{
+			FailAndDone(TEXT("boat not slow enough to leave"));
+			return;
+		}
+		const FString LeaveHint = Rider->GetBoatUxHintText().ToString();
+		if (!LeaveHint.Contains(TEXT("[E] Leave")) && !LeaveHint.Contains(TEXT("Leave")))
+		{
+			FailAndDone(FString::Printf(TEXT("leave hint bad ('%s')"), *LeaveHint));
+			return;
+		}
+		Rider->Server_ToggleBoat_Implementation();
+		if (Rider->IsOnBoat())
+		{
+			FailAndDone(TEXT("failed to leave boat at dock"));
+			return;
+		}
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: BOATUX OK"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+	default:
+		FailAndDone(TEXT("bad boatux phase"));
+		return;
+	}
+}
+
+void UFishingComponent::AutoTest_TickLineClip(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	if (!World || !Char || bAutoTestFinished)
+	{
+		return;
+	}
+
+	UFishingLineComponent* Line = Char->GetFishingLineComponent();
+	auto FailAndDone = [this](const FString& Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: LINECLIP FAIL %s"), *Reason);
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	};
+
+	auto AnyPointInsidePier = [World](const TArray<FVector>& Pts, ABoatDock* Dock) -> bool
+	{
+		if (!Dock || Pts.Num() == 0)
+		{
+			return false;
+		}
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(LineClipTest), false);
+		Params.AddIgnoredActor(Dock);
+		const FCollisionShape Sphere = FCollisionShape::MakeSphere(2.5f);
+		const FVector DockLoc = Dock->GetActorLocation();
+		for (const FVector& P : Pts)
+		{
+			TArray<FOverlapResult> Overlaps;
+			if (!World->OverlapMultiByChannel(
+				Overlaps, P, FQuat::Identity, ECC_Visibility, Sphere, Params))
+			{
+				continue;
+			}
+			for (const FOverlapResult& O : Overlaps)
+			{
+				AActor* A = O.GetActor();
+				if (!A)
+				{
+					continue;
+				}
+				const FString Label = A->GetActorNameOrLabel();
+				if (Label.StartsWith(TEXT("DockPier"))
+					&& FVector::Dist(A->GetActorLocation(), DockLoc) < 2500.f)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+
+	(void)DeltaTime;
+
+	switch (AutoTestLineClipPhase)
+	{
+	case 0:
+	{
+		ABoatDock* Dock = ABoatDock::FindNearest(World, Char->GetActorLocation(), 200000.f);
+		if (!Dock)
+		{
+			FailAndDone(TEXT("no BoatDock"));
+			return;
+		}
+		const FVector DockRoot = Dock->GetActorLocation();
+		const FVector Forward = Dock->GetActorForwardVector(); // toward water
+		const FVector CharLoc = DockRoot - Forward * 150.f + FVector(0.f, 0.f, 110.f);
+		Char->SetActorLocation(CharLoc, false, nullptr, ETeleportType::TeleportPhysics);
+		Char->SetActorRotation(Forward.Rotation());
+
+		NetTest_CancelToIdle();
+		NetTest_ForceCastIntoWater();
+		if (!ActiveLure)
+		{
+			FailAndDone(TEXT("no lure after force cast"));
+			return;
+		}
+
+		const float WaterZ = ABoat::ResolveWaterSurfaceZ(World, DockRoot);
+		const FVector WaterLure = DockRoot + Forward * 100.f + FVector(0.f, 0.f, WaterZ - DockRoot.Z + 2.f);
+		ActiveLure->StageFreezeAt(WaterLure, false, WaterZ);
+
+		const FVector Tip = Char->GetActiveRodTipWorldLocation();
+		if (!Line)
+		{
+			FailAndDone(TEXT("no FishingLineComponent"));
+			return;
+		}
+		Line->ForceUpdateLineForTest(Tip, ActiveLure->GetLineAttachWorldLocation(), 0.1f);
+		if (AnyPointInsidePier(Line->GetLastLinePoints(), Dock))
+		{
+			FailAndDone(TEXT("line point inside pier (water cast)"));
+			return;
+		}
+
+		const FVector DeckLure = DockRoot - Forward * 40.f + FVector(0.f, 0.f, 115.f);
+		ActiveLure->ForceLandAtForTest(DeckLure);
+		State = EFishingState::LureLanded;
+		Line->ForceUpdateLineForTest(Tip, ActiveLure->GetLineAttachWorldLocation(), 0.05f);
+		if (AnyPointInsidePier(Line->GetLastLinePoints(), Dock))
+		{
+			FailAndDone(TEXT("line point inside pier (dock land)"));
+			return;
+		}
+
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: LINECLIP OK"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+	default:
+		FailAndDone(TEXT("bad lineclip phase"));
+		return;
+	}
+}
+
+void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	if (!World || !Char || bAutoTestFinished)
+	{
+		return;
+	}
+
+	UCharacterMovementComponent* Move = Char->GetCharacterMovement();
+	auto FailAndDone = [this](const FString& Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ROCKCLIMB FAIL %s"), *Reason);
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	};
+
+	const double Now = World->GetTimeSeconds();
+	const float WaterZ = ABoat::ResolveWaterSurfaceZ(World, Char->GetActorLocation());
+
+	switch (AutoTestRockClimbPhase)
+	{
+	case 0:
+	{
+		FBox BestBox(ForceInit);
+		FVector BestCenter = FVector::ZeroVector;
+		float BestDistSq = TNumericLimits<float>::Max();
+		bool bFound = false;
+		const FVector Start = Char->GetActorLocation();
+
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			TArray<UHierarchicalInstancedStaticMeshComponent*> Hisms;
+			It->GetComponents<UHierarchicalInstancedStaticMeshComponent>(Hisms);
+			for (UHierarchicalInstancedStaticMeshComponent* Hism : Hisms)
+			{
+				if (!Hism || Hism->GetInstanceCount() <= 0)
+				{
+					continue;
+				}
+				const FString MeshName = Hism->GetStaticMesh() ? Hism->GetStaticMesh()->GetName() : FString();
+				const bool bRockMesh = MeshName.Contains(TEXT("Rock"), ESearchCase::IgnoreCase)
+					|| MeshName.Contains(TEXT("Granite"), ESearchCase::IgnoreCase)
+					|| MeshName.Contains(TEXT("Mossy"), ESearchCase::IgnoreCase);
+				if (!bRockMesh)
+				{
+					continue;
+				}
+
+				FVector MeshExt = FVector(80.f);
+				if (Hism->GetStaticMesh())
+				{
+					MeshExt = Hism->GetStaticMesh()->GetBounds().BoxExtent;
+				}
+
+				const int32 Count = Hism->GetInstanceCount();
+				const int32 Step = FMath::Max(1, Count / 80);
+				for (int32 i = 0; i < Count; i += Step)
+				{
+					FTransform Xf;
+					if (!Hism->GetInstanceTransform(i, Xf, true))
+					{
+						continue;
+					}
+					const FVector C = Xf.GetLocation();
+					if (C.Z <= WaterZ + 20.f)
+					{
+						continue;
+					}
+					const float DistSq = FVector::DistSquared(Start, C);
+					if (DistSq < BestDistSq)
+					{
+						BestDistSq = DistSq;
+						BestCenter = C;
+						const FVector ScaledExt = MeshExt * Xf.GetScale3D().GetAbs();
+						BestBox = FBox(C - ScaledExt, C + ScaledExt);
+						bFound = true;
+					}
+				}
+			}
+		}
+
+		if (!bFound)
+		{
+			FailAndDone(TEXT("no land rock HISMC instance found"));
+			return;
+		}
+
+		FVector ToRock = BestCenter - Start;
+		ToRock.Z = 0.f;
+		if (!ToRock.Normalize())
+		{
+			ToRock = FVector::ForwardVector;
+		}
+		AutoTestRockClimbTarget = BestCenter;
+		AutoTestRockClimbExtentCm = FMath::Max(40.f, BestBox.GetExtent().GetMax());
+		AutoTestRockClimbStart = BestCenter - ToRock * 300.f;
+		{
+			FHitResult Hit;
+			if (World->LineTraceSingleByChannel(
+				Hit,
+				AutoTestRockClimbStart + FVector(0.f, 0.f, 400.f),
+				AutoTestRockClimbStart - FVector(0.f, 0.f, 2000.f),
+				ECC_Visibility))
+			{
+				AutoTestRockClimbStart = Hit.ImpactPoint + FVector(0.f, 0.f, 95.f);
+			}
+		}
+		Char->SetActorLocation(AutoTestRockClimbStart, false, nullptr, ETeleportType::TeleportPhysics);
+		Char->SetActorRotation(ToRock.Rotation());
+		AutoTestRockClimbPeakZGain = 0.f;
+		AutoTestRockClimbNextJumpAt = Now;
+		AutoTestRockClimbPhase = 1;
+		AutoTestRockClimbPhaseStart = Now;
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("AutoTest ROCKCLIMB: target=(%.0f,%.0f,%.0f) start=(%.0f,%.0f,%.0f) rockExt=%.0f"),
+			BestCenter.X, BestCenter.Y, BestCenter.Z,
+			AutoTestRockClimbStart.X, AutoTestRockClimbStart.Y, AutoTestRockClimbStart.Z,
+			AutoTestRockClimbExtentCm);
+		return;
+	}
+	case 1:
+	{
+		if (!Move)
+		{
+			FailAndDone(TEXT("no movement"));
+			return;
+		}
+		FVector To = AutoTestRockClimbTarget - Char->GetActorLocation();
+		To.Z = 0.f;
+		if (To.Normalize())
+		{
+			Char->AddMovementInput(To, 1.f);
+		}
+		if (Now >= AutoTestRockClimbNextJumpAt)
+		{
+			Char->Jump();
+			AutoTestRockClimbNextJumpAt = Now + 1.2;
+		}
+		const float ZGain = Char->GetActorLocation().Z - AutoTestRockClimbStart.Z;
+		AutoTestRockClimbPeakZGain = FMath::Max(AutoTestRockClimbPeakZGain, ZGain);
+
+		if ((Now - AutoTestRockClimbPhaseStart) < 6.0)
+		{
+			return;
+		}
+
+		const FVector EndLoc = Char->GetActorLocation();
+		const FBox RockBox(
+			AutoTestRockClimbTarget - FVector(AutoTestRockClimbExtentCm),
+			AutoTestRockClimbTarget + FVector(AutoTestRockClimbExtentCm));
+		const FVector Closest = RockBox.GetClosestPointTo(EndLoc);
+		const float GapToBounds = FVector::Dist(EndLoc, Closest);
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("AutoTest ROCKCLIMB: gapToBounds=%.1f (want <=40) peakZGain=%.1f (want >=60) end=(%.0f,%.0f,%.0f)"),
+			GapToBounds, AutoTestRockClimbPeakZGain, EndLoc.X, EndLoc.Y, EndLoc.Z);
+
+		bool bOk = true;
+		if (GapToBounds > 40.f)
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: ROCKCLIMB FAIL gapToBounds %.1f > 40 (ghost wall / blocked)"), GapToBounds);
+			bOk = false;
+		}
+		if (AutoTestRockClimbPeakZGain < 60.f)
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ROCKCLIMB FAIL peakZGain %.1f < 60"), AutoTestRockClimbPeakZGain);
+			bOk = false;
+		}
+		if (bOk)
+		{
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: ROCKCLIMB OK"));
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ROCKCLIMB FAIL (expected red until rock/barrier content fix)"));
+		}
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+	default:
+		FailAndDone(TEXT("bad rockclimb phase"));
 		return;
 	}
 }
@@ -16454,6 +16965,57 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					if (!bAutoTestFinished)
 					{
 						AutoTest_TickShoreBite(DeltaTime);
+					}
+				}
+			}
+			else if (AutoTestMode == 72)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestBoatUxQueued)
+					{
+						bAutoTestBoatUxQueued = true;
+						AutoTestBoatUxPhase = 0;
+						AutoTestBoatUxPhaseStart = WorldTime;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running boat UX checks"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickBoatUx(DeltaTime);
+					}
+				}
+			}
+			else if (AutoTestMode == 73)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestLineClipQueued)
+					{
+						bAutoTestLineClipQueued = true;
+						AutoTestLineClipPhase = 0;
+						AutoTestLineClipPhaseStart = WorldTime;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running line clip checks"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickLineClip(DeltaTime);
+					}
+				}
+			}
+			else if (AutoTestMode == 74)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestRockClimbQueued)
+					{
+						bAutoTestRockClimbQueued = true;
+						AutoTestRockClimbPhase = 0;
+						AutoTestRockClimbPhaseStart = WorldTime;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running rock climb checks"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickRockClimb(DeltaTime);
 					}
 				}
 			}

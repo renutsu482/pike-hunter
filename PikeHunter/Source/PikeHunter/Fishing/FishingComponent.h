@@ -659,6 +659,15 @@ protected:
 	/** Auto-test mode 70: lure water FX — plop / wake / idle ripples / ring cap. */
 	void AutoTest_TickLureWater(float DeltaTime);
 
+	/** Auto-test mode 72: boat buy auto-equip + dock board/drive/leave UX. */
+	void AutoTest_TickBoatUx(float DeltaTime);
+
+	/** Auto-test mode 73: fishing line does not clip through dock bounds. */
+	void AutoTest_TickLineClip(float DeltaTime);
+
+	/** Auto-test mode 74: approach nearest land rock (may stay RED until content fix). */
+	void AutoTest_TickRockClimb(float DeltaTime);
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -893,6 +902,22 @@ protected:
 	int32 AutoTestLureWaterWakeAtReelStart = 0;
 	float AutoTestLureWaterPeakRings = 0.f;
 	FVector AutoTestLureWaterMoveDir = FVector::ForwardVector;
+	bool bAutoTestBoatUxQueued = false;
+	int32 AutoTestBoatUxPhase = 0;
+	double AutoTestBoatUxPhaseStart = 0.0;
+	FVector AutoTestBoatUxStartBoatLoc = FVector::ZeroVector;
+	float AutoTestBoatUxStartYaw = 0.f;
+	bool bAutoTestLineClipQueued = false;
+	int32 AutoTestLineClipPhase = 0;
+	double AutoTestLineClipPhaseStart = 0.0;
+	bool bAutoTestRockClimbQueued = false;
+	int32 AutoTestRockClimbPhase = 0;
+	double AutoTestRockClimbPhaseStart = 0.0;
+	FVector AutoTestRockClimbTarget = FVector::ZeroVector;
+	FVector AutoTestRockClimbStart = FVector::ZeroVector;
+	float AutoTestRockClimbPeakZGain = 0.f;
+	float AutoTestRockClimbExtentCm = 80.f;
+	double AutoTestRockClimbNextJumpAt = 0.0;
 	int32 AutoTestFishBehaviorPhase = 0;
 	double AutoTestFishBehaviorPhaseStart = 0.0;
 	TWeakObjectPtr<AFishApproachVisual> AutoTestFishBehaviorApproach;

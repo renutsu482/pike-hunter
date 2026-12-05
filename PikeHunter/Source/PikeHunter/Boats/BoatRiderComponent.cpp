@@ -70,7 +70,7 @@ float UBoatRiderComponent::GetBoatAbsSpeed() const
 	return (Boat) ? Boat->GetAbsSpeed() : 0.f;
 }
 
-ABoatDock* UBoatRiderComponent::FindDockInRange() const
+ABoatDock* UBoatRiderComponent::FindNearestDock() const
 {
 	AActor* OwnerActor = GetOwner();
 	UWorld* World = GetWorld();
@@ -78,16 +78,98 @@ ABoatDock* UBoatRiderComponent::FindDockInRange() const
 	{
 		return nullptr;
 	}
+	const FVector Origin = (bOnBoat && Boat) ? Boat->GetActorLocation() : OwnerActor->GetActorLocation();
+	return ABoatDock::FindNearest(World, Origin, 200000.f);
+}
 
-	// Search a generous radius, then filter by each dock's own zone.
-	ABoatDock* Nearest = ABoatDock::FindNearest(World, OwnerActor->GetActorLocation(), 50000.f);
+ABoatDock* UBoatRiderComponent::FindDockInRange() const
+{
+	ABoatDock* Nearest = FindNearestDock();
 	if (!Nearest)
 	{
 		return nullptr;
 	}
 
-	const float Dist = FVector::Dist(OwnerActor->GetActorLocation(), Nearest->GetActorLocation());
-	return (Dist <= Nearest->DockZoneRadiusCm) ? Nearest : nullptr;
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor)
+	{
+		return nullptr;
+	}
+
+	const FVector Origin = (bOnBoat && Boat) ? Boat->GetActorLocation() : OwnerActor->GetActorLocation();
+	return Nearest->IsLocationInZone(Origin) ? Nearest : nullptr;
+}
+
+bool UBoatRiderComponent::IsNearDock() const
+{
+	return FindDockInRange() != nullptr;
+}
+
+FText UBoatRiderComponent::GetBoatUxHintText() const
+{
+	const UInventoryComponent* Inventory = ResolveInventory();
+	const UFishingComponent* Fishing = ResolveFishing();
+
+	if (Inventory && Inventory->IsMenuOpen())
+	{
+		return FText::GetEmpty();
+	}
+
+	const bool bEquippedRealBoat = Inventory && Inventory->GetEquippedBoatDef() != nullptr;
+	const bool bOwnsRealBoat = Inventory
+		&& (Inventory->OwnsItem(FName(TEXT("boat_rowboat")))
+			|| Inventory->OwnsItem(FName(TEXT("boat_motor")))
+			|| Inventory->OwnsItem(FName(TEXT("boat_cruiser"))));
+
+	const bool bIdle = !Fishing || Fishing->GetState() == EFishingState::Idle
+		|| Fishing->GetState() == EFishingState::LureLanded;
+
+	if (bOnBoat)
+	{
+		if (IsNearDock())
+		{
+			return NSLOCTEXT("Boat", "HintDriveLeave",
+				"W/S throttle · A/D steer · [E] Leave (at dock)");
+		}
+		return NSLOCTEXT("Boat", "ReturnToDock", "Return to the dock to get off");
+	}
+
+	if (!bIdle)
+	{
+		return FText::GetEmpty();
+	}
+
+	if (bOwnsRealBoat && !bEquippedRealBoat)
+	{
+		return NSLOCTEXT("Boat", "HintEquipBoat",
+			"Equip your boat (Tab → Inventory → Boat)");
+	}
+
+	if (bEquippedRealBoat)
+	{
+		if (FindDockInRange())
+		{
+			return NSLOCTEXT("Boat", "HintBoard", "[E] Board boat");
+		}
+
+		if (ABoatDock* FarDock = FindNearestDock())
+		{
+			const AActor* OwnerActor = GetOwner();
+			if (OwnerActor)
+			{
+				const float Dist = FarDock->DistanceToClosestPoint(OwnerActor->GetActorLocation());
+				if (Dist > FarDock->DockZoneRadiusCm && Dist <= 6000.f)
+				{
+					const int32 Meters = FMath::Max(1, FMath::RoundToInt(Dist * 0.01f));
+					return FText::Format(
+						NSLOCTEXT("Boat", "HintDockDir", "Dock {0} m ▸"),
+						FText::AsNumber(Meters));
+				}
+			}
+		}
+	}
+
+	return FText::GetEmpty();
 }
 
 void UBoatRiderComponent::ToggleBoat()
@@ -302,20 +384,7 @@ void UBoatRiderComponent::Server_ToggleBoat_Implementation()
 			return;
 		}
 
-		ABoatDock* Dock = nullptr;
-		if (Boat)
-		{
-			Dock = ABoatDock::FindNearest(GetWorld(), Boat->GetActorLocation(), 50000.f);
-			if (Dock)
-			{
-				const float Dist = FVector::Dist(Boat->GetActorLocation(), Dock->GetActorLocation());
-				if (Dist > Dock->DockZoneRadiusCm)
-				{
-					Dock = nullptr;
-				}
-			}
-		}
-
+		ABoatDock* Dock = FindDockInRange();
 		if (!Dock)
 		{
 			ShowMessage(NSLOCTEXT("Boat", "ReturnToDock", "Return to the dock to get off"));
