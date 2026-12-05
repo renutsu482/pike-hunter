@@ -18,7 +18,10 @@
 #include "Misc/CoreDelegates.h"
 #include "PikeHunter.h"
 #include "Boats/Boat.h"
+#include "Boats/BoatDock.h"
 #include "Boats/BoatRiderComponent.h"
+#include "Engine/HitResult.h"
+#include "Engine/World.h"
 #include "Competition/EventComponent.h"
 #include "Competition/TournamentManager.h"
 #include "Equipment/InventoryComponent.h"
@@ -834,6 +837,136 @@ void APikeHunterCharacter::UpdateSafeGroundAndRecover()
 	TryRecoverFromVoidOrUnderwater();
 }
 
+bool APikeHunterCharacter::IsValidSafeGroundLocation(const FVector& Loc, float WaterZ, FHitResult* OutFloorHit) const
+{
+	UWorld* World = GetWorld();
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!World || !Move)
+	{
+		return false;
+	}
+
+	if (Loc.Z < WaterZ - 40.f || Loc.Z > WaterZ + SafeGroundMaxAboveWaterCm)
+	{
+		return false;
+	}
+
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SafeGroundSupport), false, this);
+	const FVector TraceStart = Loc + FVector(0.f, 0.f, 50.f);
+	const FVector TraceEnd = Loc - FVector(0.f, 0.f, SafeGroundSupportTraceCm);
+	if (!World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_WorldStatic, Params)
+		&& !World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_Visibility, Params))
+	{
+		return false;
+	}
+
+	if (!Move->IsWalkable(Hit))
+	{
+		return false;
+	}
+
+	const float WaterDepthCm = WaterZ - Hit.ImpactPoint.Z;
+	if (WaterDepthCm > MaxWadeDepthCm)
+	{
+		return false;
+	}
+
+	if (OutFloorHit)
+	{
+		*OutFloorHit = Hit;
+	}
+	return true;
+}
+
+FVector APikeHunterCharacter::ResolveFallbackRecoverLocation(const FVector& HintLoc, float WaterZ) const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return FVector(HintLoc.X, HintLoc.Y, WaterZ + 120.f);
+	}
+
+	if (AActor* Start = UGameplayStatics::GetActorOfClass(World, APlayerStart::StaticClass()))
+	{
+		return Start->GetActorLocation();
+	}
+
+	if (ABoatDock* Dock = ABoatDock::FindNearest(World, HintLoc, 200000.f))
+	{
+		if (Dock->DisembarkPoint)
+		{
+			return Dock->DisembarkPoint->GetComponentLocation();
+		}
+		return Dock->GetActorLocation();
+	}
+
+	return FVector(HintLoc.X, HintLoc.Y, WaterZ + 120.f);
+}
+
+void APikeHunterCharacter::ApplyDeepWaterWadeLimit(float WaterZ)
+{
+	UWorld* World = GetWorld();
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!World || !Move || !Move->IsMovingOnGround())
+	{
+		return;
+	}
+
+	const FVector Loc = GetActorLocation();
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(WadeDepth), false, this);
+	const bool bHit = World->LineTraceSingleByChannel(
+		Hit,
+		Loc + FVector(0.f, 0.f, 50.f),
+		Loc - FVector(0.f, 0.f, 500.f),
+		ECC_WorldStatic,
+		Params)
+		|| World->LineTraceSingleByChannel(
+			Hit,
+			Loc + FVector(0.f, 0.f, 50.f),
+			Loc - FVector(0.f, 0.f, 500.f),
+			ECC_Visibility,
+			Params);
+	if (!bHit)
+	{
+		return;
+	}
+
+	const float DepthCm = WaterZ - Hit.ImpactPoint.Z;
+	if (DepthCm <= MaxWadeDepthCm)
+	{
+		return;
+	}
+
+	FVector PushDir = FVector::ZeroVector;
+	if (bHasLastSafeGround)
+	{
+		PushDir = LastSafeGroundLocation - Loc;
+		PushDir.Z = 0.f;
+	}
+	if (PushDir.SizeSquared() < 1.f)
+	{
+		const FVector Vel = GetVelocity();
+		PushDir = FVector(-Vel.X, -Vel.Y, 0.f);
+	}
+	if (!PushDir.Normalize())
+	{
+		PushDir = FVector(-1.f, 0.f, 0.f);
+	}
+
+	// Soft inland nudge + kill velocity into deeper water.
+	const FVector Nudge = Loc + PushDir * 40.f;
+	SetActorLocation(FVector(Nudge.X, Nudge.Y, Loc.Z), true);
+	FVector Vel = Move->Velocity;
+	const float IntoDeep = FVector::DotProduct(FVector(Vel.X, Vel.Y, 0.f), -PushDir);
+	if (IntoDeep > 0.f)
+	{
+		Vel -= (-PushDir) * IntoDeep;
+		Move->Velocity = Vel;
+	}
+}
+
 bool APikeHunterCharacter::TryRecoverFromVoidOrUnderwater()
 {
 	UWorld* World = GetWorld();
@@ -845,12 +978,69 @@ bool APikeHunterCharacter::TryRecoverFromVoidOrUnderwater()
 
 	const FVector Loc = GetActorLocation();
 	const float WaterZ = ABoat::ResolveWaterSurfaceZ(World, Loc);
-
 	const bool bOnBoat = BoatRiderComponent && BoatRiderComponent->IsOnBoat();
-	if (!bOnBoat && Move->IsMovingOnGround() && Loc.Z > WaterZ - 40.f)
+
+	if (!bOnBoat)
 	{
-		LastSafeGroundLocation = Loc;
-		bHasLastSafeGround = true;
+		ApplyDeepWaterWadeLimit(WaterZ);
+	}
+
+	if (!bOnBoat && Move->IsMovingOnGround())
+	{
+		FHitResult FloorHit;
+		const bool bValid = IsValidSafeGroundLocation(Loc, WaterZ, &FloorHit);
+		if (bValid)
+		{
+			if (!bLoggedSafeGroundFloor)
+			{
+				bLoggedSafeGroundFloor = true;
+				const AActor* FloorActor = FloorHit.GetActor();
+				const UPrimitiveComponent* FloorComp = FloorHit.GetComponent();
+				FString MeshName = TEXT("none");
+				if (const UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(FloorComp))
+				{
+					if (SMC->GetStaticMesh())
+					{
+						MeshName = SMC->GetStaticMesh()->GetName();
+					}
+				}
+				UE_LOG(LogPikeHunter, Warning,
+					TEXT("SafeGround saved: loc=(%.0f,%.0f,%.0f) waterZ=%.0f actor=%s comp=%s mesh=%s normal=(%.2f,%.2f,%.2f) impactZ=%.0f"),
+					Loc.X, Loc.Y, Loc.Z, WaterZ,
+					FloorActor ? *FloorActor->GetName() : TEXT("none"),
+					FloorComp ? *FloorComp->GetName() : TEXT("none"),
+					*MeshName,
+					FloorHit.ImpactNormal.X, FloorHit.ImpactNormal.Y, FloorHit.ImpactNormal.Z,
+					FloorHit.ImpactPoint.Z);
+			}
+
+			LastSafeGroundLocation = Loc;
+			bHasLastSafeGround = true;
+			ConsecutiveVoidRecoveries = 0;
+		}
+		else if (!bLoggedRejectedSafeGround && Move->CurrentFloor.bBlockingHit)
+		{
+			bLoggedRejectedSafeGround = true;
+			const FHitResult& Cur = Move->CurrentFloor.HitResult;
+			const AActor* FloorActor = Cur.GetActor();
+			const UPrimitiveComponent* FloorComp = Cur.GetComponent();
+			FString MeshName = TEXT("none");
+			if (const UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(FloorComp))
+			{
+				if (SMC->GetStaticMesh())
+				{
+					MeshName = SMC->GetStaticMesh()->GetName();
+				}
+			}
+			UE_LOG(LogPikeHunter, Warning,
+				TEXT("SafeGround rejected: loc=(%.0f,%.0f,%.0f) waterZ=%.0f actor=%s comp=%s mesh=%s normal=(%.2f,%.2f,%.2f) (need Z in [%.0f,%.0f], depth<=%.0f, walkable+support)"),
+				Loc.X, Loc.Y, Loc.Z, WaterZ,
+				FloorActor ? *FloorActor->GetName() : TEXT("none"),
+				FloorComp ? *FloorComp->GetName() : TEXT("none"),
+				*MeshName,
+				Cur.ImpactNormal.X, Cur.ImpactNormal.Y, Cur.ImpactNormal.Z,
+				WaterZ - 40.f, WaterZ + SafeGroundMaxAboveWaterCm, MaxWadeDepthCm);
+		}
 	}
 
 	const bool bUnderwater = Loc.Z < WaterZ - 150.f;
@@ -860,31 +1050,48 @@ bool APikeHunterCharacter::TryRecoverFromVoidOrUnderwater()
 		return false;
 	}
 
-	FVector Recover = LastSafeGroundLocation;
-	if (!bHasLastSafeGround)
+	++ConsecutiveVoidRecoveries;
+
+	FVector Recover = FVector::ZeroVector;
+	bool bUseFallback = (ConsecutiveVoidRecoveries >= 3) || !bHasLastSafeGround
+		|| !IsValidSafeGroundLocation(LastSafeGroundLocation, WaterZ);
+
+	if (!bUseFallback)
 	{
-		if (AActor* Start = UGameplayStatics::GetActorOfClass(World, APlayerStart::StaticClass()))
-		{
-			Recover = Start->GetActorLocation();
-		}
-		else
-		{
-			Recover = FVector(Loc.X, Loc.Y, WaterZ + 120.f);
-		}
+		Recover = LastSafeGroundLocation;
+	}
+	else
+	{
+		Recover = ResolveFallbackRecoverLocation(Loc, WaterZ);
+		bHasLastSafeGround = false;
 	}
 
-	// Ensure recovered point is above water.
 	if (Recover.Z < WaterZ + 80.f)
 	{
 		Recover.Z = WaterZ + 120.f;
 	}
 
 	UE_LOG(LogPikeHunter, Warning,
-		TEXT("Void/underwater recover: from (%.0f,%.0f,%.0f) waterZ=%.0f -> (%.0f,%.0f,%.0f)"),
-		Loc.X, Loc.Y, Loc.Z, WaterZ, Recover.X, Recover.Y, Recover.Z);
+		TEXT("Void/underwater recover: from (%.0f,%.0f,%.0f) waterZ=%.0f -> (%.0f,%.0f,%.0f) streak=%d fallback=%d"),
+		Loc.X, Loc.Y, Loc.Z, WaterZ, Recover.X, Recover.Y, Recover.Z,
+		ConsecutiveVoidRecoveries, bUseFallback ? 1 : 0);
 
 	TeleportTo(Recover, GetActorRotation(), false, true);
 	Move->StopMovementImmediately();
+
+	const FVector After = GetActorLocation();
+	const float AfterWaterZ = ABoat::ResolveWaterSurfaceZ(World, After);
+	if (After.Z < AfterWaterZ - 150.f || After.Z < -2000.f)
+	{
+		const FVector Hard = ResolveFallbackRecoverLocation(After, AfterWaterZ);
+		UE_LOG(LogPikeHunter, Warning,
+			TEXT("Void/underwater recover retry PlayerStart/dock: still bad at (%.0f,%.0f,%.0f) -> (%.0f,%.0f,%.0f)"),
+			After.X, After.Y, After.Z, Hard.X, Hard.Y, Hard.Z);
+		TeleportTo(Hard, GetActorRotation(), false, true);
+		Move->StopMovementImmediately();
+		bHasLastSafeGround = false;
+	}
+
 	VoidRecoverCooldownLeft = 2.f;
 	return true;
 }

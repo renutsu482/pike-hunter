@@ -346,6 +346,15 @@ private:
 	/** Authority: remember grounded shore/dock spots; teleport back if void/underwater. */
 	void UpdateSafeGroundAndRecover();
 
+	/** True when Loc is a durable shore/dock stand (Z band, walkable, depth, support). */
+	bool IsValidSafeGroundLocation(const FVector& Loc, float WaterZ, FHitResult* OutFloorHit = nullptr) const;
+
+	/** PlayerStart, else nearest dock disembark, else water+120 at Loc XY. */
+	FVector ResolveFallbackRecoverLocation(const FVector& HintLoc, float WaterZ) const;
+
+	/** Soft push when wading deeper than MaxWadeDepthCm (no swimming). */
+	void ApplyDeepWaterWadeLimit(float WaterZ);
+
 	/** Focus/app deactivate: cancel stuck Charging. */
 	void HandleAppDeactivate();
 
@@ -388,6 +397,17 @@ private:
 	FVector LastSafeGroundLocation = FVector::ZeroVector;
 	bool bHasLastSafeGround = false;
 	float VoidRecoverCooldownLeft = 0.f;
+	/** Consecutive void/underwater teleports; ≥3 forces PlayerStart. */
+	int32 ConsecutiveVoidRecoveries = 0;
+	/** One-shot diagnostics for safe-ground floor HitResult / rejection. */
+	bool bLoggedSafeGroundFloor = false;
+	bool bLoggedRejectedSafeGround = false;
+
+	/** Max water depth (cm) for walking; deeper → soft push back. */
+	static constexpr float MaxWadeDepthCm = 100.f;
+	/** Capsule Z must sit in [WaterZ-40, WaterZ+SafeGroundMaxAboveWaterCm]. */
+	static constexpr float SafeGroundMaxAboveWaterCm = 600.f;
+	static constexpr float SafeGroundSupportTraceCm = 2000.f;
 
 	FDelegateHandle AppDeactivateHandle;
 
