@@ -222,7 +222,7 @@ def reed_clump(seed):
         ang = a + rng.uniform(-0.5, 0.5)
         lean = rng.uniform(0.04, 0.22)
         c0 = (0.06, 0.11, 0.03)
-        c1 = (0.24, 0.30, 0.09) if rng.random() > 0.2 else (0.30, 0.21, 0.08)    # a few browned tips
+        c1 = (0.17, 0.27, 0.10) if rng.random() > 0.2 else (0.27, 0.21, 0.10)    # a few browned tips (less lime, more natural green)
         blade(b, rng, r * math.cos(a), r * math.sin(a), h, rng.uniform(1.6, 2.6), ang, lean, c0, c1, segs=4)
     # cattails: thin stem + brown head
     for i in range(3):
