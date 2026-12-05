@@ -13,3 +13,7 @@ All are free with the Fab Standard License (checked in the download dialog on 20
 
 Downloaded files sit in `C:\ProgramData\Epic\EpicGamesLauncher\VaultCache\FabLibrary\`.
 Rules: never commit a whole Fab pack. Import only the meshes/textures we use (textures resized to 2K), and keep the GitHub LFS quota (10 GiB) in mind.
+
+## Poly Haven (CC0) — gerçek kayalar (2026-12-05)
+- oulder_01, ock_moss_set_01 (kaya 01 + 03): https://polyhaven.com/ — CC0 (atıf gerekmez). Dönüşüm: glTF 2K -> UE (`Tools/ue_python/import_real_rocks.py`), /Game/Lake/RealRocks, kopyalar `/Game/Lake/Rocks/*_Real`.
+- Ayrıca içe aktarıldı ama kullanılmıyor: ock_07, ock_09 (küçük taşlar, RealRocks).
