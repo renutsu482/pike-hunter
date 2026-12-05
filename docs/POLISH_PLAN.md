@@ -78,6 +78,13 @@ Kural: sunucu yetkili mantık ve mod 3 değişmezi (`Landed 39.0 sn`, `+21 coins
 - **Geniş regresyon (2026-12-05, 14.8 sonrası):** modlar 3, 51–59, 61–69 hepsi OK (60 Cursor'da OK). FPS (GTX 1660 Ti, lake_01 1080p): ayar yokken 9.5 ms (~105 FPS); ilk açılış varsayılanı Yüksek (sg=2) 11.65 ms (~86 FPS); Epik (sg=3) 12.4 ms (~80 FPS). Hepsi 60 FPS üstü. Çimen uç rengi limon yeşilinden doğal yeşile çekildi.
 - **14.9 (bitti, `fab2506`, 2026-12-05):** Yem/misina su etkileşimi: suya düşüş splash, yumuşak batma, toplarken V iz, yem salınımı, misina su girişi halkaları, sakin bekleme halkası. Mod 70 LUREWATER OK; mod 3 `Landed 59.3 sn`; FPS 11.7 ms (Yüksek varsayılan, değişmedi).
 - **Ağaç rüzgârı:** kontrol edildi, ladin paketinin kendi rüzgâr animasyonu zaten var (`PN_WindAnimation`, MPC `PN_WindParameters` WindStrength=1) → ek iş yok. Steam adımları `docs/STEAM_SETUP.md` içinde (AppID Recep'ten gelmeli).
+## Faz 15 — Hata ayıklama (debug) turu (2026-12-05, Recep kararı: ÖNCE DEBUG, sonra özellik)
+Recep'in oynarken bulduğu hatalar + benim mantık taramam. Her hata için: önce test (kırmızı), sonra düzelt (yeşil), regresyon.
+- [x] **15.1** Makara kendiliğinden dönüyor → kol sadece oyuncu çevirince, bobin atışta serbest döner (mesh bölündü: `SM_Rod_ReelSpool` + `SM_Rod_ReelCrank`). Kıyıya/sığ suya atınca balık hemen geliyor → derinlik/kıyı mesafesi mantığı (mod 71). Koşma çok yavaş → yürüme 520, Shift koşu 820 (mod 66).
+- [ ] **15.2** Tekne satın alındı ama kullanılamıyor → satın alınca otomatik kuşan, iskelede "[E] Tekneye bin" ipucu, test. Kayalara çıkılamıyor / yanında görünmez blok → kaya çarpışması (convex), göl bariyeri boşlukları, adım yüksekliği (mod 72). Misina iskele içine girip kayboluyor → misina segmentleri için iz sürüp yukarı it.
+- [ ] **15.3** Menü modernleştirme (ana menü + Tab menüsü + duraklatma): tam ekran düzen, büyük başlık, ikonlu kartlar, okunur hiyerarşi, TR/EN uyumlu.
+- [ ] **15.4** Gerçekçi asset değişimi (araştırma sürüyor): balık modelleri/dokuları, kaya, iskele/ahşap, zemin PBR dokuları, gökyüzü HDRI, tekne.
+- [ ] **15.5** Mantık taraması (Claude): uç durumlar (hızlı tıklama, menüde atış, harita değiştirme, tekneden atış, çok oyunculu), log uyarıları, yeni testler.
 - **Kalan fikirler:** ışık/sis/gölge ince ayarı, balık modelleri/animasyon, ses (çok hafif dalga) kontrolü, kol modeli.
 - **14.3 (eski plan):** balık davranışı: yaklaşma/sıçrama/direnç animasyonu ve kuyruk suyu sıçratması, mücadelede olta/ellerin yük tepkisi, balığı çekerken su köpüğü.
 - **14.4:** dünya: rüzgârla ağaç/ot sallanması, su kenarında ıslak iz, gün ışığı/sis/gölge kalitesi, gölge ve yansıma ayarları (Lumen kapalı bütçesiyle), kuş/böcek sesleri.

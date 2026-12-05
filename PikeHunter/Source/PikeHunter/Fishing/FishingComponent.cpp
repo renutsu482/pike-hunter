@@ -123,8 +123,9 @@ void UFishingComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME_CONDITION(UFishingComponent, FightDistanceAlpha, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UFishingComponent, DragSetting, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UFishingComponent, FightPhase, COND_OwnerOnly);
-	DOREPLIFETIME_CONDITION(UFishingComponent, bReelHeld, COND_OwnerOnly);
-	DOREPLIFETIME_CONDITION(UFishingComponent, bLineOutHeld, COND_OwnerOnly);
+	// Replicated to everyone so remote third-person rod spool/handle can spin.
+	DOREPLIFETIME(UFishingComponent, bReelHeld);
+	DOREPLIFETIME(UFishingComponent, bLineOutHeld);
 	DOREPLIFETIME_CONDITION(UFishingComponent, FightFishSide, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UFishingComponent, bFightInSafeZone, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UFishingComponent, bFightWarning, COND_OwnerOnly);
@@ -670,6 +671,8 @@ void UFishingComponent::ReturnToIdleAfterDecision()
 	FightDistanceAlpha = 0.f;
 	bReelHeld = false;
 	PrevFightDistanceCmForSpin = 0.f;
+	bBitePreferSmallSpecies = false;
+	bShoreRetrieveStretchApplied = false;
 	State = EFishingState::Idle;
 	MarkFishingNetDirty();
 	if (UCatchEffectsComponent* Fx = ResolveCatchEffects())
@@ -1390,6 +1393,84 @@ void UFishingComponent::HandleLureEnteredWater()
 	}
 }
 
+bool UFishingComponent::SampleLureSpotQuality(float& OutDepthCm, float& OutShoreDistanceCm) const
+{
+	OutDepthCm = 0.f;
+	OutShoreDistanceCm = 0.f;
+
+	UWorld* World = GetWorld();
+	if (!World || !ActiveLure)
+	{
+		return false;
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (AutoTestForceDepthCm >= 0.f && AutoTestForceShoreDistCm >= 0.f)
+	{
+		OutDepthCm = AutoTestForceDepthCm;
+		OutShoreDistanceCm = AutoTestForceShoreDistCm;
+		return true;
+	}
+#endif
+
+	float SurfaceZ = ActiveLure->GetActorLocation().Z;
+	for (TActorIterator<AFishingWater> It(World); It; ++It)
+	{
+		if (AFishingWater* Water = *It)
+		{
+			SurfaceZ = Water->GetSurfaceWorldZ();
+			break;
+		}
+	}
+
+	const FVector LureXY = ActiveLure->GetActorLocation();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(LureSpotDepth), false, GetOwner());
+	Params.AddIgnoredActor(ActiveLure);
+	if (AActor* OwnerActor = GetOwner())
+	{
+		Params.AddIgnoredActor(OwnerActor);
+	}
+
+	const FVector DepthStart(LureXY.X, LureXY.Y, SurfaceZ + 20.f);
+	const FVector DepthEnd(LureXY.X, LureXY.Y, SurfaceZ - 5000.f);
+	FHitResult DepthHit;
+	if (World->LineTraceSingleByChannel(DepthHit, DepthStart, DepthEnd, ECC_Visibility, Params))
+	{
+		OutDepthCm = FMath::Max(0.f, SurfaceZ - DepthHit.ImpactPoint.Z);
+	}
+	else
+	{
+		// No ground under the lure (open void / missing collision): treat as deep open water
+		// so a failed trace does not permanently suppress bites.
+		OutDepthCm = 500.f;
+	}
+
+	const float ProbeMax = RodData ? RodData->ShoreProbeMaxCm : 1200.f;
+	const float StepCm = 50.f;
+	float BestShore = ProbeMax;
+	for (int32 Dir = 0; Dir < 16; ++Dir)
+	{
+		const float Ang = static_cast<float>(Dir) * (2.f * PI / 16.f);
+		const FVector Horiz(FMath::Cos(Ang), FMath::Sin(Ang), 0.f);
+		for (float Dist = StepCm; Dist <= ProbeMax + KINDA_SMALL_NUMBER; Dist += StepCm)
+		{
+			const FVector Sample = FVector(LureXY.X, LureXY.Y, 0.f) + Horiz * Dist;
+			const FVector Start(Sample.X, Sample.Y, SurfaceZ + 20.f);
+			const FVector End(Sample.X, Sample.Y, SurfaceZ - 200.f);
+			FHitResult Hit;
+			const bool bHit = World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params);
+			const float SampleDepth = bHit ? (SurfaceZ - Hit.ImpactPoint.Z) : 0.f;
+			if (!bHit || SampleDepth < 15.f)
+			{
+				BestShore = FMath::Min(BestShore, Dist);
+				break;
+			}
+		}
+	}
+	OutShoreDistanceCm = BestShore;
+	return true;
+}
+
 void UFishingComponent::ScheduleBite()
 {
 	if (!RodData)
@@ -1400,6 +1481,51 @@ void UFishingComponent::ScheduleBite()
 
 	if (!ActiveLure)
 	{
+		return;
+	}
+
+	bShoreRetrieveStretchApplied = false;
+	bBitePreferSmallSpecies = false;
+
+	float DepthCm = 0.f;
+	float ShoreDistCm = 0.f;
+	SampleLureSpotQuality(DepthCm, ShoreDistCm);
+	LastLureDepthCm = DepthCm;
+	LastLureShoreDistCm = ShoreDistCm;
+
+#if !UE_BUILD_SHIPPING
+	// Keep legacy autotest timing unless this is the shore-bite mode.
+	const int32 AutoMode = CVarFishingAutoTest.GetValueOnGameThread();
+	const bool bApplyShoreLogic = (AutoMode == 0 || AutoMode == 71);
+#else
+	const bool bApplyShoreLogic = true;
+#endif
+
+	// Existing DA_BasicRod assets may still serialize new fields as 0 — fall back to CDO.
+	const UFishingRodData* RodCDO = GetDefault<UFishingRodData>();
+	auto RodOr = [RodCDO](float AssetValue, float CdoValue) -> float
+	{
+		return AssetValue > KINDA_SMALL_NUMBER ? AssetValue : CdoValue;
+	};
+	const float TooShallow = RodOr(RodData->BiteTooShallowDepthCm, RodCDO->BiteTooShallowDepthCm);
+	const float ShallowDepth = RodOr(RodData->BiteShallowDepthCm, RodCDO->BiteShallowDepthCm);
+	const float NearShoreDist = RodOr(RodData->BiteNearShoreDistCm, RodCDO->BiteNearShoreDistCm);
+	const float NearShoreWaitMult = RodOr(RodData->BiteNearShoreWaitMult, RodCDO->BiteNearShoreWaitMult);
+	const float SettleSeconds = RodOr(RodData->BiteSettleSeconds, RodCDO->BiteSettleSeconds);
+
+	if (bApplyShoreLogic && DepthCm < TooShallow)
+	{
+		if (UPlayerProfileComponent* Profile = ResolveProfile())
+		{
+			Profile->ShowHudMessage(NSLOCTEXT("Fishing", "TooShallowCast",
+				"Too shallow — cast farther"));
+		}
+		UE_LOG(LogPikeFishing, Log, TEXT("Bite skipped: too shallow (depth %.0f cm)"), DepthCm);
+#if !UE_BUILD_SHIPPING
+		bAutoTestBiteWasScheduled = false;
+		AutoTestLastBiteWait = 0.f;
+		AutoTestLastScheduledBiteWait = 0.f;
+#endif
 		return;
 	}
 
@@ -1414,6 +1540,18 @@ void UFishingComponent::ScheduleBite()
 
 	float WaitSeconds = FMath::FRandRange(MinWait, MaxWait);
 
+	const bool bNearShore = ShoreDistCm < NearShoreDist || DepthCm < ShallowDepth;
+	if (bApplyShoreLogic && bNearShore)
+	{
+		WaitSeconds *= NearShoreWaitMult;
+		bBitePreferSmallSpecies = true;
+	}
+
+	if (bApplyShoreLogic)
+	{
+		WaitSeconds = FMath::Max(WaitSeconds, SettleSeconds);
+	}
+
 #if !UE_BUILD_SHIPPING
 	// Net fishing autotest: force a short deterministic wait (host will also ForceBiteNow).
 	if (const IConsoleVariable* NetCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("pike.net.autotest")))
@@ -1421,11 +1559,13 @@ void UFishingComponent::ScheduleBite()
 		if (NetCVar->GetInt() == 2)
 		{
 			WaitSeconds = 0.4f;
+			bBitePreferSmallSpecies = false;
 		}
 	}
 	if (bAutoTestShortBiteWait || CVarFishingAutoTest.GetValueOnGameThread() == 54)
 	{
 		WaitSeconds = 2.f;
+		bBitePreferSmallSpecies = false;
 	}
 #endif
 
@@ -1436,12 +1576,16 @@ void UFishingComponent::ScheduleBite()
 
 #if !UE_BUILD_SHIPPING
 	AutoTestLastBiteWait = WaitSeconds;
+	AutoTestLastScheduledBiteWait = WaitSeconds;
 	AutoTestLastBiteWaitMult = Eff.BiteWaitMultiplier;
 	AutoTestLastActivityWaitMult = ActivityWaitMult;
+	bAutoTestBiteWasScheduled = true;
 #endif
 
-	UE_LOG(LogPikeFishing, Log, TEXT("Bite scheduled in %.1f s (lure x%.2f, activity x%.2f)"),
-		WaitSeconds, Eff.BiteWaitMultiplier, ActivityWaitMult);
+	UE_LOG(LogPikeFishing, Log,
+		TEXT("Bite scheduled in %.1f s (lure x%.2f, activity x%.2f, depth %.0f, shore %.0f%s)"),
+		WaitSeconds, Eff.BiteWaitMultiplier, ActivityWaitMult, DepthCm, ShoreDistCm,
+		bBitePreferSmallSpecies ? TEXT(", small spp") : TEXT(""));
 }
 
 void UFishingComponent::HandleBiteStart()
@@ -1604,7 +1748,8 @@ const UFishData* UFishingComponent::PickWeightedSpecies(
 	bool bApplyActivity,
 	float Hours,
 	FName WeatherId,
-	const FOffshoreZone* Zone)
+	const FOffshoreZone* Zone,
+	float MaxAvgLengthCm)
 {
 	float TotalWeight = 0.f;
 	TArray<float> Weights;
@@ -1627,6 +1772,14 @@ const UFishData* UFishingComponent::PickWeightedSpecies(
 			if (Zone)
 			{
 				Weight *= ULakeCatalog::GetZoneSpeciesMultiplier(*Zone, Entry->SpeciesId);
+			}
+			if (MaxAvgLengthCm > KINDA_SMALL_NUMBER)
+			{
+				const float AvgLen = 0.5f * (Entry->MinLengthCm + Entry->MaxLengthCm);
+				if (AvgLen > MaxAvgLengthCm)
+				{
+					Weight = 0.f;
+				}
 			}
 		}
 		Weights.Add(Weight);
@@ -1917,7 +2070,7 @@ const UFishData* UFishingComponent::SelectSpeciesForBite()
 	{
 		// Mode 30/38/39/44 sample many picks; advance the seed so each call differs.
 		const int32 Mode = CVarFishingAutoTest.GetValueOnGameThread();
-		Seed = (Mode == 30 || Mode == 38 || Mode == 39 || Mode == 44)
+		Seed = (Mode == 30 || Mode == 38 || Mode == 39 || Mode == 44 || Mode == 71)
 			? (4321 + AutoTestSpecies5LivePickIndex++)
 			: 4321;
 	}
@@ -1941,8 +2094,16 @@ const UFishData* UFishingComponent::SelectSpeciesForBite()
 		Zone = GetActiveOffshoreZoneDef();
 	}
 
+	float MaxAvgLen = 0.f;
+	if (bBitePreferSmallSpecies)
+	{
+		const UFishingRodData* RodCDO = GetDefault<UFishingRodData>();
+		MaxAvgLen = (RodData && RodData->BiteShoreMaxAvgLengthCm > KINDA_SMALL_NUMBER)
+			? RodData->BiteShoreMaxAvgLengthCm
+			: (RodCDO ? RodCDO->BiteShoreMaxAvgLengthCm : 40.f);
+	}
 	return PickWeightedSpecies(
-		*Catalog, Eff.SpeciesAttraction, SpeciesRng, Lake, bApplyActivity, Hours, WeatherId, Zone);
+		*Catalog, Eff.SpeciesAttraction, SpeciesRng, Lake, bApplyActivity, Hours, WeatherId, Zone, MaxAvgLen);
 }
 
 UPlayerProfileComponent* UFishingComponent::ResolveProfile() const
@@ -2126,43 +2287,51 @@ void UFishingComponent::UpdateReelSpinVisuals(float DeltaTime)
 		return;
 	}
 
-	auto ApplySpin = [](URodBendComponent* Rod, float DegPerSec)
+	constexpr float GearRatio = 5.3f;
+	constexpr float MaxSpoolDegPerSec = 2400.f;
+	constexpr float HandleReelDegPerSec = 720.f;
+
+	float HandleTarget = 0.f;
+	float SpoolTarget = 0.f;
+
+	auto LineSpeedToSpoolDeg = [](float LineCmPerSec) -> float
 	{
-		if (Rod)
-		{
-			Rod->SetReelSpin(DegPerSec);
-		}
+		const float Deg = FMath::RadiansToDegrees(FMath::Abs(LineCmPerSec) / 2.f);
+		return FMath::Min(Deg, MaxSpoolDegPerSec);
 	};
 
-	float TargetDegPerSec = 0.f;
-	if (State == EFishingState::LureInFlight && IsValid(ActiveLure))
+	if (bReelHeld
+		&& (State == EFishingState::Fighting
+			|| State == EFishingState::LureInWater
+			|| State == EFishingState::LureLanded
+			|| State == EFishingState::FishBiting))
+	{
+		// Handle turns only while the player holds reel.
+		HandleTarget = HandleReelDegPerSec;
+		SpoolTarget = FMath::Min(HandleTarget * GearRatio, MaxSpoolDegPerSec);
+	}
+	else if (State == EFishingState::LureInFlight && IsValid(ActiveLure))
 	{
 		const float FlightSpeed = ActiveLure->GetVelocity().Size();
-		const float FlightDegPerSec = FMath::RadiansToDegrees(FlightSpeed / 2.f);
-		TargetDegPerSec = -FMath::Min(FlightDegPerSec, 1500.f);
+		SpoolTarget = -LineSpeedToSpoolDeg(FlightSpeed);
 	}
 	else if (State == EFishingState::Fighting)
 	{
 		const float ReelSpeedCmPerSec = ActiveFightTackle.ReelSpeedCmPerSec > KINDA_SMALL_NUMBER
 			? ActiveFightTackle.ReelSpeedCmPerSec
 			: (RodData ? RodData->ReelSpeedCmPerSec : 0.f);
-		const float ReelDegPerSec = FMath::Min(FMath::RadiansToDegrees(ReelSpeedCmPerSec / 2.f), 900.f);
 		const float FightDistanceCm = FightDistanceAlpha * ActiveFightTackle.MaxLineLengthCm;
 		const float DistanceDeltaCm = FightDistanceCm - PrevFightDistanceCmForSpin;
 		PrevFightDistanceCmForSpin = FightDistanceCm;
 
-		if (bReelHeld)
+		if (bLineOutHeld)
 		{
-			TargetDegPerSec = ReelDegPerSec;
-		}
-		else if (bLineOutHeld)
-		{
-			TargetDegPerSec = -FMath::Max(ReelDegPerSec * 0.75f, 180.f);
+			SpoolTarget = -FMath::Max(LineSpeedToSpoolDeg(ReelSpeedCmPerSec * 0.75f), 180.f);
 		}
 		else if (DistanceDeltaCm > 2.f || FightPhase == EFishPhase::Running)
 		{
-			const float PayOutDegPerSec = FMath::RadiansToDegrees((DistanceDeltaCm / DeltaTime) / 2.f);
-			TargetDegPerSec = -FMath::Clamp(PayOutDegPerSec, 180.f, 900.f);
+			const float PayOutCmPerSec = DistanceDeltaCm / DeltaTime;
+			SpoolTarget = -FMath::Clamp(LineSpeedToSpoolDeg(PayOutCmPerSec), 180.f, MaxSpoolDegPerSec);
 		}
 	}
 	else
@@ -2170,8 +2339,18 @@ void UFishingComponent::UpdateReelSpinVisuals(float DeltaTime)
 		PrevFightDistanceCmForSpin = 0.f;
 	}
 
-	ApplySpin(Char->GetFirstPersonRodBend(), TargetDegPerSec);
-	ApplySpin(Char->GetThirdPersonRodBend(), TargetDegPerSec);
+	auto ApplySpin = [](URodBendComponent* Rod, float HandleDeg, float SpoolDeg)
+	{
+		if (!Rod)
+		{
+			return;
+		}
+		Rod->SetHandleSpin(HandleDeg);
+		Rod->SetSpoolSpin(SpoolDeg);
+	};
+
+	ApplySpin(Char->GetFirstPersonRodBend(), HandleTarget, SpoolTarget);
+	ApplySpin(Char->GetThirdPersonRodBend(), HandleTarget, SpoolTarget);
 }
 
 void UFishingComponent::UpdateCastPoseVisuals()
@@ -10111,7 +10290,7 @@ void UFishingComponent::AutoTest_TickWalkFeel(float DeltaTime)
 		AutoTestWalkFeelPhaseStart = Now;
 		return;
 	}
-	case 1: // Accel: hold forward; at 0.1s speed < 60% max; at 1.2s ~ max
+	case 1: // Accel: hold forward; at 0.1s speed < 60% max; at 1.2s ~ walk max
 	{
 		Char->AddMovementInput(Char->GetActorForwardVector(), 1.f);
 		AutoTestWalkFeelBobPeak = FMath::Max(AutoTestWalkFeelBobPeak, BobMag);
@@ -10135,17 +10314,76 @@ void UFishingComponent::AutoTest_TickWalkFeel(float DeltaTime)
 			FailAndDone(FString::Printf(TEXT("not at walk speed at 1.2s speed=%.1f max=%.1f"), Speed2D, MaxSpeed));
 			return;
 		}
+		if (Speed2D < 480.f)
+		{
+			FailAndDone(FString::Printf(TEXT("walk speed %.1f want >=480"), Speed2D));
+			return;
+		}
 		if (AutoTestWalkFeelBobPeak < 0.05f)
 		{
 			FailAndDone(FString::Printf(TEXT("bob stayed near zero while walking peak=%.3f"), AutoTestWalkFeelBobPeak));
 			return;
 		}
-		bAutoTestWalkFeelBrakeChecked = false;
+		Char->SetSprintHeldForTest(true);
+		bAutoTestWalkFeelSprintChecked = false;
 		AutoTestWalkFeelPhase = 2;
 		AutoTestWalkFeelPhaseStart = Now;
 		return;
 	}
-	case 2: // Brake: release input; 0.1s still moving; 0.8s nearly stopped
+	case 2: // Sprint: reach >= 760 cm/s
+	{
+		Char->AddMovementInput(Char->GetActorForwardVector(), 1.f);
+		Char->SetSprintHeldForTest(true);
+		if ((Now - AutoTestWalkFeelPhaseStart) < 1.0)
+		{
+			return;
+		}
+		if (Speed2D < 760.f)
+		{
+			FailAndDone(FString::Printf(TEXT("sprint speed %.1f want >=760 (max=%.1f)"), Speed2D, MaxSpeed));
+			return;
+		}
+		bAutoTestWalkFeelSprintChecked = true;
+		// Cast should disable sprint (back to walk cap).
+		Server_StartCharge_Implementation();
+		AutoTestWalkFeelPhase = 3;
+		AutoTestWalkFeelPhaseStart = Now;
+		return;
+	}
+	case 3: // Charging: sprint off even if held
+	{
+		Char->AddMovementInput(Char->GetActorForwardVector(), 1.f);
+		Char->SetSprintHeldForTest(true);
+		if ((Now - AutoTestWalkFeelPhaseStart) < 0.8)
+		{
+			return;
+		}
+		if (Move->MaxWalkSpeed > 560.f)
+		{
+			FailAndDone(FString::Printf(TEXT("sprint still on while charging max=%.1f"), Move->MaxWalkSpeed));
+			return;
+		}
+		NetTest_CancelToIdle();
+		Char->SetSprintHeldForTest(false);
+		Move->StopMovementImmediately();
+		bAutoTestWalkFeelBrakeChecked = false;
+		// Re-accelerate then brake
+		AutoTestWalkFeelPhase = 4;
+		AutoTestWalkFeelPhaseStart = Now;
+		return;
+	}
+	case 4: // Brief walk then brake check
+	{
+		Char->AddMovementInput(Char->GetActorForwardVector(), 1.f);
+		if ((Now - AutoTestWalkFeelPhaseStart) < 0.6)
+		{
+			return;
+		}
+		AutoTestWalkFeelPhase = 5;
+		AutoTestWalkFeelPhaseStart = Now;
+		return;
+	}
+	case 5: // Brake: release input; 0.1s still moving; 0.8s nearly stopped
 	{
 		const double Elapsed = Now - AutoTestWalkFeelPhaseStart;
 		if (!bAutoTestWalkFeelBrakeChecked && Elapsed >= 0.1)
@@ -10166,11 +10404,11 @@ void UFishingComponent::AutoTest_TickWalkFeel(float DeltaTime)
 			FailAndDone(FString::Printf(TEXT("still moving at 0.8s speed=%.1f"), Speed2D));
 			return;
 		}
-		AutoTestWalkFeelPhase = 3;
+		AutoTestWalkFeelPhase = 6;
 		AutoTestWalkFeelPhaseStart = Now;
 		return;
 	}
-	case 3: // Bob settles after stop (~0.5 s)
+	case 6: // Bob settles after stop (~0.5 s)
 	{
 		if ((Now - AutoTestWalkFeelPhaseStart) < 0.5)
 		{
@@ -10184,15 +10422,15 @@ void UFishingComponent::AutoTest_TickWalkFeel(float DeltaTime)
 		}
 		Char->LaunchCharacter(FVector(0.f, 0.f, 420.f), false, true);
 		AutoTestWalkFeelLandingMinZ = 0.f;
-		AutoTestWalkFeelPhase = 4;
+		AutoTestWalkFeelPhase = 7;
 		AutoTestWalkFeelPhaseStart = Now;
 		return;
 	}
-	case 4: // Wait airborne
+	case 7: // Wait airborne
 	{
 		if (Move->IsFalling())
 		{
-			AutoTestWalkFeelPhase = 5;
+			AutoTestWalkFeelPhase = 8;
 			AutoTestWalkFeelPhaseStart = Now;
 		}
 		else if ((Now - AutoTestWalkFeelPhaseStart) > 1.0)
@@ -10201,7 +10439,7 @@ void UFishingComponent::AutoTest_TickWalkFeel(float DeltaTime)
 		}
 		return;
 	}
-	case 5: // Wait land; dip Z should go negative
+	case 8: // Wait land; dip Z should go negative
 	{
 		const float DipZ = Char->GetCameraWalkFeelLocationOffset().Z;
 		AutoTestWalkFeelLandingMinZ = FMath::Min(AutoTestWalkFeelLandingMinZ, DipZ);
@@ -10268,12 +10506,15 @@ void UFishingComponent::AutoTest_TickReelCrank(float DeltaTime)
 	case 0:
 	{
 		UStaticMeshComponent* Crank = FP->GetCrankMesh();
+		UStaticMeshComponent* Spool = FP->GetSpoolMesh();
 		UStaticMeshComponent* Handle = FP->GetHandleMesh();
-		const bool bMeshOk = Crank && Crank->GetStaticMesh();
+		const bool bCrankOk = Crank && Crank->GetStaticMesh();
+		const bool bSpoolOk = Spool && Spool->GetStaticMesh();
 		const bool bHandleOk = Handle && Handle->DoesSocketExist(FName(TEXT("Reel")));
-		if (!bMeshOk || !bHandleOk)
+		if (!bCrankOk || !bSpoolOk || !bHandleOk)
 		{
-			FailAndDone(FString::Printf(TEXT("mesh=%d handleReelSocket=%d"), bMeshOk ? 1 : 0, bHandleOk ? 1 : 0));
+			FailAndDone(FString::Printf(TEXT("crank=%d spool=%d handleReelSocket=%d"),
+				bCrankOk ? 1 : 0, bSpoolOk ? 1 : 0, bHandleOk ? 1 : 0));
 			return;
 		}
 
@@ -10281,79 +10522,260 @@ void UFishingComponent::AutoTest_TickReelCrank(float DeltaTime)
 		Server_StartCharge_Implementation();
 		NetTest_ForceChargeAlpha(1.f);
 		Server_ReleaseCast_Implementation();
-		AutoTestReelCrankAngleStart = FP->GetReelAngleDeg();
+		AutoTestReelCrankHandleStart = FP->GetHandleAngleDeg();
+		AutoTestReelCrankSpoolStart = FP->GetSpoolAngleDeg();
 		AutoTestReelCrankPhase = 1;
 		AutoTestReelCrankPhaseStart = Now;
 		return;
 	}
-	case 1:
+	case 1: // Cast flight: handle stays put, spool free-spins
 		if ((Now - AutoTestReelCrankPhaseStart) < 0.12)
 		{
 			return;
 		}
-		if (FP->GetReelSpinDegPerSec() >= -1.f)
 		{
-			FailAndDone(FString::Printf(TEXT("flight spin %.1f want payout spin < 0"), FP->GetReelSpinDegPerSec()));
-			return;
+			const float HandleDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(
+				AutoTestReelCrankHandleStart, FP->GetHandleAngleDeg()));
+			const float SpoolDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(
+				AutoTestReelCrankSpoolStart, FP->GetSpoolAngleDeg()));
+			if (HandleDelta >= 2.f)
+			{
+				FailAndDone(FString::Printf(TEXT("flight handle moved %.1f want <2"), HandleDelta));
+				return;
+			}
+			if (SpoolDelta < 1.f && FMath::Abs(FP->GetSpoolSpinDegPerSec()) < 1.f)
+			{
+				FailAndDone(FString::Printf(
+					TEXT("flight spool idle delta=%.1f spin=%.1f"), SpoolDelta, FP->GetSpoolSpinDegPerSec()));
+				return;
+			}
 		}
 		NetTest_StageLureInFront(1400.f, 0.f, false);
 		StartFight();
 		bReelHeld = true;
 		bLineOutHeld = false;
 		PrevFightDistanceCmForSpin = FightSim.DistanceCm;
-		AutoTestReelCrankAngleStart = FP->GetReelAngleDeg();
+		AutoTestReelCrankHandleStart = FP->GetHandleAngleDeg();
 		AutoTestReelCrankPhase = 2;
 		AutoTestReelCrankPhaseStart = Now;
 		return;
-	case 2:
+	case 2: // Reel held: handle turns >90°
 		if ((Now - AutoTestReelCrankPhaseStart) < 0.35)
 		{
 			return;
 		}
-		if (FMath::Abs(FMath::FindDeltaAngleDegrees(AutoTestReelCrankAngleStart, FP->GetReelAngleDeg())) < 90.f)
 		{
-			FailAndDone(FString::Printf(TEXT("reel delta %.1f want >=90"),
-				FMath::Abs(FMath::FindDeltaAngleDegrees(AutoTestReelCrankAngleStart, FP->GetReelAngleDeg()))));
-			return;
+			const float HandleDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(
+				AutoTestReelCrankHandleStart, FP->GetHandleAngleDeg()));
+			if (HandleDelta < 90.f)
+			{
+				FailAndDone(FString::Printf(TEXT("reel handle delta %.1f want >=90"), HandleDelta));
+				return;
+			}
 		}
 		bReelHeld = false;
 		bLineOutHeld = false;
-		FinishFight(EFishingState::FishLost, false, ELossReason::LineSnapped);
-		AutoTestReelCrankAngleStart = FP->GetReelAngleDeg();
-		AutoTestReelCrankAngleLast = AutoTestReelCrankAngleStart;
+		AutoTestReelCrankHandleStart = FP->GetHandleAngleDeg();
+		AutoTestReelCrankAngleLast = AutoTestReelCrankHandleStart;
 		AutoTestReelCrankPhase = 3;
 		AutoTestReelCrankPhaseStart = Now;
 		return;
-	case 3:
+	case 3: // Release: handle stops within 0.5 s
 		if ((Now - AutoTestReelCrankPhaseStart) < 0.5)
 		{
 			return;
 		}
-		AutoTestReelCrankAngleStart = FP->GetReelAngleDeg();
-		AutoTestReelCrankAngleLast = AutoTestReelCrankAngleStart;
+		if (FMath::Abs(FP->GetHandleSpinDegPerSec()) > 15.f)
+		{
+			FailAndDone(FString::Printf(TEXT("handle still spinning %.1f after release"),
+				FP->GetHandleSpinDegPerSec()));
+			return;
+		}
+		// Pay-out without reel: freeze fight so slack cannot end it, then free-spool.
+		bStageShotFreezeFight = true;
+		bReelHeld = false;
+		bLineOutHeld = true;
+		AutoTestReelCrankHandleStart = FP->GetHandleAngleDeg();
+		AutoTestReelCrankSpoolStart = FP->GetSpoolAngleDeg();
 		AutoTestReelCrankPhase = 4;
 		AutoTestReelCrankPhaseStart = Now;
 		return;
 	case 4:
-		if (FMath::Abs(FMath::FindDeltaAngleDegrees(AutoTestReelCrankAngleLast, FP->GetReelAngleDeg())) > 2.f)
-		{
-			AutoTestReelCrankAngleLast = FP->GetReelAngleDeg();
-		}
-		if ((Now - AutoTestReelCrankPhaseStart) < 0.5)
+		bStageShotFreezeFight = true;
+		bReelHeld = false;
+		bLineOutHeld = true;
+		if ((Now - AutoTestReelCrankPhaseStart) < 0.25)
 		{
 			return;
 		}
-		if (FMath::Abs(FMath::FindDeltaAngleDegrees(AutoTestReelCrankAngleStart, AutoTestReelCrankAngleLast)) > 3.f)
 		{
-			FailAndDone(FString::Printf(TEXT("idle drift %.1f want <=3"),
-				FMath::Abs(FMath::FindDeltaAngleDegrees(AutoTestReelCrankAngleStart, AutoTestReelCrankAngleLast))));
-			return;
+			const float HandleDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(
+				AutoTestReelCrankHandleStart, FP->GetHandleAngleDeg()));
+			const float SpoolDelta = FMath::Abs(FMath::FindDeltaAngleDegrees(
+				AutoTestReelCrankSpoolStart, FP->GetSpoolAngleDeg()));
+			if (HandleDelta >= 2.f)
+			{
+				FailAndDone(FString::Printf(TEXT("payout handle moved %.1f want <2"), HandleDelta));
+				return;
+			}
+			if (SpoolDelta < 5.f && FMath::Abs(FP->GetSpoolSpinDegPerSec()) < 30.f)
+			{
+				FailAndDone(FString::Printf(
+					TEXT("payout spool idle delta=%.1f spin=%.1f"), SpoolDelta, FP->GetSpoolSpinDegPerSec()));
+				return;
+			}
 		}
+		bStageShotFreezeFight = false;
+		bLineOutHeld = false;
+		FinishFight(EFishingState::FishLost, false, ELossReason::LineSnapped);
 		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: REELCRANK OK"));
 		bAutoTestFinished = true;
 		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 		return;
 	default:
+		return;
+	}
+}
+
+void UFishingComponent::AutoTest_TickShoreBite(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	if (!World || bAutoTestFinished || !RodData)
+	{
+		return;
+	}
+
+	auto FailAndDone = [this](const FString& Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: SHOREBITE FAIL %s"), *Reason);
+		AutoTestForceDepthCm = -1.f;
+		AutoTestForceShoreDistCm = -1.f;
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	};
+
+	switch (AutoTestShoreBitePhase)
+	{
+	case 0: // Too shallow → no bite scheduled
+	{
+		NetTest_CancelToIdle();
+		NetTest_ForceCastIntoWater();
+		ClearBiteTimers();
+		if (!ActiveLure || State != EFishingState::LureInWater)
+		{
+			FailAndDone(TEXT("failed to stage lure in water"));
+			return;
+		}
+		AutoTestForceDepthCm = 30.f;
+		AutoTestForceShoreDistCm = 200.f;
+		bAutoTestBiteWasScheduled = true; // cleared by ScheduleBite if skipped
+		ScheduleBite();
+		if (bAutoTestBiteWasScheduled || BiteWaitTimerHandle.IsValid())
+		{
+			FailAndDone(TEXT("shallow 30cm still scheduled a bite"));
+			return;
+		}
+		AutoTestShoreBitePhase = 1;
+		return;
+	}
+	case 1: // Near shore / 100 cm depth → wait >= 3x base, small species only
+	{
+		ClearBiteTimers();
+		AutoTestForceDepthCm = 100.f;
+		AutoTestForceShoreDistCm = 200.f;
+		ScheduleBite();
+		if (!bAutoTestBiteWasScheduled)
+		{
+			FailAndDone(TEXT("near-shore did not schedule bite"));
+			return;
+		}
+		const UFishingRodData* RodCDO = GetDefault<UFishingRodData>();
+		const float WaitMult = (RodData->BiteNearShoreWaitMult > KINDA_SMALL_NUMBER)
+			? RodData->BiteNearShoreWaitMult
+			: RodCDO->BiteNearShoreWaitMult;
+		const float BaseMin = RodData->MinBiteWaitSeconds;
+		const float Need = BaseMin * WaitMult;
+		if (AutoTestLastScheduledBiteWait + KINDA_SMALL_NUMBER < Need)
+		{
+			FailAndDone(FString::Printf(TEXT("near-shore wait %.1f want >= %.1f"),
+				AutoTestLastScheduledBiteWait, Need));
+			return;
+		}
+		if (!bBitePreferSmallSpecies)
+		{
+			FailAndDone(TEXT("near-shore did not set small-species flag"));
+			return;
+		}
+
+		const UFishSpeciesCatalog* Catalog = UFishSpeciesCatalog::Get();
+		if (!Catalog)
+		{
+			FailAndDone(TEXT("missing species catalog"));
+			return;
+		}
+		const float MaxAvg = (RodData->BiteShoreMaxAvgLengthCm > KINDA_SMALL_NUMBER)
+			? RodData->BiteShoreMaxAvgLengthCm
+			: RodCDO->BiteShoreMaxAvgLengthCm;
+		AutoTestSpecies5LivePickIndex = 0;
+		for (int32 i = 0; i < 30; ++i)
+		{
+			const UFishData* Picked = SelectSpeciesForBite();
+			if (!Picked)
+			{
+				FailAndDone(TEXT("SelectSpeciesForBite returned null"));
+				return;
+			}
+			const float Avg = 0.5f * (Picked->MinLengthCm + Picked->MaxLengthCm);
+			if (Avg > MaxAvg + KINDA_SMALL_NUMBER)
+			{
+				FailAndDone(FString::Printf(TEXT("sample %d species %s avg %.1f > %.1f"),
+					i, *Picked->SpeciesId.ToString(), Avg, MaxAvg));
+				return;
+			}
+		}
+		AutoTestShoreBitePhase = 2;
+		return;
+	}
+	case 2: // Deep open water → wait in base range
+	{
+		ClearBiteTimers();
+		bBitePreferSmallSpecies = false;
+		AutoTestForceDepthCm = 400.f;
+		AutoTestForceShoreDistCm = 900.f;
+		ScheduleBite();
+		if (!bAutoTestBiteWasScheduled)
+		{
+			FailAndDone(TEXT("deep water did not schedule bite"));
+			return;
+		}
+		if (bBitePreferSmallSpecies)
+		{
+			FailAndDone(TEXT("deep water set small-species flag"));
+			return;
+		}
+		const UFishingRodData* RodCDODeep = GetDefault<UFishingRodData>();
+		const float Settle = (RodData->BiteSettleSeconds > KINDA_SMALL_NUMBER)
+			? RodData->BiteSettleSeconds
+			: RodCDODeep->BiteSettleSeconds;
+		const float Lo = RodData->MinBiteWaitSeconds;
+		const float Hi = FMath::Max(RodData->MaxBiteWaitSeconds, Settle);
+		if (AutoTestLastScheduledBiteWait < Lo - 0.05f || AutoTestLastScheduledBiteWait > Hi + 0.05f)
+		{
+			FailAndDone(FString::Printf(TEXT("deep wait %.1f want [%.1f, %.1f]"),
+				AutoTestLastScheduledBiteWait, Lo, Hi));
+			return;
+		}
+		AutoTestForceDepthCm = -1.f;
+		AutoTestForceShoreDistCm = -1.f;
+		ClearBiteTimers();
+		NetTest_CancelToIdle();
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: SHOREBITE OK"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+	default:
+		FailAndDone(TEXT("bad shore bite phase"));
 		return;
 	}
 }
@@ -11172,9 +11594,10 @@ void UFishingComponent::AutoTest_RunCatchAction()
 		return;
 	}
 
-	if (FP->GetLoadedMeshCount() != 10 || TP->GetLoadedMeshCount() != 10)
+	// Handle + spool + crank + 8 segments = 11.
+	if (FP->GetLoadedMeshCount() != 11 || TP->GetLoadedMeshCount() != 11)
 	{
-		Fail(*FString::Printf(TEXT("mesh count FP=%d TP=%d want 10"), FP->GetLoadedMeshCount(), TP->GetLoadedMeshCount()));
+		Fail(*FString::Printf(TEXT("mesh count FP=%d TP=%d want 11"), FP->GetLoadedMeshCount(), TP->GetLoadedMeshCount()));
 	}
 
 	const FVector Tip0 = FP->GetTipWorldLocation();
@@ -15308,6 +15731,43 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		}
 	}
 
+	// Retrieving near shore: stretch an active bite wait once (closer → larger factor).
+	if (OwnerPawn && OwnerPawn->HasAuthority()
+		&& State == EFishingState::LureInWater
+		&& RodData
+		&& !bShoreRetrieveStretchApplied
+		&& BiteWaitTimerHandle.IsValid()
+		&& IsValid(ActiveLure))
+	{
+		const float HorizSpeed = ActiveLure->GetEstimatedHorizontalSpeed();
+		if (HorizSpeed > 40.f)
+		{
+			float DepthCm = 0.f;
+			float ShoreDistCm = 0.f;
+			if (SampleLureSpotQuality(DepthCm, ShoreDistCm)
+				&& ShoreDistCm < RodData->BiteRetrieveShoreDistCm)
+			{
+				if (UWorld* World = GetWorld())
+				{
+					const float Remain = World->GetTimerManager().GetTimerRemaining(BiteWaitTimerHandle);
+					if (Remain > 0.f)
+					{
+						const float T = 1.f - FMath::Clamp(
+							ShoreDistCm / RodData->BiteRetrieveShoreDistCm, 0.f, 1.f);
+						const float Mult = FMath::Lerp(1.f, 2.5f, T);
+						World->GetTimerManager().SetTimer(
+							BiteWaitTimerHandle, this, &UFishingComponent::HandleBiteStart,
+							Remain * Mult, false);
+						bShoreRetrieveStretchApplied = true;
+						UE_LOG(LogPikeFishing, Log,
+							TEXT("Bite wait stretched x%.2f near shore (%.0f cm, remain %.1f -> %.1f)"),
+							Mult, ShoreDistCm, Remain, Remain * Mult);
+					}
+				}
+			}
+		}
+	}
+
 	UpdateRodBendVisuals(DeltaTime);
 	UpdateReelSpinVisuals(DeltaTime);
 	UpdateCastPoseVisuals();
@@ -15977,6 +16437,23 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					if (!bAutoTestFinished)
 					{
 						AutoTest_TickLureWater(DeltaTime);
+					}
+				}
+			}
+			else if (AutoTestMode == 71)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestShoreBiteQueued)
+					{
+						bAutoTestShoreBiteQueued = true;
+						AutoTestShoreBitePhase = 0;
+						AutoTestShoreBitePhaseStart = WorldTime;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running shore bite checks"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickShoreBite(DeltaTime);
 					}
 				}
 			}

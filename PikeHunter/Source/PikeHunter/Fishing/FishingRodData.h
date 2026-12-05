@@ -64,6 +64,38 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite", meta=(ClampMin="0.2"))
 	float BiteWindowSeconds = 1.5f;
 
+	/** No bite can fire sooner than this after the lure enters water (settle time). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite", meta=(ClampMin="0.0"))
+	float BiteSettleSeconds = 3.5f;
+
+	/** Depth below which the spot is too shallow for any bite (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite|Shore", meta=(ClampMin="1.0"))
+	float BiteTooShallowDepthCm = 50.f;
+
+	/** Depth below which wait is stretched and only small species bite (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite|Shore", meta=(ClampMin="1.0"))
+	float BiteShallowDepthCm = 120.f;
+
+	/** Shore distance below which wait is stretched and only small species bite (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite|Shore", meta=(ClampMin="1.0"))
+	float BiteNearShoreDistCm = 400.f;
+
+	/** While retrieving near shore, stretch an active bite timer below this distance (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite|Shore", meta=(ClampMin="1.0"))
+	float BiteRetrieveShoreDistCm = 300.f;
+
+	/** Wait multiplier when near shore / shallow (but not too shallow). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite|Shore", meta=(ClampMin="1.0"))
+	float BiteNearShoreWaitMult = 3.f;
+
+	/** Species with (Min+Max)/2 length above this are excluded near shore (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite|Shore", meta=(ClampMin="1.0"))
+	float BiteShoreMaxAvgLengthCm = 40.f;
+
+	/** How far to probe for the nearest shoreline when scoring a cast (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Bite|Shore", meta=(ClampMin="100.0"))
+	float ShoreProbeMaxCm = 1200.f;
+
 	// Fight. Intentionally MaxDragKg > LineBreakKg so overtight drag can snap the line.
 	/** Line breaks when tension stays above the break threshold for BreakTimeSeconds. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Fight", meta=(ClampMin="0.1"))

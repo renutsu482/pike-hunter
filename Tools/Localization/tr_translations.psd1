@@ -360,6 +360,7 @@
   'Tab' = 'Tab'
   'TENSION' = 'GERİLİM'
   'The {0} bit through your leader! Try a steel leader.' = '{0} forlıderini kesti! Çelik forlıder dene.'
+  'Too shallow — cast farther' = 'Çok sığ — daha uzağa at'
   'Tooth proof' = 'Diş dayanıklı'
   'Top 10 best verified length' = 'En iyi doğrulanmış boy Top 10'
   'Top speed' = 'Azami hız'

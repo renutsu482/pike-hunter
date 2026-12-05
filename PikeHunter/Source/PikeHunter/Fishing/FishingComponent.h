@@ -396,10 +396,17 @@ protected:
 	const UFishData* SelectSpeciesForBite();
 
 	/**
+	 * Sample lure spot quality: water depth under the lure and nearest shore distance.
+	 * Returns false if there is no world / lure. Out values are centimeters.
+	 */
+	bool SampleLureSpotQuality(float& OutDepthCm, float& OutShoreDistanceCm) const;
+
+	/**
 	 * Weighted pick helper (shared by bite selection and autotests).
 	 * When Lake is non-null, multiplies each weight by the lake table entry (missing = 0).
 	 * When bApplyActivity is true, also multiplies by FFishActivity::ComputeSpeciesActivity.
 	 * When Zone is non-null, multiplies by GetZoneSpeciesMultiplier (missing = 1).
+	 * When MaxAvgLengthCm > 0, species with (Min+Max)/2 above that get weight 0.
 	 * All-zero weights → first catalog species (never crashes).
 	 */
 	static const UFishData* PickWeightedSpecies(
@@ -410,7 +417,8 @@ protected:
 		bool bApplyActivity = false,
 		float Hours = 12.f,
 		FName WeatherId = NAME_None,
-		const struct FOffshoreZone* Zone = nullptr);
+		const struct FOffshoreZone* Zone = nullptr,
+		float MaxAvgLengthCm = 0.f);
 
 	/** Attraction for SpeciesId; missing key = 1.0. */
 	static float GetSpeciesAttraction(const TMap<FName, float>& Attraction, FName SpeciesId);
@@ -634,6 +642,7 @@ protected:
 
 	/** Auto-test mode 65: reel crank/spool mesh + spin + idle settle. */
 	void AutoTest_TickReelCrank(float DeltaTime);
+	void AutoTest_TickShoreBite(float DeltaTime);
 
 	/** Auto-test mode 66: walk accel/brake, view bob, landing dip (Lvl_Lake01). */
 	void AutoTest_TickWalkFeel(float DeltaTime);
@@ -779,6 +788,16 @@ protected:
 	float LastCastChargeAlpha = 0.f;
 	float PrevFightDistanceCmForSpin = 0.f;
 
+	/** Near-shore / shallow cast: prefer small species on the next bite pick. */
+	bool bBitePreferSmallSpecies = false;
+
+	/** True after one retrieve stretch was applied to the active bite wait timer. */
+	bool bShoreRetrieveStretchApplied = false;
+
+	/** Last sampled lure spot (cm); used by ScheduleBite / SelectSpeciesForBite. */
+	float LastLureDepthCm = 0.f;
+	float LastLureShoreDistCm = 0.f;
+
 #if !UE_BUILD_SHIPPING
 	bool bAutoTestFinished = false;
 	bool bAutoTestCastQueued = false;
@@ -845,6 +864,8 @@ protected:
 	double AutoTestReelCrankPhaseStart = 0.0;
 	float AutoTestReelCrankAngleStart = 0.f;
 	float AutoTestReelCrankAngleLast = 0.f;
+	float AutoTestReelCrankSpoolStart = 0.f;
+	float AutoTestReelCrankHandleStart = 0.f;
 	bool bAutoTestWalkFeelQueued = false;
 	int32 AutoTestWalkFeelPhase = 0;
 	double AutoTestWalkFeelPhaseStart = 0.0;
@@ -852,6 +873,15 @@ protected:
 	float AutoTestWalkFeelLandingMinZ = 0.f;
 	bool bAutoTestWalkFeelAccelChecked = false;
 	bool bAutoTestWalkFeelBrakeChecked = false;
+	bool bAutoTestWalkFeelSprintChecked = false;
+	bool bAutoTestShoreBiteQueued = false;
+	int32 AutoTestShoreBitePhase = 0;
+	double AutoTestShoreBitePhaseStart = 0.0;
+	/** <0 = sample real world; >=0 overrides SampleLureSpotQuality in ScheduleBite. */
+	float AutoTestForceDepthCm = -1.f;
+	float AutoTestForceShoreDistCm = -1.f;
+	bool bAutoTestBiteWasScheduled = false;
+	float AutoTestLastScheduledBiteWait = 0.f;
 	bool bAutoTestFishBehaviorQueued = false;
 	bool bAutoTestGraphicsQueued = false;
 	bool bAutoTestLocalizationQueued = false;

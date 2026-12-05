@@ -12,7 +12,10 @@
 namespace RodBendPrivate
 {
 	static const TCHAR* HandlePath = TEXT("/Game/Fishing/Visuals/SM_Rod_Handle.SM_Rod_Handle");
+	static const TCHAR* SpoolPath = TEXT("/Game/Fishing/Visuals/SM_Rod_ReelSpool.SM_Rod_ReelSpool");
 	static const TCHAR* CrankPath = TEXT("/Game/Fishing/Visuals/SM_Rod_ReelCrank.SM_Rod_ReelCrank");
+	/** Crank pivot vs Reel socket (cm); authored so the arm spins on its own axle. */
+	static const FVector CrankSocketOffsetCm(-1.6f, 0.f, -1.9f);
 	static const TCHAR* SegmentPaths[8] = {
 		TEXT("/Game/Fishing/Visuals/SM_Rod_Seg_0.SM_Rod_Seg_0"),
 		TEXT("/Game/Fishing/Visuals/SM_Rod_Seg_1.SM_Rod_Seg_1"),
@@ -122,6 +125,29 @@ void URodBendComponent::EnsureMeshes()
 	static const FName SegStart(TEXT("SegStart"));
 	static const FName EndSock(TEXT("End"));
 
+	SpoolMesh = NewObject<UStaticMeshComponent>(Owner, *FString::Printf(TEXT("%s_Spool"), *Prefix));
+	if (SpoolMesh)
+	{
+		SpoolMesh->SetMobility(EComponentMobility::Movable);
+		SpoolMesh->SetupAttachment(HandleMesh, ReelSock);
+		SpoolMesh->RegisterComponent();
+		ConfigureMeshVisibility(SpoolMesh);
+
+		if (UStaticMesh* Spool = LoadObject<UStaticMesh>(nullptr, RodBendPrivate::SpoolPath))
+		{
+			SpoolMesh->SetStaticMesh(Spool);
+			SpoolMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			SpoolMesh->AttachToComponent(
+				HandleMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, ReelSock);
+			SpoolMesh->SetRelativeLocation(FVector::ZeroVector);
+			SpoolMesh->SetRelativeRotation(FRotator::ZeroRotator);
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Warning, TEXT("URodBendComponent: failed to load SM_Rod_ReelSpool"));
+		}
+	}
+
 	CrankMesh = NewObject<UStaticMeshComponent>(Owner, *FString::Printf(TEXT("%s_Crank"), *Prefix));
 	if (CrankMesh)
 	{
@@ -136,6 +162,8 @@ void URodBendComponent::EnsureMeshes()
 			CrankMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			CrankMesh->AttachToComponent(
 				HandleMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, ReelSock);
+			CrankMesh->SetRelativeLocation(RodBendPrivate::CrankSocketOffsetCm);
+			CrankMesh->SetRelativeRotation(FRotator::ZeroRotator);
 		}
 		else
 		{
@@ -309,9 +337,19 @@ void URodBendComponent::SnapCastCharge(float Alpha01)
 	ApplyRootTransform();
 }
 
+void URodBendComponent::SetHandleSpin(float InDegPerSec)
+{
+	HandleSpinTargetDegPerSec = FMath::Clamp(InDegPerSec, -MaxHandleSpinDegPerSec, MaxHandleSpinDegPerSec);
+}
+
+void URodBendComponent::SetSpoolSpin(float InDegPerSec)
+{
+	SpoolSpinTargetDegPerSec = FMath::Clamp(InDegPerSec, -MaxSpoolSpinDegPerSec, MaxSpoolSpinDegPerSec);
+}
+
 void URodBendComponent::SetReelSpin(float InDegPerSec)
 {
-	ReelSpinTargetDegPerSec = FMath::Clamp(InDegPerSec, -1500.f, 1500.f);
+	SetHandleSpin(InDegPerSec);
 }
 
 void URodBendComponent::SetRodHidden(bool bHidden)
@@ -329,6 +367,7 @@ void URodBendComponent::SetRodHidden(bool bHidden)
 		Mesh->SetVisibility(!bHidden, true);
 	};
 	Apply(HandleMesh);
+	Apply(SpoolMesh);
 	Apply(CrankMesh);
 	for (int32 i = 0; i < 8; ++i)
 	{
@@ -351,6 +390,10 @@ int32 URodBendComponent::GetLoadedMeshCount() const
 {
 	int32 Count = 0;
 	if (HandleMesh && HandleMesh->GetStaticMesh())
+	{
+		++Count;
+	}
+	if (SpoolMesh && SpoolMesh->GetStaticMesh())
 	{
 		++Count;
 	}
@@ -595,22 +638,42 @@ void URodBendComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	}
 
 	SwayTime += DeltaTime;
-	if (FMath::Abs(ReelSpinTargetDegPerSec) < 0.5f)
+
+	// Handle: ease in ~0.12 s when reeling, friction stop ~0.2 s when released.
+	const float HandleEaseIn = 3.f / 0.12f;
+	const float HandleEaseOut = 3.f / 0.2f;
+	if (FMath::Abs(HandleSpinTargetDegPerSec) < 0.5f)
 	{
-		ReelSpinDegPerSec = FMath::FInterpConstantTo(ReelSpinDegPerSec, 0.f, DeltaTime, 3600.f);
+		HandleSpinDegPerSec = FMath::FInterpTo(HandleSpinDegPerSec, 0.f, DeltaTime, HandleEaseOut);
 	}
 	else
 	{
-		ReelSpinDegPerSec = FMath::FInterpTo(ReelSpinDegPerSec, ReelSpinTargetDegPerSec, DeltaTime, 16.f);
+		HandleSpinDegPerSec = FMath::FInterpTo(
+			HandleSpinDegPerSec, HandleSpinTargetDegPerSec, DeltaTime, HandleEaseIn);
 	}
-	if (FMath::Abs(ReelSpinDegPerSec) < 5.f && FMath::Abs(ReelSpinTargetDegPerSec) < 0.5f)
+	if (FMath::Abs(HandleSpinDegPerSec) < 5.f && FMath::Abs(HandleSpinTargetDegPerSec) < 0.5f)
 	{
-		ReelSpinDegPerSec = 0.f;
+		HandleSpinDegPerSec = 0.f;
 	}
-	ReelAngleDeg = FMath::UnwindDegrees(ReelAngleDeg + ReelSpinDegPerSec * DeltaTime);
+	HandleAngleDeg = FMath::UnwindDegrees(HandleAngleDeg + HandleSpinDegPerSec * DeltaTime);
 	if (CrankMesh)
 	{
-		CrankMesh->SetRelativeRotation(FRotator(ReelAngleDeg, 0.f, 0.f));
+		CrankMesh->SetRelativeLocation(RodBendPrivate::CrankSocketOffsetCm);
+		CrankMesh->SetRelativeRotation(FRotator(HandleAngleDeg, 0.f, 0.f));
+	}
+
+	// Spool: tracks target quickly (line-driven free-spool or geared to handle).
+	const float SpoolEase = 3.f / 0.08f;
+	SpoolSpinDegPerSec = FMath::FInterpTo(
+		SpoolSpinDegPerSec, SpoolSpinTargetDegPerSec, DeltaTime, SpoolEase);
+	if (FMath::Abs(SpoolSpinDegPerSec) < 5.f && FMath::Abs(SpoolSpinTargetDegPerSec) < 0.5f)
+	{
+		SpoolSpinDegPerSec = 0.f;
+	}
+	SpoolAngleDeg = FMath::UnwindDegrees(SpoolAngleDeg + SpoolSpinDegPerSec * DeltaTime);
+	if (SpoolMesh)
+	{
+		SpoolMesh->SetRelativeRotation(FRotator(SpoolAngleDeg, 0.f, 0.f));
 	}
 
 	const float InterpSpeed = FMath::Max(BendResponseHz, 1.f) * 2.5f;

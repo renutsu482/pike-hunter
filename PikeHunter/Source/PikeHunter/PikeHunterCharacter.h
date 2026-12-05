@@ -195,6 +195,11 @@ public:
 	/** Shared footstep / view-bob step length (cm). Half bob cycle = one step. */
 	static constexpr float WalkStepLengthCm = 150.f;
 
+	/** Autotest: force sprint held without pressing Shift/L3. */
+	void SetSprintHeldForTest(bool bHeld);
+
+	bool IsSprintHeld() const { return bSprintHeld; }
+
 	/** Relative attach transform for the first-person rod vs camera (tune in BP). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Visuals")
 	FVector RodFPLocation = FVector(55.f, 24.f, -30.f);
@@ -331,6 +336,12 @@ private:
 	/** Re-apply angler walk speeds (BP may override C++ constructor defaults). */
 	void ApplyAnglerMovementDefaults();
 
+	/** Apply walk vs sprint MaxWalkSpeed + sprint FOV (local). */
+	void UpdateSprintMovement(float DeltaSeconds);
+
+	void OnSprintPressed();
+	void OnSprintReleased();
+
 	UPROPERTY()
 	TObjectPtr<UMainMenuWidget> PauseCard;
 
@@ -354,5 +365,13 @@ private:
 
 	/** Prevents double-advance when CatchEffects + Tick both call Update. */
 	uint64 LastWalkFeelFrame = 0;
+
+	bool bSprintHeld = false;
+	float WalkSpeedCms = 520.f;
+	float SprintSpeedCms = 820.f;
+	float CameraFovBase = 70.f;
+	float SprintFovOffset = 0.f;
+	/** Last MoveInput stick (X=strafe, Y=forward). Used to gate sprint to forward/strafe. */
+	FVector2D LastMoveInput2D = FVector2D::ZeroVector;
 
 };

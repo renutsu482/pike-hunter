@@ -78,6 +78,9 @@ public:
 	UStaticMeshComponent* GetCrankMesh() const { return CrankMesh; }
 
 	UFUNCTION(BlueprintPure, Category="Visuals")
+	UStaticMeshComponent* GetSpoolMesh() const { return SpoolMesh; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
 	UStaticMeshComponent* GetSegmentMesh(int32 Index) const;
 
 	UFUNCTION(BlueprintPure, Category="Visuals")
@@ -96,15 +99,35 @@ public:
 	bool WasKickCalled() const { return bKickWasCalled; }
 
 	UFUNCTION(BlueprintPure, Category="Visuals")
-	float GetReelAngleDeg() const { return ReelAngleDeg; }
+	float GetHandleAngleDeg() const { return HandleAngleDeg; }
 
 	UFUNCTION(BlueprintPure, Category="Visuals")
-	float GetReelSpinDegPerSec() const { return ReelSpinDegPerSec; }
+	float GetSpoolAngleDeg() const { return SpoolAngleDeg; }
+
+	/** Alias for handle angle (legacy autotest / callers). */
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	float GetReelAngleDeg() const { return HandleAngleDeg; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	float GetHandleSpinDegPerSec() const { return HandleSpinDegPerSec; }
+
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	float GetSpoolSpinDegPerSec() const { return SpoolSpinDegPerSec; }
+
+	/** Alias for handle spin rate (legacy). */
+	UFUNCTION(BlueprintPure, Category="Visuals")
+	float GetReelSpinDegPerSec() const { return HandleSpinDegPerSec; }
 
 	/** Test helper: clear kick flag after asserting. */
 	void ClearKickFlag() { bKickWasCalled = false; }
 
-	/** Cosmetic spool/crank spin target in deg/s. Positive = reel in, negative = pay out. */
+	/** Handle (crank) spin target in deg/s. Only nonzero while the player is reeling. */
+	void SetHandleSpin(float InDegPerSec);
+
+	/** Spool spin target in deg/s (free-spool or geared from handle). Cap applied internally. */
+	void SetSpoolSpin(float InDegPerSec);
+
+	/** Legacy: drives handle only. Prefer SetHandleSpin / SetSpoolSpin. */
 	void SetReelSpin(float InDegPerSec);
 
 	/** Hide/show all rod meshes (e.g. while Tab menu is open). Hands follow. */
@@ -201,6 +224,11 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category="RodBend")
 	TObjectPtr<UStaticMeshComponent> HandleMesh;
 
+	/** Bobbin + line layer; spins on free-spool and when geared to the crank. */
+	UPROPERTY(VisibleAnywhere, Category="RodBend")
+	TObjectPtr<UStaticMeshComponent> SpoolMesh;
+
+	/** Crank arm only (offset from Reel socket). Spins only while the player reels. */
 	UPROPERTY(VisibleAnywhere, Category="RodBend")
 	TObjectPtr<UStaticMeshComponent> CrankMesh;
 
@@ -267,7 +295,15 @@ protected:
 	float CastCameraPitch = 0.f;
 	float CastCameraRecoil = 0.f;
 
-	float ReelSpinTargetDegPerSec = 0.f;
-	float ReelSpinDegPerSec = 0.f;
-	float ReelAngleDeg = 0.f;
+	float HandleSpinTargetDegPerSec = 0.f;
+	float HandleSpinDegPerSec = 0.f;
+	float HandleAngleDeg = 0.f;
+
+	float SpoolSpinTargetDegPerSec = 0.f;
+	float SpoolSpinDegPerSec = 0.f;
+	float SpoolAngleDeg = 0.f;
+
+	/** Soft caps so mesh rotation does not skip frames. */
+	static constexpr float MaxHandleSpinDegPerSec = 1200.f;
+	static constexpr float MaxSpoolSpinDegPerSec = 2400.f;
 };

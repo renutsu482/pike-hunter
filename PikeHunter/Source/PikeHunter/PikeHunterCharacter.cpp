@@ -8,6 +8,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
+#include "Components/InputComponent.h"
+#include "InputCoreTypes.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/StaticMesh.h"
 #include "PikeHunter.h"
@@ -143,13 +145,15 @@ void APikeHunterCharacter::BeginPlay()
 
 void APikeHunterCharacter::ApplyAnglerMovementDefaults()
 {
+	WalkSpeedCms = 520.f;
+	SprintSpeedCms = 820.f;
 	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
-		Move->MaxWalkSpeed = 340.f;
-		Move->MaxAcceleration = 900.f;
-		Move->BrakingDecelerationWalking = 1100.f;
-		Move->GroundFriction = 6.f;
-		Move->JumpZVelocity = 380.f;
+		Move->MaxWalkSpeed = WalkSpeedCms;
+		Move->MaxAcceleration = 1800.f;
+		Move->BrakingDecelerationWalking = 2000.f;
+		Move->GroundFriction = 8.f;
+		Move->JumpZVelocity = 420.f;
 		Move->AirControl = 0.35f;
 	}
 }
@@ -166,12 +170,70 @@ void APikeHunterCharacter::Tick(float DeltaSeconds)
 		}
 	}
 
+	UpdateSprintMovement(DeltaSeconds);
+
 	// Local camera bob/dip is advanced inside CatchEffects::ApplyCameraFx (same frame stack).
 	// Headless / no CatchEffects: still advance so autotest can read offsets.
 	if (IsLocallyControlled() && !CatchEffects)
 	{
 		UpdateCameraWalkFeel(DeltaSeconds);
 	}
+}
+
+void APikeHunterCharacter::UpdateSprintMovement(float DeltaSeconds)
+{
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!Move)
+	{
+		return;
+	}
+
+	const bool bForwardOrSide =
+		LastMoveInput2D.Y > 0.1f || FMath::Abs(LastMoveInput2D.X) > 0.1f;
+	bool bFishingBlocksSprint = false;
+	if (FishingComponent)
+	{
+		bFishingBlocksSprint = FishingComponent->GetState() != EFishingState::Idle;
+	}
+
+	const bool bSprintActive =
+		bSprintHeld
+		&& !IsInventoryMenuOpen()
+		&& !bFishingBlocksSprint
+		&& bForwardOrSide;
+
+	Move->MaxWalkSpeed = bSprintActive ? SprintSpeedCms : WalkSpeedCms;
+
+	if (!IsLocallyControlled() || !FirstPersonCameraComponent || DeltaSeconds <= 0.f)
+	{
+		return;
+	}
+
+	const float Speed2D = GetVelocity().Size2D();
+	const float TargetFovAdd = (bSprintActive && Speed2D > WalkSpeedCms * 0.55f)
+		? 6.f
+		: 0.f;
+	SprintFovOffset = FMath::FInterpTo(SprintFovOffset, TargetFovAdd, DeltaSeconds, 3.f / 0.2f);
+	const float Fov = CameraFovBase + SprintFovOffset;
+	FirstPersonCameraComponent->SetFieldOfView(Fov);
+	FirstPersonCameraComponent->FirstPersonFieldOfView = Fov;
+}
+
+void APikeHunterCharacter::OnSprintPressed()
+{
+	bSprintHeld = true;
+}
+
+void APikeHunterCharacter::OnSprintReleased()
+{
+	bSprintHeld = false;
+}
+
+void APikeHunterCharacter::SetSprintHeldForTest(bool bHeld)
+{
+	bSprintHeld = bHeld;
+	// Autotests drive movement via AddMovementInput (skips MoveInput), so seed planar intent.
+	LastMoveInput2D = bHeld ? FVector2D(0.f, 1.f) : FVector2D::ZeroVector;
 }
 
 void APikeHunterCharacter::Landed(const FHitResult& Hit)
@@ -496,6 +558,12 @@ void APikeHunterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 	{
 		UE_LOG(LogPikeHunter, Error, TEXT("'%s' Failed to find an Enhanced Input Component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."), *GetNameSafe(this));
 	}
+
+	// Sprint: Shift / gamepad L3 (avoid editing IMC assets).
+	PlayerInputComponent->BindKey(EKeys::LeftShift, IE_Pressed, this, &APikeHunterCharacter::OnSprintPressed);
+	PlayerInputComponent->BindKey(EKeys::LeftShift, IE_Released, this, &APikeHunterCharacter::OnSprintReleased);
+	PlayerInputComponent->BindKey(EKeys::Gamepad_LeftThumbstick, IE_Pressed, this, &APikeHunterCharacter::OnSprintPressed);
+	PlayerInputComponent->BindKey(EKeys::Gamepad_LeftThumbstick, IE_Released, this, &APikeHunterCharacter::OnSprintReleased);
 }
 
 
@@ -503,16 +571,19 @@ void APikeHunterCharacter::MoveInput(const FInputActionValue& Value)
 {
 	if (IsInventoryMenuOpen())
 	{
+		LastMoveInput2D = FVector2D::ZeroVector;
 		return;
 	}
 
 	// get the Vector2D move axis
 	FVector2D MovementVector = Value.Get<FVector2D>();
+	LastMoveInput2D = MovementVector;
 
 	// Modern fight: lock walking; A/D (stick X) is side pressure only.
 	if (FishingComponent && FishingComponent->GetState() == EFishingState::Fighting)
 	{
 		FishingComponent->SetSidePressure(MovementVector.X);
+		LastMoveInput2D = FVector2D::ZeroVector;
 		return;
 	}
 
