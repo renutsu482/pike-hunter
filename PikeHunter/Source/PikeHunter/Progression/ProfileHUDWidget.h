@@ -33,6 +33,12 @@ public:
 	void SetProfileComponent(UPlayerProfileComponent* InComponent);
 	void ShowTransientMessage(const FText& Message);
 
+	/** Autotest: current transient HUD text (empty if not visible). */
+	FText GetTransientMessageForTest() const;
+
+	/** Autotest: seconds remaining on transient HUD message (0 if hidden). */
+	float GetTransientMessageSecondsRemainingForTest() const { return TransientMessageSecondsRemaining; }
+
 	/** After Sell/Trophy/Release: bottom reward toast (coins optional). */
 	void ShowCatchRewardToast(int32 Coins, int32 Xp);
 

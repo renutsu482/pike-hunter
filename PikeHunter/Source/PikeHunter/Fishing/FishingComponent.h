@@ -20,6 +20,7 @@ class UFishData;
 class UFishSpeciesCatalog;
 class UFishingHUDWidget;
 class UFishingRodData;
+class UHierarchicalInstancedStaticMeshComponent;
 class UInventoryComponent;
 class UPlayerProfileComponent;
 class URodBendComponent;
@@ -665,8 +666,11 @@ protected:
 	/** Auto-test mode 73: fishing line does not clip through dock bounds. */
 	void AutoTest_TickLineClip(float DeltaTime);
 
-	/** Auto-test mode 74: approach nearest land rock (may stay RED until content fix). */
+	/** Auto-test mode 74: approach nearest land rock + blocker diagnostics. */
 	void AutoTest_TickRockClimb(float DeltaTime);
+
+	/** Auto-test mode 75: seeded random player bot + per-frame invariants (~4 min). */
+	void AutoTest_TickPlayBot(float DeltaTime);
 
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
@@ -915,9 +919,38 @@ protected:
 	double AutoTestRockClimbPhaseStart = 0.0;
 	FVector AutoTestRockClimbTarget = FVector::ZeroVector;
 	FVector AutoTestRockClimbStart = FVector::ZeroVector;
-	float AutoTestRockClimbPeakZGain = 0.f;
-	float AutoTestRockClimbExtentCm = 80.f;
+	FBox AutoTestRockClimbBox = FBox(ForceInit);
+	TWeakObjectPtr<UHierarchicalInstancedStaticMeshComponent> AutoTestRockClimbHism;
+	int32 AutoTestRockClimbInstance = INDEX_NONE;
+	FVector AutoTestRockClimbApproachDir = FVector::ForwardVector;
+	float AutoTestRockClimbMinGap = TNumericLimits<float>::Max();
+	float AutoTestRockClimbClosestApproach = TNumericLimits<float>::Max();
+	float AutoTestRockClimbStuckSeconds = 0.f;
+	bool bAutoTestRockClimbOnTop = false;
+	bool bAutoTestRockClimbPassedFarSide = false;
+	bool bAutoTestRockClimbBlockerLogged = false;
 	double AutoTestRockClimbNextJumpAt = 0.0;
+
+	bool bAutoTestPlayBotQueued = false;
+	double AutoTestPlayBotStartTime = 0.0;
+	double AutoTestPlayBotNextActionAt = 0.0;
+	FRandomStream AutoTestPlayBotRng;
+	EFishingState AutoTestPlayBotLastState = EFishingState::Idle;
+	double AutoTestPlayBotStateEnterTime = 0.0;
+	bool bAutoTestPlayBotCastHeld = false;
+	bool bAutoTestPlayBotReelHeld = false;
+	bool bAutoTestPlayBotLineOutHeld = false;
+	bool bAutoTestPlayBotSprintHeld = false;
+	FVector2D AutoTestPlayBotMoveAxis = FVector2D::ZeroVector;
+	FString AutoTestPlayBotHudText;
+	double AutoTestPlayBotHudTextSince = 0.0;
+	int32 AutoTestPlayBotViolationTotal = 0;
+	TMap<FName, int32> AutoTestPlayBotViolationCounts;
+	TMap<FName, TArray<FString>> AutoTestPlayBotViolationSamples;
+	TMap<FName, double> AutoTestPlayBotViolationLastAt;
+	FVector AutoTestPlayBotLakeCenter = FVector::ZeroVector;
+	float AutoTestPlayBotLakeRadius = 20000.f;
+	float AutoTestPlayBotWaterZ = 0.f;
 	int32 AutoTestFishBehaviorPhase = 0;
 	double AutoTestFishBehaviorPhaseStart = 0.0;
 	TWeakObjectPtr<AFishApproachVisual> AutoTestFishBehaviorApproach;

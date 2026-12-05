@@ -11114,6 +11114,7 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 	}
 
 	UCharacterMovementComponent* Move = Char->GetCharacterMovement();
+	UCapsuleComponent* Capsule = Char->GetCapsuleComponent();
 	auto FailAndDone = [this](const FString& Reason)
 	{
 		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ROCKCLIMB FAIL %s"), *Reason);
@@ -11124,6 +11125,43 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 	const double Now = World->GetTimeSeconds();
 	const float WaterZ = ABoat::ResolveWaterSurfaceZ(World, Char->GetActorLocation());
 
+	auto CapsuleToBoxGap = [&](const FBox& Box) -> float
+	{
+		if (!Capsule)
+		{
+			const FVector Closest = Box.GetClosestPointTo(Char->GetActorLocation());
+			return FVector::Dist(Char->GetActorLocation(), Closest);
+		}
+		const FVector Center = Capsule->GetComponentLocation();
+		const float Radius = Capsule->GetScaledCapsuleRadius();
+		const FVector Closest = Box.GetClosestPointTo(Center);
+		return FVector::Dist(Center, Closest) - Radius;
+	};
+
+	auto LogRockInstance = [this]()
+	{
+		UHierarchicalInstancedStaticMeshComponent* Hism = AutoTestRockClimbHism.Get();
+		if (!Hism || AutoTestRockClimbInstance == INDEX_NONE)
+		{
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest ROCKCLIMB BLOCKER: rock ISM missing"));
+			return;
+		}
+		FTransform Xf;
+		Hism->GetInstanceTransform(AutoTestRockClimbInstance, Xf, true);
+		const FBoxSphereBounds CompBounds = Hism->Bounds;
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("AutoTest ROCKCLIMB BLOCKER: rockISM mesh=%s actor=%s inst=%d xf=(%.0f,%.0f,%.0f) scale=(%.2f,%.2f,%.2f) boundsCtr=(%.0f,%.0f,%.0f) boundsExt=(%.0f,%.0f,%.0f) profile=%s enabled=%d"),
+			Hism->GetStaticMesh() ? *Hism->GetStaticMesh()->GetName() : TEXT("null"),
+			Hism->GetOwner() ? *Hism->GetOwner()->GetName() : TEXT("null"),
+			AutoTestRockClimbInstance,
+			Xf.GetLocation().X, Xf.GetLocation().Y, Xf.GetLocation().Z,
+			Xf.GetScale3D().X, Xf.GetScale3D().Y, Xf.GetScale3D().Z,
+			CompBounds.Origin.X, CompBounds.Origin.Y, CompBounds.Origin.Z,
+			CompBounds.BoxExtent.X, CompBounds.BoxExtent.Y, CompBounds.BoxExtent.Z,
+			*Hism->GetCollisionProfileName().ToString(),
+			static_cast<int32>(Hism->GetCollisionEnabled()));
+	};
+
 	switch (AutoTestRockClimbPhase)
 	{
 	case 0:
@@ -11131,6 +11169,8 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 		FBox BestBox(ForceInit);
 		FVector BestCenter = FVector::ZeroVector;
 		float BestDistSq = TNumericLimits<float>::Max();
+		UHierarchicalInstancedStaticMeshComponent* BestHism = nullptr;
+		int32 BestInst = INDEX_NONE;
 		bool bFound = false;
 		const FVector Start = Char->GetActorLocation();
 
@@ -11180,6 +11220,8 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 						BestCenter = C;
 						const FVector ScaledExt = MeshExt * Xf.GetScale3D().GetAbs();
 						BestBox = FBox(C - ScaledExt, C + ScaledExt);
+						BestHism = Hism;
+						BestInst = i;
 						bFound = true;
 					}
 				}
@@ -11199,7 +11241,16 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 			ToRock = FVector::ForwardVector;
 		}
 		AutoTestRockClimbTarget = BestCenter;
-		AutoTestRockClimbExtentCm = FMath::Max(40.f, BestBox.GetExtent().GetMax());
+		AutoTestRockClimbBox = BestBox;
+		AutoTestRockClimbHism = BestHism;
+		AutoTestRockClimbInstance = BestInst;
+		AutoTestRockClimbApproachDir = ToRock;
+		AutoTestRockClimbMinGap = TNumericLimits<float>::Max();
+		AutoTestRockClimbClosestApproach = TNumericLimits<float>::Max();
+		AutoTestRockClimbStuckSeconds = 0.f;
+		bAutoTestRockClimbOnTop = false;
+		bAutoTestRockClimbPassedFarSide = false;
+		bAutoTestRockClimbBlockerLogged = false;
 		AutoTestRockClimbStart = BestCenter - ToRock * 300.f;
 		{
 			FHitResult Hit;
@@ -11214,72 +11265,195 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 		}
 		Char->SetActorLocation(AutoTestRockClimbStart, false, nullptr, ETeleportType::TeleportPhysics);
 		Char->SetActorRotation(ToRock.Rotation());
-		AutoTestRockClimbPeakZGain = 0.f;
 		AutoTestRockClimbNextJumpAt = Now;
 		AutoTestRockClimbPhase = 1;
 		AutoTestRockClimbPhaseStart = Now;
 		UE_LOG(LogPikeFishing, Log,
-			TEXT("AutoTest ROCKCLIMB: target=(%.0f,%.0f,%.0f) start=(%.0f,%.0f,%.0f) rockExt=%.0f"),
+			TEXT("AutoTest ROCKCLIMB: target=(%.0f,%.0f,%.0f) start=(%.0f,%.0f,%.0f) boxExt=(%.0f,%.0f,%.0f)"),
 			BestCenter.X, BestCenter.Y, BestCenter.Z,
 			AutoTestRockClimbStart.X, AutoTestRockClimbStart.Y, AutoTestRockClimbStart.Z,
-			AutoTestRockClimbExtentCm);
+			BestBox.GetExtent().X, BestBox.GetExtent().Y, BestBox.GetExtent().Z);
 		return;
 	}
 	case 1:
 	{
-		if (!Move)
+		if (!Move || !Capsule)
 		{
-			FailAndDone(TEXT("no movement"));
+			FailAndDone(TEXT("no movement/capsule"));
 			return;
 		}
-		FVector To = AutoTestRockClimbTarget - Char->GetActorLocation();
+
+		const FVector Loc = Char->GetActorLocation();
+		FVector To = AutoTestRockClimbTarget - Loc;
 		To.Z = 0.f;
-		if (To.Normalize())
+		const bool bHasInput = To.Normalize();
+		if (bHasInput)
 		{
+			if (AController* C = Char->GetController())
+			{
+				const FRotator Cur = C->GetControlRotation();
+				Char->DoAim(FMath::FindDeltaAngleDegrees(Cur.Yaw, To.Rotation().Yaw), 0.f);
+				Char->DoMove(0.f, 1.f);
+			}
+			// World-space input is reliable even if control yaw lags one frame.
 			Char->AddMovementInput(To, 1.f);
 		}
 		if (Now >= AutoTestRockClimbNextJumpAt)
 		{
-			Char->Jump();
+			Char->DoJumpStart();
+			Char->DoJumpEnd();
 			AutoTestRockClimbNextJumpAt = Now + 1.2;
 		}
-		const float ZGain = Char->GetActorLocation().Z - AutoTestRockClimbStart.Z;
-		AutoTestRockClimbPeakZGain = FMath::Max(AutoTestRockClimbPeakZGain, ZGain);
 
-		if ((Now - AutoTestRockClimbPhaseStart) < 6.0)
+		const float Gap = CapsuleToBoxGap(AutoTestRockClimbBox);
+		AutoTestRockClimbMinGap = FMath::Min(AutoTestRockClimbMinGap, Gap);
+
+		const float HalfH = Capsule->GetScaledCapsuleHalfHeight();
+		const float FeetZ = Loc.Z - HalfH;
+		const FVector2D FeetXY(Loc.X, Loc.Y);
+		const FBox& Box = AutoTestRockClimbBox;
+		const bool bXYInside = FeetXY.X >= Box.Min.X && FeetXY.X <= Box.Max.X
+			&& FeetXY.Y >= Box.Min.Y && FeetXY.Y <= Box.Max.Y;
+		if (bXYInside && FMath::Abs(FeetZ - Box.Max.Z) <= 30.f)
+		{
+			bAutoTestRockClimbOnTop = true;
+		}
+
+		const float ApproachDist = FVector::Dist2D(Loc, AutoTestRockClimbTarget);
+		AutoTestRockClimbClosestApproach = FMath::Min(AutoTestRockClimbClosestApproach, ApproachDist);
+
+		const float Along = FVector::DotProduct(Loc - AutoTestRockClimbTarget, AutoTestRockClimbApproachDir);
+		const float FarFace = FMath::Abs(FVector::DotProduct(Box.GetExtent(), AutoTestRockClimbApproachDir));
+		if (Along > FarFace + 40.f)
+		{
+			bAutoTestRockClimbPassedFarSide = true;
+		}
+
+		const float Speed2D = Char->GetVelocity().Size2D();
+		if (bHasInput && Speed2D < 20.f)
+		{
+			AutoTestRockClimbStuckSeconds += DeltaTime;
+		}
+		else
+		{
+			AutoTestRockClimbStuckSeconds = 0.f;
+		}
+
+		if (!bAutoTestRockClimbBlockerLogged && AutoTestRockClimbStuckSeconds >= 1.5f)
+		{
+			bAutoTestRockClimbBlockerLogged = true;
+			const float CapR = Capsule->GetScaledCapsuleRadius();
+			const float CapH = Capsule->GetScaledCapsuleHalfHeight();
+			// Lift slightly so the capsule does not immediately report the floor.
+			const FVector SweepStart = Capsule->GetComponentLocation() + FVector(0.f, 0.f, 5.f);
+			const FVector SweepEnd = SweepStart + AutoTestRockClimbApproachDir * 150.f;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(RockClimbBlocker), false, Char);
+			TArray<FHitResult> Hits;
+			World->SweepMultiByChannel(
+				Hits, SweepStart, SweepEnd, FQuat::Identity, ECC_Pawn,
+				FCollisionShape::MakeCapsule(CapR, CapH), Params);
+
+			int32 Logged = 0;
+			for (const FHitResult& Hit : Hits)
+			{
+				// Skip near-vertical floor hits (walkable ground / water surface).
+				if (Hit.ImpactNormal.Z > 0.7f)
+				{
+					continue;
+				}
+				UPrimitiveComponent* Comp = Hit.GetComponent();
+				AActor* Actor = Hit.GetActor();
+				FBox CompBox(ForceInit);
+				if (Comp)
+				{
+					CompBox = Comp->Bounds.GetBox();
+				}
+				UE_LOG(LogPikeFishing, Log,
+					TEXT("AutoTest ROCKCLIMB BLOCKER: comp=%s class=%s actor=%s actorClass=%s world=(%.0f,%.0f,%.0f) bounds=(%.0f,%.0f,%.0f)-(%.0f,%.0f,%.0f) profile=%s normal=(%.2f,%.2f,%.2f) dist=%.1f"),
+					Comp ? *Comp->GetName() : TEXT("null"),
+					Comp ? *Comp->GetClass()->GetName() : TEXT("null"),
+					Actor ? *Actor->GetName() : TEXT("null"),
+					Actor ? *Actor->GetClass()->GetName() : TEXT("null"),
+					Hit.ImpactPoint.X, Hit.ImpactPoint.Y, Hit.ImpactPoint.Z,
+					CompBox.Min.X, CompBox.Min.Y, CompBox.Min.Z,
+					CompBox.Max.X, CompBox.Max.Y, CompBox.Max.Z,
+					Comp ? *Comp->GetCollisionProfileName().ToString() : TEXT("null"),
+					Hit.ImpactNormal.X, Hit.ImpactNormal.Y, Hit.ImpactNormal.Z,
+					Hit.Distance);
+				++Logged;
+			}
+			if (Logged == 0)
+			{
+				UE_LOG(LogPikeFishing, Log,
+					TEXT("AutoTest ROCKCLIMB BLOCKER: no non-floor hit (rawHits=%d speed=%.1f stuck=%.1fs loc=(%.0f,%.0f,%.0f) gap=%.1f)"),
+					Hits.Num(), Speed2D, AutoTestRockClimbStuckSeconds, Loc.X, Loc.Y, Loc.Z, Gap);
+			}
+			LogRockInstance();
+		}
+
+		if ((Now - AutoTestRockClimbPhaseStart) < 8.0)
 		{
 			return;
 		}
 
-		const FVector EndLoc = Char->GetActorLocation();
-		const FBox RockBox(
-			AutoTestRockClimbTarget - FVector(AutoTestRockClimbExtentCm),
-			AutoTestRockClimbTarget + FVector(AutoTestRockClimbExtentCm));
-		const FVector Closest = RockBox.GetClosestPointTo(EndLoc);
-		const float GapToBounds = FVector::Dist(EndLoc, Closest);
-		UE_LOG(LogPikeFishing, Log,
-			TEXT("AutoTest ROCKCLIMB: gapToBounds=%.1f (want <=40) peakZGain=%.1f (want >=60) end=(%.0f,%.0f,%.0f)"),
-			GapToBounds, AutoTestRockClimbPeakZGain, EndLoc.X, EndLoc.Y, EndLoc.Z);
+		const bool bCloseEnough = AutoTestRockClimbClosestApproach <= 60.f;
+		const bool bPass = (AutoTestRockClimbMinGap <= 20.f)
+			&& (bAutoTestRockClimbOnTop || (bCloseEnough && bAutoTestRockClimbPassedFarSide));
 
-		bool bOk = true;
-		if (GapToBounds > 40.f)
-		{
-			UE_LOG(LogPikeFishing, Error,
-				TEXT("AutoTest: ROCKCLIMB FAIL gapToBounds %.1f > 40 (ghost wall / blocked)"), GapToBounds);
-			bOk = false;
-		}
-		if (AutoTestRockClimbPeakZGain < 60.f)
-		{
-			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ROCKCLIMB FAIL peakZGain %.1f < 60"), AutoTestRockClimbPeakZGain);
-			bOk = false;
-		}
-		if (bOk)
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("AutoTest ROCKCLIMB: minGap=%.1f (want <=20) onTop=%d closest=%.1f passedFar=%d end=(%.0f,%.0f,%.0f)"),
+			AutoTestRockClimbMinGap,
+			bAutoTestRockClimbOnTop ? 1 : 0,
+			AutoTestRockClimbClosestApproach,
+			bAutoTestRockClimbPassedFarSide ? 1 : 0,
+			Loc.X, Loc.Y, Loc.Z);
+
+		if (bPass)
 		{
 			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: ROCKCLIMB OK"));
 		}
 		else
 		{
-			UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: ROCKCLIMB FAIL (expected red until rock/barrier content fix)"));
+			if (!bAutoTestRockClimbBlockerLogged)
+			{
+				bAutoTestRockClimbBlockerLogged = true;
+				const FVector SweepStart = Capsule->GetComponentLocation() + FVector(0.f, 0.f, 5.f);
+				const FVector SweepEnd = SweepStart + AutoTestRockClimbApproachDir * 150.f;
+				FCollisionQueryParams Params(SCENE_QUERY_STAT(RockClimbBlockerEnd), false, Char);
+				TArray<FHitResult> Hits;
+				World->SweepMultiByChannel(
+					Hits, SweepStart, SweepEnd, FQuat::Identity, ECC_Pawn,
+					FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight()),
+					Params);
+				int32 Logged = 0;
+				for (const FHitResult& Hit : Hits)
+				{
+					if (Hit.ImpactNormal.Z > 0.7f) continue;
+					UPrimitiveComponent* Comp = Hit.GetComponent();
+					AActor* Actor = Hit.GetActor();
+					UE_LOG(LogPikeFishing, Log,
+						TEXT("AutoTest ROCKCLIMB BLOCKER: (end) comp=%s class=%s actor=%s profile=%s normal=(%.2f,%.2f,%.2f)"),
+						Comp ? *Comp->GetName() : TEXT("null"),
+						Comp ? *Comp->GetClass()->GetName() : TEXT("null"),
+						Actor ? *Actor->GetName() : TEXT("null"),
+						Comp ? *Comp->GetCollisionProfileName().ToString() : TEXT("null"),
+						Hit.ImpactNormal.X, Hit.ImpactNormal.Y, Hit.ImpactNormal.Z);
+					++Logged;
+				}
+				if (Logged == 0)
+				{
+					UE_LOG(LogPikeFishing, Log,
+						TEXT("AutoTest ROCKCLIMB BLOCKER: (end) no non-floor hit rawHits=%d minGap=%.1f"),
+						Hits.Num(), AutoTestRockClimbMinGap);
+				}
+				LogRockInstance();
+			}
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: ROCKCLIMB FAIL minGap=%.1f onTop=%d closest=%.1f passedFar=%d (report blocker; content fix later)"),
+				AutoTestRockClimbMinGap,
+				bAutoTestRockClimbOnTop ? 1 : 0,
+				AutoTestRockClimbClosestApproach,
+				bAutoTestRockClimbPassedFarSide ? 1 : 0);
 		}
 		bAutoTestFinished = true;
 		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
@@ -11288,6 +11462,757 @@ void UFishingComponent::AutoTest_TickRockClimb(float DeltaTime)
 	default:
 		FailAndDone(TEXT("bad rockclimb phase"));
 		return;
+	}
+}
+
+void UFishingComponent::AutoTest_TickPlayBot(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
+	if (!World || !Char || bAutoTestFinished)
+	{
+		return;
+	}
+
+	UBoatRiderComponent* Rider = Char->FindComponentByClass<UBoatRiderComponent>();
+	UInventoryComponent* Inventory = ResolveInventory();
+	UPlayerProfileComponent* Profile = ResolveProfile();
+	UFishingLineComponent* Line = Char->GetFishingLineComponent();
+	const double Now = World->GetTimeSeconds();
+
+	auto RecordViolation = [this, Char, Now](FName Rule, const FString& Details)
+	{
+		// Rate-limit per rule so a persistent condition does not inflate counts every frame.
+		if (const double* LastAt = AutoTestPlayBotViolationLastAt.Find(Rule))
+		{
+			if ((Now - *LastAt) < 3.0)
+			{
+				return;
+			}
+		}
+		AutoTestPlayBotViolationLastAt.Add(Rule, Now);
+		++AutoTestPlayBotViolationTotal;
+		int32& Count = AutoTestPlayBotViolationCounts.FindOrAdd(Rule);
+		++Count;
+		TArray<FString>& Samples = AutoTestPlayBotViolationSamples.FindOrAdd(Rule);
+		if (Samples.Num() < 3)
+		{
+			const FVector Loc = Char ? Char->GetActorLocation() : FVector::ZeroVector;
+			Samples.Add(FString::Printf(
+				TEXT("t=%.1f state=%d loc=(%.0f,%.0f,%.0f) %s"),
+				Now - AutoTestPlayBotStartTime,
+				static_cast<int32>(State),
+				Loc.X, Loc.Y, Loc.Z,
+				*Details));
+		}
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("AutoTest PLAYBOT VIOLATION [%s] %s"),
+			*Rule.ToString(), *Details);
+	};
+
+	// ---- bootstrap ----
+	if (AutoTestPlayBotStartTime <= 0.0)
+	{
+		AutoTestPlayBotRng.Initialize(1234);
+		AutoTestPlayBotStartTime = Now;
+		AutoTestPlayBotNextActionAt = Now;
+		AutoTestPlayBotLastState = State;
+		AutoTestPlayBotStateEnterTime = Now;
+		AutoTestPlayBotViolationTotal = 0;
+		AutoTestPlayBotViolationCounts.Reset();
+		AutoTestPlayBotViolationSamples.Reset();
+		AutoTestPlayBotViolationLastAt.Reset();
+		AutoTestPlayBotHudText.Reset();
+		AutoTestPlayBotHudTextSince = Now;
+		bAutoTestPlayBotCastHeld = false;
+		bAutoTestPlayBotReelHeld = false;
+		bAutoTestPlayBotLineOutHeld = false;
+		bAutoTestPlayBotSprintHeld = false;
+		AutoTestPlayBotMoveAxis = FVector2D::ZeroVector;
+
+		AutoTestPlayBotLakeCenter = Char->GetActorLocation();
+		AutoTestPlayBotLakeRadius = 25000.f;
+		AutoTestPlayBotWaterZ = ABoat::ResolveWaterSurfaceZ(World, Char->GetActorLocation());
+		if (AFishingWater* Water = Cast<AFishingWater>(UGameplayStatics::GetActorOfClass(World, AFishingWater::StaticClass())))
+		{
+			AutoTestPlayBotLakeCenter = Water->GetActorLocation();
+			AutoTestPlayBotWaterZ = Water->GetSurfaceWorldZ();
+			const FVector Scale = Water->GetActorScale3D();
+			AutoTestPlayBotLakeRadius = FMath::Max(Scale.X, Scale.Y) * 50.f * 2.5f; // plane ~100cm * scale
+			AutoTestPlayBotLakeRadius = FMath::Max(AutoTestPlayBotLakeRadius, 35000.f);
+		}
+
+		if (Profile)
+		{
+			Profile->AddMoneyForTest(5000);
+			// Raise level so shop/boat gates are loose for the bot.
+			Profile->Xp = FMath::Max(Profile->Xp, 50000);
+			Profile->Level = Profile->ComputeLevelFromXp(Profile->Xp);
+		}
+
+		UE_LOG(LogPikeFishing, Log,
+			TEXT("AutoTest PLAYBOT: start seed=1234 duration=240s lakeCtr=(%.0f,%.0f) radius=%.0f waterZ=%.0f"),
+			AutoTestPlayBotLakeCenter.X, AutoTestPlayBotLakeCenter.Y,
+			AutoTestPlayBotLakeRadius, AutoTestPlayBotWaterZ);
+	}
+
+	const double Elapsed = Now - AutoTestPlayBotStartTime;
+	constexpr double PlayBotDurationSec = 240.0;
+
+	if (State != AutoTestPlayBotLastState)
+	{
+		AutoTestPlayBotLastState = State;
+		AutoTestPlayBotStateEnterTime = Now;
+	}
+	const double StateAge = Now - AutoTestPlayBotStateEnterTime;
+
+	// ---- continuous move / look held from last action ----
+	if (!Char->IsInventoryMenuOpen())
+	{
+		if (!FMath::IsNearlyZero(AutoTestPlayBotMoveAxis.X) || !FMath::IsNearlyZero(AutoTestPlayBotMoveAxis.Y))
+		{
+			if (Char->GetController())
+			{
+				Char->DoMove(AutoTestPlayBotMoveAxis.X, AutoTestPlayBotMoveAxis.Y);
+			}
+			else
+			{
+				Char->AddMovementInput(Char->GetActorRightVector(), AutoTestPlayBotMoveAxis.X);
+				Char->AddMovementInput(Char->GetActorForwardVector(), AutoTestPlayBotMoveAxis.Y);
+			}
+		}
+		Char->SetSprintHeldForTest(bAutoTestPlayBotSprintHeld);
+	}
+	else
+	{
+		Char->SetSprintHeldForTest(false);
+	}
+
+	// ---- urgency recovery (runs even if menu open — avoid bot self softlocks) ----
+	bool bPlayBotSkipCastAction = false;
+	auto ForceIdle = [&]()
+	{
+		NetTest_CancelToIdle();
+		AutoTestPlayBotLastState = EFishingState::Idle;
+		AutoTestPlayBotStateEnterTime = Now;
+		bAutoTestPlayBotCastHeld = false;
+		bAutoTestPlayBotReelHeld = false;
+		bAutoTestPlayBotLineOutHeld = false;
+		bPlayBotSkipCastAction = true;
+	};
+	if (State == EFishingState::Charging && StateAge > 5.0)
+	{
+		if (Char->IsInventoryMenuOpen() && Inventory)
+		{
+			Inventory->MenuClose();
+		}
+		Server_ReleaseCast_Implementation();
+		bAutoTestPlayBotCastHeld = false;
+		if (State == EFishingState::Charging || StateAge > 6.0)
+		{
+			ForceIdle();
+		}
+	}
+	if (State == EFishingState::LureInFlight && StateAge > 9.0)
+	{
+		ForceIdle();
+	}
+	if (State == EFishingState::Fighting && StateAge > 140.0)
+	{
+		ForceIdle();
+	}
+	if (!Char->IsInventoryMenuOpen())
+	{
+		if ((State == EFishingState::LureLanded || State == EFishingState::LureInWater) && StateAge > 80.0)
+		{
+			if (!bAutoTestPlayBotReelHeld)
+			{
+				ReelPressed();
+				bAutoTestPlayBotReelHeld = true;
+			}
+		}
+		if (State == EFishingState::FishBiting)
+		{
+			const float BiteWindow = (RodData ? RodData->BiteWindowSeconds : 1.5f) + GetActiveEffectiveTackle().BiteWindowBonusSeconds;
+			if (StateAge > BiteWindow * 0.4f && AutoTestPlayBotRng.FRand() < 0.7f)
+			{
+				ReelPressed();
+				bAutoTestPlayBotReelHeld = true;
+			}
+		}
+		if (State == EFishingState::CatchScreen && StateAge > 2.0)
+		{
+			const int32 Pick = AutoTestPlayBotRng.RandRange(0, 2);
+			if (Pick == 0) { SellFish(); }
+			else if (Pick == 1) { TrophyFish(); }
+			else { ReleaseFish(); }
+		}
+		if (State == EFishingState::LineBroken || State == EFishingState::FishLost)
+		{
+			if (StateAge > 1.0)
+			{
+				NetTest_CancelToIdle();
+			}
+		}
+	}
+
+	// ---- pick next random action ----
+	if (Now >= AutoTestPlayBotNextActionAt)
+	{
+		AutoTestPlayBotNextActionAt = Now + AutoTestPlayBotRng.FRandRange(0.25f, 1.4f);
+		const int32 Action = AutoTestPlayBotRng.RandRange(0, 21);
+		const bool bMenu = Char->IsInventoryMenuOpen();
+
+		auto AimToward = [&](const FVector& WorldTarget)
+		{
+			FVector Delta = WorldTarget - Char->GetActorLocation();
+			Delta.Z = 0.f;
+			if (!Delta.Normalize())
+			{
+				return;
+			}
+			Char->SetActorRotation(Delta.Rotation());
+			if (AController* C = Char->GetController())
+			{
+				const FRotator Want = Delta.Rotation();
+				const FRotator Cur = C->GetControlRotation();
+				Char->DoAim(
+					FMath::FindDeltaAngleDegrees(Cur.Yaw, Want.Yaw),
+					FMath::FindDeltaAngleDegrees(Cur.Pitch, Want.Pitch) * 0.2f);
+			}
+		};
+
+		auto FindRockOrDock = [&](bool bDock, FVector& OutLoc) -> bool
+		{
+			if (bDock)
+			{
+				if (ABoatDock* Dock = Cast<ABoatDock>(UGameplayStatics::GetActorOfClass(World, ABoatDock::StaticClass())))
+				{
+					OutLoc = Dock->GetActorLocation();
+					return true;
+				}
+				return false;
+			}
+			float Best = TNumericLimits<float>::Max();
+			bool bFound = false;
+			for (TActorIterator<AActor> It(World); It; ++It)
+			{
+				TArray<UHierarchicalInstancedStaticMeshComponent*> Hisms;
+				It->GetComponents<UHierarchicalInstancedStaticMeshComponent>(Hisms);
+				for (UHierarchicalInstancedStaticMeshComponent* Hism : Hisms)
+				{
+					if (!Hism || !Hism->GetStaticMesh()) continue;
+					const FString N = Hism->GetStaticMesh()->GetName();
+					if (!(N.Contains(TEXT("Rock")) || N.Contains(TEXT("Granite")))) continue;
+					FTransform Xf;
+					if (Hism->GetInstanceCount() > 0 && Hism->GetInstanceTransform(0, Xf, true))
+					{
+						const float D = FVector::DistSquared(Char->GetActorLocation(), Xf.GetLocation());
+						if (D < Best) { Best = D; OutLoc = Xf.GetLocation(); bFound = true; }
+					}
+				}
+			}
+			return bFound;
+		};
+
+		switch (Action)
+		{
+		case 0: case 1: case 2: // walk/sprint random
+		{
+			if (bMenu) break;
+			AutoTestPlayBotMoveAxis = FVector2D(
+				AutoTestPlayBotRng.FRandRange(-1.f, 1.f),
+				AutoTestPlayBotRng.FRandRange(-0.2f, 1.f));
+			bAutoTestPlayBotSprintHeld = AutoTestPlayBotRng.FRand() < 0.35f;
+			if (AutoTestPlayBotRng.FRand() < 0.25f)
+			{
+				Char->DoJumpStart();
+				Char->DoJumpEnd();
+			}
+			Char->DoAim(AutoTestPlayBotRng.FRandRange(-2.f, 2.f), AutoTestPlayBotRng.FRandRange(-1.f, 1.f));
+			break;
+		}
+		case 3: // walk toward water
+		{
+			if (bMenu) break;
+			AimToward(AutoTestPlayBotLakeCenter);
+			AutoTestPlayBotMoveAxis = FVector2D(0.f, 1.f);
+			break;
+		}
+		case 4: // walk toward shore (away from lake)
+		{
+			if (bMenu) break;
+			const FVector Away = Char->GetActorLocation() + (Char->GetActorLocation() - AutoTestPlayBotLakeCenter).GetSafeNormal2D() * 800.f;
+			AimToward(Away);
+			AutoTestPlayBotMoveAxis = FVector2D(0.f, 1.f);
+			break;
+		}
+		case 5: // walk toward dock
+		{
+			if (bMenu) break;
+			FVector DockLoc;
+			if (FindRockOrDock(true, DockLoc))
+			{
+				AimToward(DockLoc);
+				AutoTestPlayBotMoveAxis = FVector2D(0.f, 1.f);
+			}
+			break;
+		}
+		case 6: // walk toward rock
+		{
+			if (bMenu) break;
+			FVector RockLoc;
+			if (FindRockOrDock(false, RockLoc))
+			{
+				AimToward(RockLoc);
+				AutoTestPlayBotMoveAxis = FVector2D(0.f, 1.f);
+			}
+			break;
+		}
+		case 7: case 8: // cast press/release with random aim
+		{
+			if (bMenu || bPlayBotSkipCastAction)
+			{
+				break; // OnCastStarted would swallow; don't softlock via direct StartCharge
+			}
+			if (State == EFishingState::Idle || State == EFishingState::LureLanded)
+			{
+				Char->DoAim(
+					AutoTestPlayBotRng.FRandRange(-8.f, 8.f),
+					AutoTestPlayBotRng.FRandRange(-6.f, 4.f));
+				StartCharge();
+				bAutoTestPlayBotCastHeld = true;
+				AutoTestPlayBotLastState = EFishingState::Charging;
+				AutoTestPlayBotStateEnterTime = Now;
+				AutoTestPlayBotNextActionAt = Now + AutoTestPlayBotRng.FRandRange(0.15f, 1.6f);
+			}
+			else if (State == EFishingState::Charging)
+			{
+				Server_ReleaseCast_Implementation();
+				bAutoTestPlayBotCastHeld = false;
+			}
+			break;
+		}
+		case 9: // reel toggle
+		{
+			if (bMenu) break;
+			if (bAutoTestPlayBotReelHeld)
+			{
+				ReelReleased();
+				bAutoTestPlayBotReelHeld = false;
+			}
+			else
+			{
+				ReelPressed();
+				bAutoTestPlayBotReelHeld = true;
+			}
+			break;
+		}
+		case 10: // line-out toggle
+		{
+			if (bMenu) break;
+			if (bAutoTestPlayBotLineOutHeld)
+			{
+				LineOutReleased();
+				bAutoTestPlayBotLineOutHeld = false;
+			}
+			else
+			{
+				LineOutPressed();
+				bAutoTestPlayBotLineOutHeld = true;
+			}
+			break;
+		}
+		case 11: // interact / boat
+		{
+			if (bMenu || !Rider) break;
+			Rider->ToggleBoat();
+			break;
+		}
+		case 12: // open/close menu
+		{
+			if (Inventory)
+			{
+				AutoTestPlayBotMoveAxis = FVector2D::ZeroVector;
+				bAutoTestPlayBotSprintHeld = false;
+				Inventory->ToggleMenu();
+			}
+			break;
+		}
+		case 13: // menu navigate / buy / equip
+		{
+			if (!Inventory) break;
+			if (!Inventory->IsMenuOpen())
+			{
+				Inventory->ToggleMenu();
+			}
+			const int32 Sub = AutoTestPlayBotRng.RandRange(0, 5);
+			if (Sub == 0) Inventory->CycleMenuPage(AutoTestPlayBotRng.RandRange(0, 1) == 0 ? -1 : +1);
+			else if (Sub == 1) Inventory->MenuMove(AutoTestPlayBotRng.RandRange(-1, 1), AutoTestPlayBotRng.RandRange(-1, 1));
+			else if (Sub == 2) Inventory->MenuConfirm();
+			else if (Sub == 3)
+			{
+				if (const UEquipmentCatalog* Cat = Inventory->ResolveCatalog())
+				{
+					const TArray<const FEquipmentDef*> Shop = Cat->GetByCategory(
+						static_cast<EEquipmentCategory>(AutoTestPlayBotRng.RandRange(0, 5)));
+					if (Shop.Num() > 0)
+					{
+						const FEquipmentDef* Def = Shop[AutoTestPlayBotRng.RandRange(0, Shop.Num() - 1)];
+						if (Def && !Inventory->OwnsItem(Def->Id))
+						{
+							Inventory->Server_BuyItem(Def->Id);
+							if (Def->Category == EEquipmentCategory::Boat
+								&& Inventory->OwnsItem(Def->Id)
+								&& Inventory->GetEquipped(EEquipmentCategory::Boat) != Def->Id)
+							{
+								RecordViolation(FName(TEXT("equip")),
+									FString::Printf(TEXT("bought boat %s not auto-equipped"), *Def->Id.ToString()));
+							}
+						}
+						else if (Def)
+						{
+							Inventory->EquipItem(Def->Id);
+						}
+					}
+				}
+			}
+			else if (Sub == 4) Inventory->MenuBack();
+			else Inventory->MenuConfirm();
+			break;
+		}
+		case 14: // catch decision
+		{
+			if (bMenu) break;
+			if (State == EFishingState::CatchScreen)
+			{
+				const int32 Pick = AutoTestPlayBotRng.RandRange(0, 2);
+				if (Pick == 0) SellFish();
+				else if (Pick == 1) TrophyFish();
+				else ReleaseFish();
+			}
+			break;
+		}
+		case 15: // double-tap cast / interact
+		{
+			if (bMenu) break;
+			StartCharge();
+			ReleaseCast();
+			StartCharge();
+			if (Rider) Rider->ToggleBoat();
+			break;
+		}
+		case 16: // open menu while casting / fighting
+		{
+			if (Inventory && (State == EFishingState::Charging || State == EFishingState::Fighting
+				|| State == EFishingState::LureInFlight))
+			{
+				AutoTestPlayBotMoveAxis = FVector2D::ZeroVector;
+				Inventory->ToggleMenu();
+			}
+			else if (Inventory && !Inventory->IsMenuOpen())
+			{
+				AutoTestPlayBotMoveAxis = FVector2D::ZeroVector;
+				Inventory->ToggleMenu();
+			}
+			break;
+		}
+		case 17: // stop moving
+		{
+			AutoTestPlayBotMoveAxis = FVector2D::ZeroVector;
+			bAutoTestPlayBotSprintHeld = false;
+			if (bAutoTestPlayBotReelHeld) { ReelReleased(); bAutoTestPlayBotReelHeld = false; }
+			if (bAutoTestPlayBotLineOutHeld) { LineOutReleased(); bAutoTestPlayBotLineOutHeld = false; }
+			break;
+		}
+		case 18: // look around
+		{
+			if (bMenu) break;
+			Char->DoAim(AutoTestPlayBotRng.FRandRange(-12.f, 12.f), AutoTestPlayBotRng.FRandRange(-8.f, 8.f));
+			break;
+		}
+		case 19: // menu open: cast attempt via local API (OnCastStarted would swallow)
+		{
+			if (Inventory && !Inventory->IsMenuOpen())
+			{
+				AutoTestPlayBotMoveAxis = FVector2D::ZeroVector;
+				Inventory->ToggleMenu();
+			}
+			// Direct StartCharge bypasses menu on purpose; do not treat as menu_input.
+			break;
+		}
+		default: // fight mash
+		{
+			if (bMenu || State != EFishingState::Fighting) break;
+			if (AutoTestPlayBotRng.FRand() < 0.5f)
+			{
+				ReelPressed();
+				bAutoTestPlayBotReelHeld = true;
+			}
+			else
+			{
+				LineOutPressed();
+				bAutoTestPlayBotLineOutHeld = true;
+			}
+			SetSidePressure(AutoTestPlayBotRng.FRandRange(-1.f, 1.f));
+			break;
+		}
+		}
+	}
+
+	// ---- invariants every frame ----
+	const FVector Loc = Char->GetActorLocation();
+	const FVector Vel = Char->GetVelocity();
+
+	if (!FMath::IsFinite(Loc.X) || !FMath::IsFinite(Loc.Y) || !FMath::IsFinite(Loc.Z)
+		|| !FMath::IsFinite(Vel.X) || !FMath::IsFinite(Vel.Y) || !FMath::IsFinite(Vel.Z))
+	{
+		RecordViolation(FName(TEXT("finite")), TEXT("NaN loc/vel"));
+	}
+	if (Loc.Z < AutoTestPlayBotWaterZ - 150.f)
+	{
+		RecordViolation(FName(TEXT("underwater")),
+			FString::Printf(TEXT("Z=%.0f waterZ=%.0f"), Loc.Z, AutoTestPlayBotWaterZ));
+	}
+	if (Loc.Z < -2000.f)
+	{
+		RecordViolation(FName(TEXT("voidfall")), FString::Printf(TEXT("Z=%.0f"), Loc.Z));
+	}
+	{
+		const float Dist2D = FVector::Dist2D(Loc, AutoTestPlayBotLakeCenter);
+		if (Dist2D > AutoTestPlayBotLakeRadius + 8000.f)
+		{
+			RecordViolation(FName(TEXT("lakecage")),
+				FString::Printf(TEXT("dist=%.0f radius=%.0f"), Dist2D, AutoTestPlayBotLakeRadius));
+		}
+	}
+
+	{
+		const float BiteWindow = (RodData ? RodData->BiteWindowSeconds : 1.5f) + GetActiveEffectiveTackle().BiteWindowBonusSeconds;
+		if (State == EFishingState::Charging && StateAge > 8.0)
+		{
+			RecordViolation(FName(TEXT("stuck_charge")), FString::Printf(TEXT("age=%.1f"), StateAge));
+		}
+		if (State == EFishingState::LureInFlight && StateAge > 12.0)
+		{
+			RecordViolation(FName(TEXT("stuck_flight")), FString::Printf(TEXT("age=%.1f"), StateAge));
+		}
+		if (State == EFishingState::FishBiting && StateAge > BiteWindow + 2.0)
+		{
+			RecordViolation(FName(TEXT("stuck_bite")), FString::Printf(TEXT("age=%.1f win=%.1f"), StateAge, BiteWindow));
+		}
+		if (State == EFishingState::Fighting && StateAge > 150.0)
+		{
+			RecordViolation(FName(TEXT("stuck_fight")), FString::Printf(TEXT("age=%.1f"), StateAge));
+		}
+		if ((State == EFishingState::LureLanded || State == EFishingState::LureInWater)
+			&& !bAutoTestPlayBotReelHeld && StateAge > 120.0)
+		{
+			RecordViolation(FName(TEXT("stuck_lure")), FString::Printf(TEXT("age=%.1f"), StateAge));
+		}
+	}
+
+	{
+		int32 LureCount = 0;
+		for (TActorIterator<ALure> It(World); It; ++It)
+		{
+			++LureCount;
+			ALure* L = *It;
+			const FVector LLoc = L->GetActorLocation();
+			if (!FMath::IsFinite(LLoc.X) || !FMath::IsFinite(LLoc.Y) || !FMath::IsFinite(LLoc.Z))
+			{
+				RecordViolation(FName(TEXT("lure_nan")), TEXT("lure NaN"));
+			}
+			if (State != EFishingState::LureInFlight)
+			{
+				float GroundZ = AutoTestPlayBotWaterZ;
+				FHitResult Hit;
+				if (World->LineTraceSingleByChannel(
+					Hit, LLoc + FVector(0, 0, 50), LLoc - FVector(0, 0, 2000), ECC_Visibility))
+				{
+					GroundZ = Hit.ImpactPoint.Z;
+				}
+				const float RefZ = L->bInWater ? AutoTestPlayBotWaterZ : GroundZ;
+				if (LLoc.Z > RefZ + 150.f && (State == EFishingState::LureLanded || State == EFishingState::LureInWater
+					|| State == EFishingState::FishBiting || State == EFishingState::Idle))
+				{
+					RecordViolation(FName(TEXT("lure_hover")),
+						FString::Printf(TEXT("lureZ=%.0f refZ=%.0f state=%d"), LLoc.Z, RefZ, static_cast<int32>(State)));
+				}
+			}
+		}
+		if (LureCount > 1)
+		{
+			RecordViolation(FName(TEXT("lure_count")), FString::Printf(TEXT("count=%d"), LureCount));
+		}
+		if (ActiveLure && LureCount == 0)
+		{
+			RecordViolation(FName(TEXT("lure_count")), TEXT("ActiveLure set but no ALure"));
+		}
+	}
+
+	if (Line && ActiveLure)
+	{
+		const TArray<FVector>& Pts = Line->GetLastLinePoints();
+		float Len = 0.f;
+		for (int32 i = 0; i < Pts.Num(); ++i)
+		{
+			const FVector& P = Pts[i];
+			if (!FMath::IsFinite(P.X) || !FMath::IsFinite(P.Y) || !FMath::IsFinite(P.Z))
+			{
+				RecordViolation(FName(TEXT("line_nan")), TEXT("line point NaN"));
+			}
+			if (i > 0)
+			{
+				Len += FVector::Dist(Pts[i - 1], Pts[i]);
+			}
+			// Sample a few points for world clip (static geo / pier — not water volumes).
+			if ((i % 3) == 0)
+			{
+				FHitResult Hit;
+				FCollisionQueryParams Params(SCENE_QUERY_STAT(PlayBotLineClip), true);
+				Params.AddIgnoredActor(Char);
+				Params.AddIgnoredActor(ActiveLure);
+				if (World->LineTraceSingleByChannel(
+					Hit, P + FVector(0, 0, 5), P - FVector(0, 0, 5), ECC_WorldStatic, Params))
+				{
+					AActor* HitActor = Hit.GetActor();
+					const FString HitName = HitActor ? HitActor->GetName() : FString();
+					const FString HitClass = HitActor ? HitActor->GetClass()->GetName() : FString();
+					const bool bWaterHit = HitName.Contains(TEXT("Water")) || HitClass.Contains(TEXT("Water"))
+						|| (Hit.GetComponent() && Hit.GetComponent()->GetCollisionProfileName().ToString().Contains(TEXT("Water")));
+					if (bWaterHit)
+					{
+						continue;
+					}
+					if (Hit.bStartPenetrating || Hit.Distance < 1.f)
+					{
+						RecordViolation(FName(TEXT("line_clip")),
+							FString::Printf(TEXT("pt=%d actor=%s"), i, HitActor ? *HitName : TEXT("?")));
+					}
+				}
+			}
+		}
+		// Polyline sag during Fighting can exceed MaxLineLength; use sim distance instead.
+		const float MaxLen = ActiveFightTackle.MaxLineLengthCm > 0.f
+			? ActiveFightTackle.MaxLineLengthCm
+			: GetActiveEffectiveTackle().MaxLineLengthCm;
+		const float CheckLen = (State == EFishingState::Fighting)
+			? FightSim.DistanceCm
+			: Len;
+		if (MaxLen > 0.f && CheckLen > MaxLen * 1.2f)
+		{
+			RecordViolation(FName(TEXT("line_len")),
+				FString::Printf(TEXT("len=%.0f max=%.0f"), CheckLen, MaxLen));
+		}
+	}
+
+	if (Profile)
+	{
+		if (Profile->GetMoney() < 0)
+		{
+			RecordViolation(FName(TEXT("money")), FString::Printf(TEXT("money=%d"), Profile->GetMoney()));
+		}
+		if (Profile->Xp < 0)
+		{
+			RecordViolation(FName(TEXT("xp")), FString::Printf(TEXT("xp=%d"), Profile->Xp));
+		}
+	}
+	if (Inventory && Inventory->EquippedItems.Num() > EquipmentCategoryCount)
+	{
+		RecordViolation(FName(TEXT("equip")),
+			FString::Printf(TEXT("equipped slots=%d"), Inventory->EquippedItems.Num()));
+	}
+
+	{
+		const bool bMenuOpen = Char->IsInventoryMenuOpen();
+		if (!bMenuOpen && Inventory && Inventory->IsMenuOpen())
+		{
+			RecordViolation(FName(TEXT("menu_flag")), TEXT("IsInventoryMenuOpen false but Inventory IsMenuOpen"));
+		}
+		if (bMenuOpen && Inventory && !Inventory->IsMenuOpen())
+		{
+			RecordViolation(FName(TEXT("menu_flag")), TEXT("IsInventoryMenuOpen true but Inventory closed"));
+		}
+	}
+
+	{
+		FString Hud;
+		if (Profile && Profile->GetLocalProfileHUD())
+		{
+			Hud = Profile->GetLocalProfileHUD()->GetTransientMessageForTest().ToString();
+		}
+		if (Hud.IsEmpty() && Rider)
+		{
+			// Persistent dock hints are allowed; only track transient profile messages.
+		}
+		if (Hud != AutoTestPlayBotHudText)
+		{
+			AutoTestPlayBotHudText = Hud;
+			AutoTestPlayBotHudTextSince = Now;
+		}
+		else if (!Hud.IsEmpty() && (Now - AutoTestPlayBotHudTextSince) > 15.0)
+		{
+			RecordViolation(FName(TEXT("hud_sticky")),
+				FString::Printf(TEXT("msg='%s' age=%.1f"), *Hud, Now - AutoTestPlayBotHudTextSince));
+			AutoTestPlayBotHudTextSince = Now; // avoid spam every frame
+		}
+	}
+
+	if (DeltaTime > 0.25f)
+	{
+		RecordViolation(FName(TEXT("hitch")), FString::Printf(TEXT("dt=%.3f"), DeltaTime));
+	}
+
+	if (Rider)
+	{
+		const bool bFlag = Rider->bOnBoat;
+		const bool bHasBoat = Rider->GetBoat() != nullptr;
+		if (bFlag != bHasBoat)
+		{
+			RecordViolation(FName(TEXT("boat_net")),
+				FString::Printf(TEXT("bOnBoat=%d boat=%s"), bFlag ? 1 : 0, bHasBoat ? TEXT("set") : TEXT("null")));
+		}
+		if (bFlag && Char->GetAttachParentActor() == nullptr && Rider->GetBoat()
+			&& Char->GetAttachParentActor() != Rider->GetBoat())
+		{
+			// Soft check: character should be attached or riding; some setups use attach.
+		}
+	}
+
+	// ---- finish ----
+	if (Elapsed >= PlayBotDurationSec)
+	{
+		Char->SetSprintHeldForTest(false);
+		if (bAutoTestPlayBotReelHeld) { ReelReleased(); bAutoTestPlayBotReelHeld = false; }
+		if (bAutoTestPlayBotLineOutHeld) { LineOutReleased(); bAutoTestPlayBotLineOutHeld = false; }
+		if (bAutoTestPlayBotCastHeld) { ReleaseCast(); bAutoTestPlayBotCastHeld = false; }
+		AutoTestPlayBotMoveAxis = FVector2D::ZeroVector;
+
+		if (AutoTestPlayBotViolationTotal == 0)
+		{
+			UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: PLAYBOT OK (0 violations)"));
+		}
+		else
+		{
+			UE_LOG(LogPikeFishing, Error,
+				TEXT("AutoTest: PLAYBOT FAIL %d violations"), AutoTestPlayBotViolationTotal);
+			for (const TPair<FName, int32>& Pair : AutoTestPlayBotViolationCounts)
+			{
+				UE_LOG(LogPikeFishing, Log, TEXT("AutoTest PLAYBOT summary [%s] count=%d"),
+					*Pair.Key.ToString(), Pair.Value);
+				if (const TArray<FString>* Samples = AutoTestPlayBotViolationSamples.Find(Pair.Key))
+				{
+					for (const FString& S : *Samples)
+					{
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest PLAYBOT sample [%s] %s"),
+							*Pair.Key.ToString(), *S);
+					}
+				}
+			}
+		}
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
 	}
 }
 
@@ -17016,6 +17941,22 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					if (!bAutoTestFinished)
 					{
 						AutoTest_TickRockClimb(DeltaTime);
+					}
+				}
+			}
+			else if (AutoTestMode == 75)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestPlayBotQueued)
+					{
+						bAutoTestPlayBotQueued = true;
+						AutoTestPlayBotStartTime = 0.0;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running player bot (mode 75)"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickPlayBot(DeltaTime);
 					}
 				}
 			}

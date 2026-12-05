@@ -129,7 +129,13 @@ Modlar:
 - `pike.fishing.autotest 67` = savaş yok; **balık davranışı**: Approach→Inspect→Strike→Shake sırası (<12 sn), Leave ≤2.5 sn'de yok olur, fight-hold 6 sn yemden ≤150 cm + dart varyansı >30 cm, `AFishJumpActor::GetDuration()` ≈ `2*sqrt(2*Peak/980)` (±0.05) → `FISHBEHAVIOR OK` (`Lvl_Lake01`)
 - `pike.fishing.autotest 68` = savaş yok; grafik ayarları round-trip + Settings widget → `GRAPHICS OK` (`Lvl_Lake01`)
 - `pike.fishing.autotest 69` = savaş yok; **lokalizasyon**: en→tr NSLOCTEXT (≥10 anahtar), PO kapsama ≥%95, `GameUserSettings` Culture yazımı; bitince Culture=`en` → `LOCALIZATION OK` (`Lvl_Lake01`). Elle: `pike.lang tr` / `pike.lang en`
-- Süre: mod 1–2, 8–17, 20–28, 30, 32–50, 53, 55, 57, 58, 60, 61, 62, 66 için ~90 sn, mod **63 ~150 sn**, mod **64 ~150 sn**, mod 59 ~180 sn, mod 54 ~180 sn, mod 51 ~420 sn, mod 52 ~180 sn, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
+- `pike.fishing.autotest 70` = savaş yok; yem su etkileşimi (plop / wake / ripple) → `LUREWATER OK` (`Lvl_Lake01`)
+- `pike.fishing.autotest 71` = savaş yok; kıyı/sığ ısırma mantığı → `SHOREBITE OK` (`Lvl_Lake01`)
+- `pike.fishing.autotest 72` = savaş yok; tekne satın alınca otomatik kuşan + iskele board/drive/leave UX → `BOATUX OK` (`Lvl_Lake01`)
+- `pike.fishing.autotest 73` = savaş yok; misina dünya/iskele clip yok → `LINECLIP OK` (`Lvl_Lake01`)
+- `pike.fishing.autotest 74` = savaş yok; **kaya tırmanma / engel teşhisi**: en yakın kara kaya HISMC; `minGap` (kapsül kenarı ↔ kaya bounds), `onTop`, BLOCKER sweep (`AutoTest ROCKCLIMB BLOCKER: ...`); geçme: `minGap≤20` ve (`onTop` veya hedefe ≤60 cm + diğer taraf). Kırmızı kalabilir (içerik düzeltmesi sonra) → üç harita
+- `pike.fishing.autotest 75` = savaş yok; **oyuncu botu (PLAYBOT)**: tohum 1234, ~4 dk oyun zamanı, gerçek girdi API'leri + her kare invariant; bitiş `PLAYBOT OK (0 violations)` veya `PLAYBOT FAIL n violations` + kural özeti/örnekler → üç harita (`Lvl_Lake01/02/03`)
+- Süre: mod 1–2, 8–17, 20–28, 30, 32–50, 53, 55, 57, 58, 60, 61, 62, 66 için ~90 sn, mod **63 ~150 sn**, mod **64 ~150 sn**, mod 59 ~180 sn, mod 54 ~180 sn, mod 51 ~420 sn, mod 52 ~180 sn, mod **74 ~60 sn**, mod **75 ~300 sn**, mod 29/31 ~180 sn, mücadele modları (3–7, 18–19) için ~120 sn, sonra süreci kapat (`Stop-Process`)
 - Günlük: `PikeHunter\Saved\Logs\PikeHunter.log` → `Select-String "LogPikeFishing|LogPikeProfile|LogPikeSave|LogPikeInventory|LogPikeWeather|LogPikeQuest|LogPikeLeaderboard|LogPikeTournament|LogPikeEvent"`
 - Mücadele / boy tohumu: autotest modlarında sabit **1234**; tür seçimi tohumu **4321** (tekrarlanabilir; mod 30/38/39/44 örneklemde tohum artar); hava seçimi / bite-off kendi `FRandomStream` (ana mücadele RNG akışı değişmez)
 - Harita seçimi: `Tools\run_autotests.ps1 -Modes 38 -Map /Game/Lake/Lvl_Lake02` (mod 39/44 için `Lvl_Lake03`; mod 60 için `/Game/Menu/Lvl_MainMenu`)

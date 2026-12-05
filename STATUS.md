@@ -1,7 +1,7 @@
 # STATUS: Pike Hunter
 
 Son güncelleme: 2026-12-05
-**Mevcut faz: Recep'in ilk oynanış testi sonrası düzeltme programı (Faz 7–13, bkz. `docs/POLISH_PLAN.md`). Bitti: Faz 7–14.9, **15.1** ve **15.2** (tekne satın alınca otomatik kuşan + iskele HUD ipuçları + zone bounds/1200 cm, misina dünya clip, MaxStepHeight 60 / WalkableFloorAngle 55; mod 72 BOATUX / 73 LINECLIP OK; mod 74 ROCKCLIMB bu haritada yeşil; Interact = E; mod 3 `Landed ~59.3 sn` +21/+67; 40/42/53/61/63/65–67/69–72/74 + net BASIC OK). Sürüyor: 12.3 menü yerleşim, dünya ışık/sis, göl 2/3 su, ağaç/ot yoğunluğu, Steam; Claude tarafında kaya/LakeBarrier içerik düzeltmesi (foliage collision) hâlâ açık.**
+**Mevcut faz: Recep'in ilk oynanış testi sonrası düzeltme programı (Faz 7–13, bkz. `docs/POLISH_PLAN.md`). Bitti: Faz 7–14.9, **15.1–15.3**. 15.3: mod 74 ROCKCLIMB metrikleri (minGap/onTop/BLOCKER sweep) + mod 75 PLAYBOT (tohum 1234, ~4 dk, invariantlar). Mod 74 üç gölde kırmızı (blocker: StaticMeshActor + rock foliage HISMC; Lake03 hâlâ ~95 cm gap). Playbot 4 dk'da ihlal buldu (Lake01 ~2: stuck_charge/stuck_flight; Lake02/03 benzer + önceki koşularda voidfall). Regresyon 3/53/61/63/65–69/72/73 OK; mod 3 `Landed 59.3 sn` +21/+67. Sürüyor: kaya/foliage collision içerik düzeltmesi, playbot bulgularının oyun düzeltmeleri, 12.3 menü, dünya ışık/sis, göl 2/3 su, Steam.**
 
 ## Faz 0 özeti (bitti)
 Bitti ölçütü (GDD): boş sahnede yürüyen/bakan karakter, 60 FPS, repo hazır. Üçü de sağlandı.

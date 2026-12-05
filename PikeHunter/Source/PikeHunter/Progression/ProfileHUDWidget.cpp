@@ -180,6 +180,15 @@ void UProfileHUDWidget::ShowTransientMessage(const FText& Message)
 	}
 }
 
+FText UProfileHUDWidget::GetTransientMessageForTest() const
+{
+	if (TransientMessageSecondsRemaining <= 0.f || !TransientMessageText.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+	return TransientMessageText->GetText();
+}
+
 void UProfileHUDWidget::ShowCatchRewardToast(int32 Coins, int32 Xp)
 {
 	RewardToastSecondsRemaining = 2.2f;
