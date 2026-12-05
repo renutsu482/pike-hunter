@@ -200,14 +200,15 @@ void SInventoryClickable::OnMouseLeave(const FPointerEvent& MouseEvent)
 
 namespace InventoryWidgetPrivate
 {
-	constexpr float PanelW1080 = 1400.f;
+	constexpr float PanelW1080 = 1480.f;
 	constexpr float PanelH1080 = 800.f;
-	constexpr float RailW1080 = 260.f;
+	constexpr float RailW1080 = 300.f;
 	constexpr float HeaderH1080 = 72.f;
 	constexpr float FooterH1080 = 56.f;
 	constexpr float DetailW1080 = 440.f;
-	constexpr float CardW1080 = 200.f;
-	constexpr float CardH1080 = 132.f;
+	// Tall enough for a 2-line title + status badge without clipping/overlap.
+	constexpr float CardW1080 = 232.f;
+	constexpr float CardH1080 = 168.f;
 	constexpr int32 GridColumns = 3;
 
 	inline float S(float Px1080)

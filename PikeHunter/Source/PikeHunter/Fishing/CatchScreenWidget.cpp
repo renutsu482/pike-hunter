@@ -201,7 +201,7 @@ TSharedRef<SWidget> UCatchScreenWidget::RebuildWidget()
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(14.f), 0.f, 0.f)
 						[
 							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(16.f), 0.f)
 							[
 								SNew(SHorizontalBox)
 								+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(6.f), 0.f)
@@ -216,7 +216,7 @@ TSharedRef<SWidget> UCatchScreenWidget::RebuildWidget()
 									LengthText.ToSharedRef()
 								]
 							]
-							+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(16.f), 0.f)
 							[
 								SNew(SHorizontalBox)
 								+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(6.f), 0.f)
@@ -231,10 +231,10 @@ TSharedRef<SWidget> UCatchScreenWidget::RebuildWidget()
 									WeightText.ToSharedRef()
 								]
 							]
-							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-							[
-								RarityChip.ToSharedRef()
-							]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(8.f), 0.f, 0.f)
+						[
+							RarityChip.ToSharedRef()
 						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(16.f), 0.f, 0.f)
 						[

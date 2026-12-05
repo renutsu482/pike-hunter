@@ -923,41 +923,44 @@ void SPikeMenuCard::Construct(const FArguments& InArgs)
 	[
 		SNew(SBox)
 		.WidthOverride(W)
+		.MinDesiredHeight(H)
 		.HeightOverride(H)
 		[
 			SAssignNew(Root, SBorder)
 			.BorderImage(&FPikeUITheme::PanelFillBrush())
 			.Padding(FMargin(FPikeUITheme::Scaled(12.f)))
+			.Clipping(EWidgetClipping::ClipToBounds)
 			[
 				SNew(SOverlay)
+				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
+				[
+					SAssignNew(IconText, STextBlock)
+					.Text(FPikeUITheme::IconGlyph(InArgs._Icon))
+					.Font(FPikeUITheme::FontIcon(42.f))
+					.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.18f)))
+				]
 				+ SOverlay::Slot()
 				[
 					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					.Padding(FMargin(0.f, FPikeUITheme::Scaled(2.f), FPikeUITheme::Scaled(22.f), 0.f))
+					[
+						SAssignNew(TitleText, STextBlock)
+						.Text(InArgs._Title)
+						.Font(FPikeUITheme::FontBody(FPikeUITheme::EmphasisPx))
+						.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+						.AutoWrapText(true)
+						.WrappingPolicy(ETextWrappingPolicy::DefaultWrapping)
+					]
 					+ SVerticalBox::Slot().FillHeight(1.f)
 					[
-						SNew(SOverlay)
-						+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
-						[
-							SAssignNew(IconText, STextBlock)
-							.Text(FPikeUITheme::IconGlyph(InArgs._Icon))
-							.Font(FPikeUITheme::FontIcon(42.f))
-							.ColorAndOpacity(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.18f)))
-						]
-						+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
-						.Padding(FMargin(0.f, FPikeUITheme::Scaled(2.f), 0.f, 0.f))
-						[
-							SAssignNew(TitleText, STextBlock)
-							.Text(InArgs._Title)
-							.Font(FPikeUITheme::FontBody(FPikeUITheme::EmphasisPx))
-							.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
-							.AutoWrapText(true)
-						]
+						SNullWidget::NullWidget
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(8.f), 0.f, 0.f)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(10.f), 0.f, 0.f)
 					[
 						SAssignNew(BadgeBorder, SBorder)
 						.BorderImage(&FPikeUITheme::ChipFillBrush())
-						.Padding(FMargin(FPikeUITheme::Scaled(8.f), FPikeUITheme::Scaled(3.f)))
+						.Padding(FMargin(FPikeUITheme::Scaled(8.f), FPikeUITheme::Scaled(4.f)))
 						.HAlign(HAlign_Left)
 						[
 							SNew(SHorizontalBox)

@@ -1,3 +1,4 @@
 # Görev yok
 
-Sıradaki iş için Claude `docs/NEXT_TASK.md` dosyasını dolduracak. Cursor'a "docs/NEXT_TASK.md'yi uygula" demeden önce bu dosyada gerçek bir görev olmalı.
+Son tamamlanan: **14.5** — UI taşma/kırpılma düzeltmeleri (envanter kartları, pause kartı, yakalama rozeti).
+Cursor’a yeni görev yazılana kadar bekleyin.

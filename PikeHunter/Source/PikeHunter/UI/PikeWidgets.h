@@ -352,8 +352,8 @@ public:
 		, _BadgeLabel()
 		, _bSelected(false)
 		, _bDimmed(false)
-		, _CardWidth1080(220.f)
-		, _CardHeight1080(132.f)
+		, _CardWidth1080(232.f)
+		, _CardHeight1080(168.f)
 	{}
 		SLATE_ARGUMENT(FText, Title)
 		SLATE_ARGUMENT(FName, Icon)

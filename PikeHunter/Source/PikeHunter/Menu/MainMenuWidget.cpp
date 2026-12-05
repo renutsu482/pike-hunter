@@ -471,33 +471,34 @@ TSharedRef<SWidget> UMainMenuWidget::MakeUnderwaterViewRow()
 			];
 	};
 
+	// Label on its own row, options below — avoids clipping inside the pause card.
 	return SNew(SBox)
-		.MinDesiredHeight(FPikeUITheme::Scaled(52.f))
 		.Padding(FMargin(0.f, 0.f, 0.f, FPikeUITheme::Scaled(8.f)))
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(6.f))
 			[
-				SNew(SBox)
-				.WidthOverride(FPikeUITheme::Scaled(180.f))
+				SNew(STextBlock)
+				.Text(NSLOCTEXT("PikeUI", "UnderwaterView", "Underwater view"))
+				.Font(FPikeUITheme::FontBody(FPikeUITheme::BodyPx))
+				.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+				.AutoWrapText(true)
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
-					SNew(STextBlock)
-					.Text(NSLOCTEXT("PikeUI", "UnderwaterView", "Underwater view:"))
-					.Font(FPikeUITheme::FontBody(FPikeUITheme::BodyPx))
-					.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+					MakeOpt(EUnderwaterViewMode::Off, NSLOCTEXT("PikeUI", "UwOff", "Off"))
 				]
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[
-				MakeOpt(EUnderwaterViewMode::Off, NSLOCTEXT("PikeUI", "UwOff", "Off"))
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[
-				MakeOpt(EUnderwaterViewMode::Corner, NSLOCTEXT("PikeUI", "UwCorner", "Corner"))
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[
-				MakeOpt(EUnderwaterViewMode::FullscreenFlash, NSLOCTEXT("PikeUI", "UwFlash", "Fullscreen flash"))
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					MakeOpt(EUnderwaterViewMode::Corner, NSLOCTEXT("PikeUI", "UwCorner", "Corner"))
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+				[
+					MakeOpt(EUnderwaterViewMode::FullscreenFlash, NSLOCTEXT("PikeUI", "UwFlash", "Fullscreen flash"))
+				]
 			]
 		];
 }
@@ -1117,7 +1118,7 @@ TSharedRef<SWidget> UMainMenuWidget::BuildPauseScreen()
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[
-			SNew(SBox).WidthOverride(FPikeUITheme::Scaled(420.f))
+			SNew(SBox).WidthOverride(FPikeUITheme::Scaled(560.f))
 			[
 				SNew(SPikePanel).Padding(FMargin(FPikeUITheme::Scaled(28.f)))
 				[
