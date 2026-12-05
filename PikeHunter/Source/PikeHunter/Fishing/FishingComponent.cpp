@@ -2354,7 +2354,15 @@ void UFishingComponent::Multicast_FishJump_Implementation(FVector WaterLocation,
 		return;
 	}
 
-	const float Peak = FMath::FRandRange(60.f, 120.f);
+	float Peak = FMath::FRandRange(60.f, 120.f);
+	if (LengthCm > 80.f)
+	{
+		Peak *= 0.75f;
+	}
+	else if (LengthCm < 30.f)
+	{
+		Peak *= 1.15f;
+	}
 	Jump->Configure(SpeciesId, LengthCm, YawDeg, Peak, ResolveCatchEffects());
 
 	if (APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner()))
@@ -9593,6 +9601,205 @@ void UFishingComponent::AutoTest_TickCalmAudio(float DeltaTime)
 	}
 }
 
+void UFishingComponent::AutoTest_TickFishBehavior(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	if (!World || bAutoTestFinished)
+	{
+		return;
+	}
+
+	auto FailAndDone = [this](const FString& Reason)
+	{
+		UE_LOG(LogPikeFishing, Error, TEXT("AutoTest: FISHBEHAVIOR FAIL %s"), *Reason);
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+	};
+
+	const double Now = World->GetTimeSeconds();
+
+	switch (AutoTestFishBehaviorPhase)
+	{
+	case 0: // Spawn approach near a fake lure point
+	{
+		AutoTestFishBehaviorLure = FVector(2000.f, 0.f, -40.f);
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Params.Owner = GetOwner();
+		AFishApproachVisual* Approach = World->SpawnActor<AFishApproachVisual>(
+			AFishApproachVisual::StaticClass(), AutoTestFishBehaviorLure, FRotator::ZeroRotator, Params);
+		if (!Approach)
+		{
+			FailAndDone(TEXT("failed to spawn AFishApproachVisual"));
+			return;
+		}
+		Approach->SetEffects(ResolveCatchEffects());
+		Approach->BeginApproach(FName(TEXT("perch")), 35.f, AutoTestFishBehaviorLure);
+		AutoTestFishBehaviorApproach = Approach;
+		AutoTestFishBehaviorLastPhaseIdx = static_cast<int32>(EFishApproachPhase::Approach);
+		AutoTestFishBehaviorPhaseFlags = 1 << static_cast<int32>(EFishApproachPhase::Approach);
+		AutoTestFishBehaviorPhase = 1;
+		AutoTestFishBehaviorPhaseStart = Now;
+		return;
+	}
+	case 1: // Approach → Inspect → Strike → Shake in order, total < 12 s
+	{
+		AFishApproachVisual* Approach = AutoTestFishBehaviorApproach.Get();
+		if (!Approach || !IsValid(Approach))
+		{
+			FailAndDone(TEXT("approach destroyed before Shake"));
+			return;
+		}
+
+		const EFishApproachPhase Phase = Approach->GetPhase();
+		const int32 PhaseIdx = static_cast<int32>(Phase);
+		if (PhaseIdx != AutoTestFishBehaviorLastPhaseIdx)
+		{
+			// Must advance forward (Approach=0 … Shake=3).
+			if (PhaseIdx < AutoTestFishBehaviorLastPhaseIdx || PhaseIdx > AutoTestFishBehaviorLastPhaseIdx + 1)
+			{
+				FailAndDone(FString::Printf(TEXT("phase jump %d -> %d"), AutoTestFishBehaviorLastPhaseIdx, PhaseIdx));
+				return;
+			}
+			AutoTestFishBehaviorPhaseFlags |= (1 << PhaseIdx);
+			AutoTestFishBehaviorLastPhaseIdx = PhaseIdx;
+		}
+
+		if ((Now - AutoTestFishBehaviorPhaseStart) > 12.0)
+		{
+			FailAndDone(FString::Printf(TEXT("phases exceeded 12s (phase=%d flags=0x%x)"),
+				PhaseIdx, AutoTestFishBehaviorPhaseFlags));
+			return;
+		}
+
+		const int32 Want = (1 << static_cast<int32>(EFishApproachPhase::Approach))
+			| (1 << static_cast<int32>(EFishApproachPhase::Inspect))
+			| (1 << static_cast<int32>(EFishApproachPhase::Strike))
+			| (1 << static_cast<int32>(EFishApproachPhase::Shake));
+		if ((AutoTestFishBehaviorPhaseFlags & Want) == Want
+			&& Phase == EFishApproachPhase::Shake)
+		{
+			Approach->NotifyBiteMissed();
+			AutoTestFishBehaviorPhase = 2;
+			AutoTestFishBehaviorPhaseStart = Now;
+		}
+		return;
+	}
+	case 2: // Leave → destroyed within 2.5 s
+	{
+		AFishApproachVisual* Approach = AutoTestFishBehaviorApproach.Get();
+		if (!Approach || !IsValid(Approach) || Approach->IsFinished())
+		{
+			AutoTestFishBehaviorApproach = nullptr;
+			// Fresh actor for fight-hold test.
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			Params.Owner = GetOwner();
+			AFishApproachVisual* FightFish = World->SpawnActor<AFishApproachVisual>(
+				AFishApproachVisual::StaticClass(), AutoTestFishBehaviorLure, FRotator::ZeroRotator, Params);
+			if (!FightFish)
+			{
+				FailAndDone(TEXT("failed to spawn fight-hold fish"));
+				return;
+			}
+			FightFish->SetEffects(ResolveCatchEffects());
+			FightFish->BeginApproach(FName(TEXT("pike")), 70.f, AutoTestFishBehaviorLure);
+			FightFish->BeginFightHold(AutoTestFishBehaviorLure);
+			FightFish->SetFightMotion(0.75f, 1.f);
+			AutoTestFishBehaviorApproach = FightFish;
+			AutoTestFishBehaviorFightMin = FightFish->GetActorLocation();
+			AutoTestFishBehaviorFightMax = AutoTestFishBehaviorFightMin;
+			AutoTestFishBehaviorFightMaxDist = 0.f;
+			AutoTestFishBehaviorPhase = 3;
+			AutoTestFishBehaviorPhaseStart = Now;
+			return;
+		}
+		if (Approach->GetPhase() != EFishApproachPhase::Leave
+			&& Approach->GetPhase() != EFishApproachPhase::Done)
+		{
+			FailAndDone(TEXT("NotifyBiteMissed did not enter Leave"));
+			return;
+		}
+		if ((Now - AutoTestFishBehaviorPhaseStart) > 2.5)
+		{
+			FailAndDone(TEXT("Leave did not destroy actor within 2.5s"));
+		}
+		return;
+	}
+	case 3: // Fight hold 6 s: never >150 cm, position variance >30 cm
+	{
+		AFishApproachVisual* Approach = AutoTestFishBehaviorApproach.Get();
+		if (!Approach || !IsValid(Approach))
+		{
+			FailAndDone(TEXT("fight-hold fish destroyed early"));
+			return;
+		}
+
+		Approach->SetFightMotion(0.75f, 1.f);
+		const FVector Loc = Approach->GetActorLocation();
+		const float Dist = FVector::Dist(Loc, AutoTestFishBehaviorLure);
+		AutoTestFishBehaviorFightMaxDist = FMath::Max(AutoTestFishBehaviorFightMaxDist, Dist);
+		AutoTestFishBehaviorFightMin = AutoTestFishBehaviorFightMin.ComponentMin(Loc);
+		AutoTestFishBehaviorFightMax = AutoTestFishBehaviorFightMax.ComponentMax(Loc);
+
+		if (Dist > 150.f)
+		{
+			FailAndDone(FString::Printf(TEXT("fight hold exceeded 150cm (dist=%.1f)"), Dist));
+			return;
+		}
+
+		if ((Now - AutoTestFishBehaviorPhaseStart) < 6.0)
+		{
+			return;
+		}
+
+		const FVector Span = AutoTestFishBehaviorFightMax - AutoTestFishBehaviorFightMin;
+		const float Variance = Span.Size();
+		if (Variance <= 30.f)
+		{
+			FailAndDone(FString::Printf(TEXT("fight darts too static variance=%.1f"), Variance));
+			return;
+		}
+
+		Approach->Destroy();
+		AutoTestFishBehaviorApproach = nullptr;
+
+		const float Peak = 90.f;
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Params.Owner = GetOwner();
+		AFishJumpActor* Jump = World->SpawnActor<AFishJumpActor>(
+			AFishJumpActor::StaticClass(), AutoTestFishBehaviorLure, FRotator::ZeroRotator, Params);
+		if (!Jump)
+		{
+			FailAndDone(TEXT("failed to spawn AFishJumpActor"));
+			return;
+		}
+		Jump->Configure(FName(TEXT("pike")), 70.f, 0.f, Peak, ResolveCatchEffects());
+		AutoTestFishBehaviorJump = Jump;
+
+		const float Expected = 2.f * FMath::Sqrt(2.f * Peak / 980.f);
+		const float Got = Jump->GetDuration();
+		if (!FMath::IsNearlyEqual(Got, Expected, 0.05f))
+		{
+			FailAndDone(FString::Printf(TEXT("jump duration %.3f want %.3f (±0.05)"), Got, Expected));
+			Jump->Destroy();
+			return;
+		}
+
+		Jump->Destroy();
+		AutoTestFishBehaviorJump = nullptr;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: FISHBEHAVIOR OK"));
+		bAutoTestFinished = true;
+		UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: DONE"));
+		return;
+	}
+	default:
+		FailAndDone(TEXT("bad fish behavior phase"));
+		return;
+	}
+}
+
 void UFishingComponent::AutoTest_TickWalkFeel(float DeltaTime)
 {
 	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(GetOwner());
@@ -15436,6 +15643,27 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 					if (!bAutoTestFinished)
 					{
 						AutoTest_TickWalkFeel(DeltaTime);
+					}
+				}
+			}
+			else if (AutoTestMode == 67)
+			{
+				if (WorldTime >= 1.0)
+				{
+					if (!bAutoTestFishBehaviorQueued)
+					{
+						bAutoTestFishBehaviorQueued = true;
+						AutoTestFishBehaviorPhase = 0;
+						AutoTestFishBehaviorPhaseStart = WorldTime;
+						AutoTestFishBehaviorApproach = nullptr;
+						AutoTestFishBehaviorJump = nullptr;
+						AutoTestFishBehaviorPhaseFlags = 0;
+						AutoTestFishBehaviorFightMaxDist = 0.f;
+						UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: running fish behavior checks"));
+					}
+					if (!bAutoTestFinished)
+					{
+						AutoTest_TickFishBehavior(DeltaTime);
 					}
 				}
 			}

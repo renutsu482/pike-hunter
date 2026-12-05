@@ -10,8 +10,8 @@ class UStaticMeshComponent;
 class UCatchEffectsComponent;
 
 /**
- * Spawns locally from Multicast_FishJump. Arc over ~0.9 s then Destroy.
- * Uses SM_Fish_<Species> scaled by LengthCm/100.
+ * Spawns locally from Multicast_FishJump. Physical-ish arc then Destroy.
+ * Duration = 2*sqrt(2*Peak/980). Uses SM_Fish_<Species> scaled by LengthCm/100.
  */
 UCLASS()
 class AFishJumpActor : public AActor
@@ -65,7 +65,10 @@ protected:
 	float Duration = 0.9f;
 	float Elapsed = 0.f;
 	float SwimWiggleTime = 0.f;
+	float WiggleHz = 16.f;
+	float RollSign = 1.f;
 	FVector StartLoc = FVector::ZeroVector;
+	FVector PrevLoc = FVector::ZeroVector;
 	bool bFinished = false;
 	bool bExitSplashDone = false;
 	bool bFrozenAtPeak = false;

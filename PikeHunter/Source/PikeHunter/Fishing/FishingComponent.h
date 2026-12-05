@@ -10,6 +10,7 @@
 #include "TimerManager.h"
 #include "FishingComponent.generated.h"
 
+class AFishApproachVisual;
 class AFishJumpActor;
 class AFishVisual;
 class ALure;
@@ -637,6 +638,9 @@ protected:
 	/** Auto-test mode 66: walk accel/brake, view bob, landing dip (Lvl_Lake01). */
 	void AutoTest_TickWalkFeel(float DeltaTime);
 
+	/** Auto-test mode 67: approach/inspect/strike/leave + fight darts + jump duration. */
+	void AutoTest_TickFishBehavior(float DeltaTime);
+
 	/** Auto-test mode 46: FCatchValidator unit + live BestLength gating (no map fight). */
 	void AutoTest_RunValidator();
 
@@ -839,6 +843,17 @@ protected:
 	float AutoTestWalkFeelLandingMinZ = 0.f;
 	bool bAutoTestWalkFeelAccelChecked = false;
 	bool bAutoTestWalkFeelBrakeChecked = false;
+	bool bAutoTestFishBehaviorQueued = false;
+	int32 AutoTestFishBehaviorPhase = 0;
+	double AutoTestFishBehaviorPhaseStart = 0.0;
+	TWeakObjectPtr<AFishApproachVisual> AutoTestFishBehaviorApproach;
+	TWeakObjectPtr<AFishJumpActor> AutoTestFishBehaviorJump;
+	int32 AutoTestFishBehaviorLastPhaseIdx = 0;
+	int32 AutoTestFishBehaviorPhaseFlags = 0;
+	FVector AutoTestFishBehaviorLure = FVector::ZeroVector;
+	FVector AutoTestFishBehaviorFightMin = FVector::ZeroVector;
+	FVector AutoTestFishBehaviorFightMax = FVector::ZeroVector;
+	float AutoTestFishBehaviorFightMaxDist = 0.f;
 	bool bAutoTestModernFightQueued = false;
 	/** Mode 54 phase machine. */
 	int32 AutoTestRealInputPhase = 0;
