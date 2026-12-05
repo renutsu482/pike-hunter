@@ -1,4 +1,4 @@
 # Görev yok
 
-Son tamamlanan: **14.6** — balık davranışı cilası (yaklaşma, dürtme, kaçış, mücadele, zıplama).
+Son tamamlanan: **14.7** — grafik ayarları menüsü.
 Cursor’a yeni görev yazılana kadar bekleyin.
