@@ -1,31 +1,25 @@
-# Probe: which foliage / actors stand within 250 cm of the point (1900, 3775) on lake_03 (what stopped the rock-climb test short)?
+# Probe: which StaticMeshActors have bounds containing the rock-test blocking points (lake_01 near player-start side, lake_03 (1900,3775))?
 import unreal
 
 lvl_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-lvl_sub.load_level("/Game/Lake/Lvl_Lake03")
-P = unreal.Vector(1900.0, 3775.0, 0.0)
-R = 250.0
 
 
 def log(m):
     unreal.log("[probe_rock] " + str(m))
 
 
-for a in eas.get_all_level_actors():
-    cls = a.get_class().get_name()
-    if "InstancedFoliage" in cls:
-        for c in a.get_components_by_class(unreal.InstancedStaticMeshComponent):
-            mesh = c.get_editor_property("static_mesh")
-            n = c.get_instance_count()
-            for i in range(n):
-                t = c.get_instance_transform(i, True)
-                loc = t.translation
-                d = ((loc.x - P.x) ** 2 + (loc.y - P.y) ** 2) ** 0.5
-                if d < R:
-                    log("foliage %s inst %d at (%.0f,%.0f,%.0f) dist %.0f scale %.2f" % (mesh.get_name() if mesh else None, i, loc.x, loc.y, loc.z, d, t.scale3d.x))
-    else:
-        loc = a.get_actor_location()
-        d = ((loc.x - P.x) ** 2 + (loc.y - P.y) ** 2) ** 0.5
-        if d < R * 2:
-            log("actor %s (%s) at (%.0f,%.0f,%.0f) dist %.0f" % (a.get_actor_label(), cls, loc.x, loc.y, loc.z, d))
+for lvl, pts in (("/Game/Lake/Lvl_Lake03", [(1900.0, 3775.0)]), ("/Game/Lake/Lvl_Lake01", [(-2000.0, 1500.0)])):
+    lvl_sub.load_level(lvl)
+    for a in eas.get_all_level_actors():
+        if not isinstance(a, unreal.StaticMeshActor):
+            continue
+        org, ext = a.get_actor_bounds(False)
+        for (px, py) in pts:
+            if abs(px - org.x) <= ext.x and abs(py - org.y) <= ext.y:
+                comp = a.get_component_by_class(unreal.StaticMeshComponent)
+                mesh = comp.get_editor_property("static_mesh") if comp else None
+                log("%s pt(%.0f,%.0f): %s label=%s mesh=%s loc=(%.0f,%.0f,%.0f) ctr=(%.0f,%.0f,%.0f) ext=(%.0f,%.0f,%.0f) profile=%s" % (
+                    lvl.split("/")[-1], px, py, a.get_name(), a.get_actor_label(), mesh.get_path_name() if mesh else None,
+                    a.get_actor_location().x, a.get_actor_location().y, a.get_actor_location().z, org.x, org.y, org.z, ext.x, ext.y, ext.z,
+                    comp.get_collision_profile_name() if comp else None))
