@@ -96,9 +96,9 @@ private:
 	TSharedRef<SWidget> BuildLobbyScreen();
 	TSharedRef<SWidget> BuildPauseScreen();
 	TSharedRef<SWidget> BuildScreenFrame(const FText& Title, const TSharedRef<SWidget>& Content,
-		float Width1080 = 720.f);
+		float Width1080 = 720.f, float Height1080 = 0.f);
 	TSharedRef<SWidget> MakeButton(FName Icon, const FText& Label, TFunction<void()> Action,
-		const FText& Subtitle = FText::GetEmpty(), bool bEnabled = true);
+		const FText& Subtitle = FText::GetEmpty(), bool bEnabled = true, bool bPrimary = false);
 	TSharedRef<SWidget> MakeLakeCard(FName LakeId, int32 AllowedLevel, bool bForLobby);
 	TSharedRef<SWidget> MakeLobbySlot(const FLobbySlot& LobbySlot);
 	TSharedRef<SWidget> MakeSettingRow(const FText& Label, float Value, int32 Bus);
@@ -107,6 +107,9 @@ private:
 	TSharedRef<SWidget> MakeGraphicsCycleRow(const FText& Label, const FText& ValueText, TFunction<void(int32)> OnCycle);
 	TSharedRef<SWidget> BuildGraphicsSettingsBody();
 	TSharedRef<SWidget> BuildAudioSettingsBody();
+	TSharedRef<SWidget> BuildLanguageSettingsBody();
+	TSharedRef<SWidget> BuildControlsSettingsBody();
+	TSharedRef<SWidget> MakeSettingsTabButton(int32 TabIndex, FName Icon, const FText& Label);
 
 	void RefreshScreen();
 	void RefreshSelection();
@@ -143,7 +146,7 @@ private:
 	EMainMenuScreen CurrentScreen = EMainMenuScreen::Main;
 	int32 SelectedIndex = 0;
 	int32 SelectableCount = 0;
-	/** 0 = Graphics, 1 = Audio (settings screen tabs). */
+	/** 0 = Graphics, 1 = Audio, 2 = Language, 3 = Controls. */
 	int32 SettingsTab = 0;
 	int32 HostMaxPlayers = 4;
 	FName HostLakeId = FName(TEXT("lake_01"));

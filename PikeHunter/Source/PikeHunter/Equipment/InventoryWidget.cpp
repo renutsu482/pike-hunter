@@ -200,10 +200,10 @@ void SInventoryClickable::OnMouseLeave(const FPointerEvent& MouseEvent)
 
 namespace InventoryWidgetPrivate
 {
-	constexpr float PanelW1080 = 1480.f;
-	constexpr float PanelH1080 = 800.f;
-	constexpr float RailW1080 = 300.f;
-	constexpr float HeaderH1080 = 72.f;
+	constexpr float PanelW1080 = 1560.f;
+	constexpr float PanelH1080 = 860.f;
+	constexpr float RailW1080 = 320.f;
+	constexpr float HeaderH1080 = 80.f;
 	constexpr float FooterH1080 = 56.f;
 	constexpr float DetailW1080 = 440.f;
 	// Tall enough for a 2-line title + status badge without clipping/overlap.
@@ -1275,7 +1275,7 @@ TSharedRef<SWidget> UInventoryWidget::RebuildWidget()
 	// ----- Header -----
 	SAssignNew(TitleText, STextBlock)
 		.Text(PageLabel(EMenuPage::Inventory))
-		.Font(FPikeUITheme::FontHeading(FPikeUITheme::TitlePx))
+		.Font(FPikeUITheme::FontDisplay(FPikeUITheme::TitlePx))
 		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()));
 
 	TSharedRef<SWidget> CoinsChip = MakeValueChip(FName(TEXT("savings")), CoinsText, FPikeUITheme::Accent(), true,

@@ -34,15 +34,17 @@ struct FPikeUITheme
 	static FLinearColor TensionCritical();
 
 	// --- Unscaled type sizes at 1080p (px) ---
-	static constexpr float TitlePx = 30.f;
-	static constexpr float EmphasisPx = 22.f;
-	static constexpr float BodyPx = 20.f;
-	static constexpr float SecondaryPx = 22.f; // minimum allowed text (≥16 @720p with 0.75 scale)
-	static constexpr float BannerPx = 46.f;
+	static constexpr float TitlePx = 34.f;
+	static constexpr float EmphasisPx = 24.f;
+	static constexpr float BodyPx = 24.f;      // 24*0.75=18 @720p (minFont rule)
+	static constexpr float SecondaryPx = 24.f; // never below Body for paint-stats minFont
+	static constexpr float BannerPx = 54.f;
+	static constexpr float LogoPx = 56.f;
 	static constexpr float DistancePx = 26.f;
 	static constexpr float CornerRadiusPx = 10.f;
 	static constexpr float MenuButtonHeightPx = 56.f;
-	static constexpr float MenuButtonFontPx = 24.f;
+	static constexpr float MenuButtonFontPx = 26.f;
+	static constexpr float SettingsRowHeightPx = 48.f;
 
 	/** Viewport-based UI scale (single source of truth). */
 	static float GetUIScale();
@@ -59,7 +61,14 @@ struct FPikeUITheme
 	static FSlateFontInfo FontBody(float Size1080);
 	/** Readable numbers (coins, level, clock, meters, %): Slate Bold, never Kenney. */
 	static FSlateFontInfo FontNumber(float Size1080);
+	/** Modern display titles (Roboto Bold) — main menu / settings / pause. */
+	static FSlateFontInfo FontDisplay(float Size1080);
 	static FSlateFontInfo FontIcon(float Size1080);
+
+	/** Full-height menu glass (dark translucent). */
+	static FLinearColor GlassPanelBg();
+	static FLinearColor GlassPanelEdge();
+	static FLinearColor MenuPrimaryBtnBg();
 
 	/**
 	 * Material Icons glyph for Name (e.g. "phishing"). Empty + logged once if unknown

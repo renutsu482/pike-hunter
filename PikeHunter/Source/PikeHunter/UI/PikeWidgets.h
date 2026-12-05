@@ -498,12 +498,15 @@ public:
 		, _Subtitle()
 		, _bSelected(false)
 		, _bEnabled(true)
+		, _bPrimary(false)
 	{}
 		SLATE_ARGUMENT(FName, Icon)
 		SLATE_ARGUMENT(FText, Label)
 		SLATE_ARGUMENT(FText, Subtitle)
 		SLATE_ARGUMENT(bool, bSelected)
 		SLATE_ARGUMENT(bool, bEnabled)
+		/** Emphasized CTA (Continue / Play). */
+		SLATE_ARGUMENT(bool, bPrimary)
 		SLATE_EVENT(FOnClicked, OnClicked)
 		SLATE_EVENT(FOnHovered, OnHovered)
 	SLATE_END_ARGS()
@@ -513,6 +516,7 @@ public:
 	void SetEnabled(bool bInEnabled);
 	void SetLabel(const FText& InLabel);
 	void SetSubtitle(const FText& InSubtitle);
+	void SetPrimary(bool bInPrimary);
 
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
@@ -522,6 +526,7 @@ private:
 	void RefreshChrome();
 
 	TSharedPtr<SBorder> Root;
+	TSharedPtr<SBorder> AccentBar;
 	TSharedPtr<STextBlock> IconText;
 	TSharedPtr<STextBlock> LabelText;
 	TSharedPtr<STextBlock> SubtitleText;
@@ -530,4 +535,5 @@ private:
 	bool bSelected = false;
 	bool bEnabled = true;
 	bool bHovered = false;
+	bool bPrimary = false;
 };

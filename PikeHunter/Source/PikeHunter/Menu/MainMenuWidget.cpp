@@ -29,6 +29,7 @@
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -302,7 +303,7 @@ void UMainMenuWidget::PlayUiSound(uint8 SoundIndex)
 }
 
 TSharedRef<SWidget> UMainMenuWidget::MakeButton(FName Icon, const FText& Label, TFunction<void()> Action,
-	const FText& Subtitle, bool bEnabled)
+	const FText& Subtitle, bool bEnabled, bool bPrimary)
 {
 	const int32 Index = SelectableButtons.Num();
 	TSharedPtr<SPikeMenuButton> Btn;
@@ -311,6 +312,7 @@ TSharedRef<SWidget> UMainMenuWidget::MakeButton(FName Icon, const FText& Label, 
 		.Label(Label)
 		.Subtitle(Subtitle)
 		.bEnabled(bEnabled)
+		.bPrimary(bPrimary)
 		.OnClicked_Lambda([this, Index]()
 		{
 			SelectedIndex = Index;
@@ -344,13 +346,13 @@ TSharedRef<SWidget> UMainMenuWidget::BuildMainScreen()
 
 	auto AddBtn = [&](const TSharedRef<SWidget>& W)
 	{
-		Buttons->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(10.f))[W];
+		Buttons->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(12.f))[W];
 	};
 
 	if (Profile.bHasSave)
 	{
 		AddBtn(MakeButton(FName(TEXT("play_arrow")), NSLOCTEXT("PikeUI", "Continue", "Continue"),
-			[this]() { OpenSelectedLake(); }));
+			[this]() { OpenSelectedLake(); }, FText::GetEmpty(), true, true));
 	}
 	else
 	{
@@ -359,7 +361,7 @@ TSharedRef<SWidget> UMainMenuWidget::BuildMainScreen()
 			{
 				if (MenuPC) { MenuPC->RequestOpenLevel(TEXT("/Game/Lake/Lvl_Lake01")); }
 				PlayUiSound(static_cast<uint8>(EPikeSound::UiConfirm));
-			}));
+			}, FText::GetEmpty(), true, true));
 	}
 	AddBtn(MakeButton(FName(TEXT("public")), NSLOCTEXT("PikeUI", "Multiplayer", "Multiplayer"),
 		[this]() { SetScreen(EMainMenuScreen::Multiplayer); PlayUiSound(static_cast<uint8>(EPikeSound::UiOpen)); }));
@@ -368,63 +370,96 @@ TSharedRef<SWidget> UMainMenuWidget::BuildMainScreen()
 	AddBtn(MakeButton(FName(TEXT("logout")), NSLOCTEXT("PikeUI", "Quit", "Quit"),
 		[this]() { RequestQuit(); }));
 
-	TSharedRef<SVerticalBox> Left = SNew(SVerticalBox);
+	TSharedRef<SVerticalBox> Column = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(10.f))
+		[
+			SNew(STextBlock)
+			.Text(NSLOCTEXT("PikeUI", "Logo", "PIKE HUNTER"))
+			.Font(FPikeUITheme::FontDisplay(FPikeUITheme::LogoPx))
+			.ColorAndOpacity(FSlateColor(FLinearColor::White))
+			.ShadowOffset(FVector2D(0.f, 2.f))
+			.ShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.55f))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(28.f))
+		[
+			SNew(STextBlock)
+			.Text(NSLOCTEXT("PikeUI", "Tagline", "A chill-competitive fishing game"))
+			.Font(FPikeUITheme::FontBody(FPikeUITheme::BodyPx))
+			.ColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()))
+			.AutoWrapText(true)
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			Buttons
+		]
+		+ SVerticalBox::Slot().FillHeight(1.f)
+		[
+			SNullWidget::NullWidget
+		];
+
 	if (Profile.bHasSave)
 	{
-		Left->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(14.f))
+		Column->AddSlot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(16.f), 0.f, 0.f)
 		[
-			SNew(SPikeChip)
-			.Icon(FName(TEXT("person")))
-			.Label(FText::FromString(FString::Printf(TEXT("Lv %d · %s"),
-				Profile.Level, *GetLakeName(Profile.LakeId))))
-			.Color(FPikeUITheme::Accent())
+			SNew(SBorder)
+			.BorderImage(&FPikeUITheme::PanelFillBrush())
+			.BorderBackgroundColor(FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.08f)))
+			.Padding(FMargin(FPikeUITheme::Scaled(14.f), FPikeUITheme::Scaled(12.f)))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(FString::Printf(TEXT("Lv %d"), Profile.Level)))
+					.Font(FPikeUITheme::FontNumber(FPikeUITheme::EmphasisPx))
+					.ColorAndOpacity(FSlateColor(FPikeUITheme::Accent()))
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(4.f), 0.f, 0.f)
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(GetLakeName(Profile.LakeId)))
+					.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+					.ColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()))
+					.AutoWrapText(true)
+				]
+			]
 		];
 	}
-	Left->AddSlot().AutoHeight()
-	[
-		SNew(SBox)
-		.WidthOverride(FPikeUITheme::Scaled(360.f))
-		[
-			SNew(SScaleBox)
-			.Stretch(EStretch::ScaleToFitX)
-			.StretchDirection(EStretchDirection::DownOnly)
-			[
-				SNew(STextBlock)
-				.Text(NSLOCTEXT("PikeUI", "Logo", "PIKE HUNTER"))
-				.Font(FPikeUITheme::FontHeading(56.f))
-				.ColorAndOpacity(FSlateColor(FLinearColor::White))
-				.ShadowOffset(FVector2D(2.f, 2.f))
-				.ShadowColorAndOpacity(FLinearColor(0.1f, 0.7f, 0.75f, 0.55f))
-			]
-		]
-	];
-	Left->AddSlot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(8.f), 0.f, FPikeUITheme::Scaled(24.f))
-	[
-		SNew(STextBlock)
-		.Text(NSLOCTEXT("PikeUI", "Tagline", "A chill-competitive fishing game"))
-		.Font(FPikeUITheme::FontBody(FPikeUITheme::BodyPx))
-		.ColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()))
-		.AutoWrapText(true)
-	];
-	Left->AddSlot().AutoHeight()
-	[
-		Buttons
-	];
 
 	return SNew(SOverlay)
-		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center)
-		.Padding(FMargin(FPikeUITheme::Scaled(56.f), 0.f))
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Fill)
 		[
 			SNew(SBox)
-			.WidthOverride(FPikeUITheme::Scaled(420.f))
+			.WidthOverride_Lambda([]()
+			{
+				float W = 1920.f;
+				if (GEngine && GEngine->GameViewport)
+				{
+					FVector2D Size = FVector2D::ZeroVector;
+					GEngine->GameViewport->GetViewportSize(Size);
+					if (Size.X > 1.f)
+					{
+						W = Size.X;
+					}
+				}
+				return FMath::Max(320.f, W * 0.30f);
+			})
 			[
-				SNew(SPikePanel).Padding(FMargin(FPikeUITheme::Scaled(28.f), FPikeUITheme::Scaled(24.f)))
+				SNew(SBorder)
+				.BorderImage(&FPikeUITheme::WhiteBrush())
+				.BorderBackgroundColor(FSlateColor(FPikeUITheme::GlassPanelBg()))
+				.Padding(FMargin(FPikeUITheme::Scaled(40.f), FPikeUITheme::Scaled(48.f),
+					FPikeUITheme::Scaled(32.f), FPikeUITheme::Scaled(36.f)))
 				[
-					Left
+					Column
 				]
 			]
 		]
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom)
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Bottom)
 		.Padding(FMargin(FPikeUITheme::Scaled(28.f)))
 		[
 			SNew(STextBlock)
@@ -437,22 +472,19 @@ TSharedRef<SWidget> UMainMenuWidget::BuildMainScreen()
 TSharedRef<SWidget> UMainMenuWidget::MakeSettingRow(const FText& Label, float Value, int32 Bus)
 {
 	return SNew(SBox)
-		.MinDesiredHeight(FPikeUITheme::Scaled(48.f))
-		.Padding(FMargin(0.f, 0.f, 0.f, FPikeUITheme::Scaled(8.f)))
+		.MinDesiredHeight(FPikeUITheme::Scaled(FPikeUITheme::SettingsRowHeightPx))
+		.Padding(FMargin(0.f, 0.f, 0.f, FPikeUITheme::Scaled(10.f)))
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			+ SHorizontalBox::Slot().FillWidth(0.38f).VAlign(VAlign_Center)
 			[
-				SNew(SBox)
-				.WidthOverride(FPikeUITheme::Scaled(180.f))
-				[
-					SNew(STextBlock)
-					.Text(Label)
-					.Font(FPikeUITheme::FontBody(FPikeUITheme::BodyPx))
-					.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
-				]
+				SNew(STextBlock)
+				.Text(Label)
+				.Font(FPikeUITheme::FontBody(FPikeUITheme::BodyPx))
+				.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+				.AutoWrapText(true)
 			]
-			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			+ SHorizontalBox::Slot().FillWidth(0.62f).VAlign(VAlign_Center)
 			[
 				SNew(SPikeSlider)
 				.Value(Value)
@@ -518,8 +550,8 @@ TSharedRef<SWidget> UMainMenuWidget::MakeUnderwaterViewRow()
 TSharedRef<SWidget> UMainMenuWidget::MakeControlRow(const FText& Action, const FText& Keyboard, const FText& Gamepad)
 {
 	return SNew(SBox)
-		.MinDesiredHeight(FPikeUITheme::Scaled(36.f))
-		.Padding(FMargin(0.f, 0.f, 0.f, FPikeUITheme::Scaled(6.f)))
+		.MinDesiredHeight(FPikeUITheme::Scaled(FPikeUITheme::SettingsRowHeightPx))
+		.Padding(FMargin(0.f, 0.f, 0.f, FPikeUITheme::Scaled(8.f)))
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(0.42f).VAlign(VAlign_Center)
@@ -528,6 +560,7 @@ TSharedRef<SWidget> UMainMenuWidget::MakeControlRow(const FText& Action, const F
 				.Text(Action)
 				.Font(FPikeUITheme::FontBody(FPikeUITheme::BodyPx))
 				.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
+				.AutoWrapText(true)
 			]
 			+ SHorizontalBox::Slot().FillWidth(0.32f).VAlign(VAlign_Center)
 			[
@@ -588,17 +621,30 @@ TSharedRef<SWidget> UMainMenuWidget::MakeGraphicsCycleRow(const FText& Label, co
 	SelectableCount = SelectableButtons.Num();
 
 	return SNew(SBox)
-		.MinDesiredHeight(FPikeUITheme::Scaled(44.f))
-		.Padding(FMargin(0.f, 0.f, 0.f, FPikeUITheme::Scaled(6.f)))
+		.MinDesiredHeight(FPikeUITheme::Scaled(FPikeUITheme::SettingsRowHeightPx))
+		.Padding(FMargin(0.f, 0.f, 0.f, FPikeUITheme::Scaled(8.f)))
 		[
 			Btn.ToSharedRef()
 		];
 }
 
+TSharedRef<SWidget> UMainMenuWidget::MakeSettingsTabButton(int32 TabIndex, FName Icon, const FText& Label)
+{
+	const bool bOn = SettingsTab == TabIndex;
+	return MakeButton(Icon, Label,
+		[this, TabIndex]()
+		{
+			SettingsTab = TabIndex;
+			SelectedIndex = 0;
+			RefreshScreen();
+			PlayUiSound(static_cast<uint8>(EPikeSound::UiClick));
+		},
+		FText::GetEmpty(), true, bOn);
+}
+
 TSharedRef<SWidget> UMainMenuWidget::BuildGraphicsSettingsBody()
 {
 	FPikeGraphicsSettings::EnsureAppliedAtStartup();
-	FPikeLanguageSettings::EnsureAppliedAtStartup();
 
 	auto CycleAndRefresh = [this](TFunction<void(int32)> Cycle)
 	{
@@ -610,17 +656,7 @@ TSharedRef<SWidget> UMainMenuWidget::BuildGraphicsSettingsBody()
 		});
 	};
 
-	TSharedRef<SVerticalBox> Col = SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			MakeGraphicsCycleRow(
-				NSLOCTEXT("PikeUI", "Language", "Language"),
-				FPikeLanguageSettings::CultureLabel(),
-				CycleAndRefresh([](int32 Delta)
-				{
-					FPikeLanguageSettings::CycleCulture(Delta);
-				}))
-		]
+	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			MakeGraphicsCycleRow(
@@ -710,14 +746,7 @@ TSharedRef<SWidget> UMainMenuWidget::BuildGraphicsSettingsBody()
 					PlayUiSound(static_cast<uint8>(EPikeSound::UiConfirm));
 					RefreshScreen();
 				})
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(12.f), 0.f, 0.f)
-		[
-			MakeButton(FName(TEXT("arrow_back")), NSLOCTEXT("PikeUI", "Back", "Back"),
-				[this]() { SetScreen(EMainMenuScreen::Main); PlayUiSound(static_cast<uint8>(EPikeSound::UiClose)); })
 		];
-
-	return Col;
 }
 
 TSharedRef<SWidget> UMainMenuWidget::BuildAudioSettingsBody()
@@ -731,14 +760,51 @@ TSharedRef<SWidget> UMainMenuWidget::BuildAudioSettingsBody()
 		Amb = Audio->GetAmbientVolume() * 100.f;
 	}
 
-	TSharedRef<SVerticalBox> Controls = SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(10.f))
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolMaster", "Master"), Master, 0)]
+		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolUi", "Interface"), Ui, 1)]
+		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolSfx", "Effects"), Sfx, 2)]
+		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolAmb", "Ambience"), Amb, 3)]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(12.f), 0.f, 0.f)
+		[
+			MakeUnderwaterViewRow()
+		];
+}
+
+TSharedRef<SWidget> UMainMenuWidget::BuildLanguageSettingsBody()
+{
+	FPikeLanguageSettings::EnsureAppliedAtStartup();
+	auto CycleAndRefresh = [this](TFunction<void(int32)> Cycle)
+	{
+		return TFunction<void(int32)>([this, Cycle](int32 Delta)
+		{
+			Cycle(Delta);
+			PlayUiSound(static_cast<uint8>(EPikeSound::UiClick));
+			RefreshScreen();
+		});
+	};
+
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeGraphicsCycleRow(
+				NSLOCTEXT("PikeUI", "Language", "Language"),
+				FPikeLanguageSettings::CultureLabel(),
+				CycleAndRefresh([](int32 Delta) { FPikeLanguageSettings::CycleCulture(Delta); }))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(12.f), 0.f, 0.f)
 		[
 			SNew(STextBlock)
-			.Text(NSLOCTEXT("PikeUI", "ControlsHeader", "Controls"))
-			.Font(FPikeUITheme::FontBody(FPikeUITheme::EmphasisPx))
-			.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
-		]
+			.Text(NSLOCTEXT("PikeUI", "LangHint", "Use Left / Right to switch. Turkish and English are supported."))
+			.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+			.ColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()))
+			.AutoWrapText(true)
+		];
+}
+
+TSharedRef<SWidget> UMainMenuWidget::BuildControlsSettingsBody()
+{
+	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			MakeControlRow(
@@ -788,74 +854,53 @@ TSharedRef<SWidget> UMainMenuWidget::BuildAudioSettingsBody()
 				NSLOCTEXT("PikeUI", "CtrlCatchKb", "F / T / G"),
 				NSLOCTEXT("PikeUI", "CtrlCatchPad", "Y / X / B"))
 		];
-
-	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolMaster", "Master"), Master, 0)]
-		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolUi", "Interface"), Ui, 1)]
-		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolSfx", "Effects"), Sfx, 2)]
-		+ SVerticalBox::Slot().AutoHeight()[MakeSettingRow(NSLOCTEXT("PikeUI", "VolAmb", "Ambience"), Amb, 3)]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(8.f), 0.f, 0.f)
-		[
-			MakeUnderwaterViewRow()
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(12.f), 0.f, 0.f)
-		[
-			SNew(SPikePanel).Padding(FMargin(FPikeUITheme::Scaled(16.f)))
-			[
-				Controls
-			]
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(16.f), 0.f, 0.f)
-		[
-			MakeButton(FName(TEXT("arrow_back")), NSLOCTEXT("PikeUI", "Back", "Back"),
-				[this]() { SetScreen(EMainMenuScreen::Main); PlayUiSound(static_cast<uint8>(EPikeSound::UiClose)); })
-		];
 }
 
 TSharedRef<SWidget> UMainMenuWidget::BuildSettingsScreen()
 {
-	const bool bGfx = SettingsTab == 0;
-
-	TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, FPikeUITheme::Scaled(8.f), 0.f)
+	TSharedRef<SVerticalBox> Tabs = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(8.f))
 		[
-			MakeButton(FName(TEXT("tune")), NSLOCTEXT("PikeUI", "GfxTab", "Graphics"),
-				[this]()
-				{
-					SettingsTab = 0;
-					SelectedIndex = 0;
-					RefreshScreen();
-					PlayUiSound(static_cast<uint8>(EPikeSound::UiClick));
-				},
-				FText(), true)
+			MakeSettingsTabButton(0, FName(TEXT("tune")), NSLOCTEXT("PikeUI", "GfxTab", "Graphics"))
 		]
-		+ SHorizontalBox::Slot().FillWidth(1.f)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(8.f))
 		[
-			MakeButton(FName(TEXT("volume_up")), NSLOCTEXT("PikeUI", "AudioTab", "Audio"),
-				[this]()
-				{
-					SettingsTab = 1;
-					SelectedIndex = 0;
-					RefreshScreen();
-					PlayUiSound(static_cast<uint8>(EPikeSound::UiClick));
-				},
-				FText(), true)
-		];
-
-	TSharedRef<SWidget> TabBody = bGfx ? BuildGraphicsSettingsBody() : BuildAudioSettingsBody();
-
-	TSharedRef<SVerticalBox> Body = SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(12.f))
+			MakeSettingsTabButton(1, FName(TEXT("volume_up")), NSLOCTEXT("PikeUI", "AudioTab", "Audio"))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(8.f))
 		[
-			Tabs
+			MakeSettingsTabButton(2, FName(TEXT("language")), NSLOCTEXT("PikeUI", "LangTab", "Language"))
 		]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
+			MakeSettingsTabButton(3, FName(TEXT("sports_esports")), NSLOCTEXT("PikeUI", "ControlsTab", "Controls"))
+		];
+
+	TSharedRef<SWidget> TabBody = SNullWidget::NullWidget;
+	switch (SettingsTab)
+	{
+	case 1: TabBody = BuildAudioSettingsBody(); break;
+	case 2: TabBody = BuildLanguageSettingsBody(); break;
+	case 3: TabBody = BuildControlsSettingsBody(); break;
+	default: TabBody = BuildGraphicsSettingsBody(); break;
+	}
+
+	TSharedRef<SHorizontalBox> ContentRow = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, FPikeUITheme::Scaled(20.f), 0.f)
+		[
 			SNew(SBox)
-			.MaxDesiredHeight(FPikeUITheme::Scaled(520.f))
+			.WidthOverride(FPikeUITheme::Scaled(280.f))
+			[
+				Tabs
+			]
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.f)
+		[
+			SNew(SBox)
 			[
 				SNew(SScrollBox)
 				.Orientation(Orient_Vertical)
+				.ScrollBarAlwaysVisible(true)
 				+ SScrollBox::Slot()
 				[
 					TabBody
@@ -863,7 +908,38 @@ TSharedRef<SWidget> UMainMenuWidget::BuildSettingsScreen()
 			]
 		];
 
-	return BuildScreenFrame(NSLOCTEXT("PikeUI", "SettingsTitle", "Settings"), Body, 720.f);
+	TSharedRef<SVerticalBox> Body = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().FillHeight(1.f)
+		[
+			ContentRow
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(16.f), 0.f, 0.f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, FPikeUITheme::Scaled(12.f), 0.f)
+			[
+				MakeButton(FName(TEXT("arrow_back")), NSLOCTEXT("PikeUI", "Back", "Back"),
+					[this]() { SetScreen(EMainMenuScreen::Main); PlayUiSound(static_cast<uint8>(EPikeSound::UiClose)); })
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.f)
+			[
+				MakeButton(FName(TEXT("check")), NSLOCTEXT("PikeUI", "ApplySave", "Apply / Save"),
+					[this]()
+					{
+						FPikeGraphicsSettings::EnsureAppliedAtStartup();
+						FPikeLanguageSettings::EnsureAppliedAtStartup();
+						if (UPikeAudioSubsystem* Audio = UPikeAudioSubsystem::Get(GetWorld()))
+						{
+							Audio->RefreshAmbientVolumes();
+						}
+						ShowToast(TEXT("Settings saved"));
+						PlayUiSound(static_cast<uint8>(EPikeSound::UiConfirm));
+					},
+					FText::GetEmpty(), true, true)
+			]
+		];
+
+	return BuildScreenFrame(NSLOCTEXT("PikeUI", "SettingsTitle", "Settings"), Body, 1180.f, 820.f);
 }
 
 TSharedRef<SWidget> UMainMenuWidget::BuildMultiplayerScreen()
@@ -878,7 +954,7 @@ TSharedRef<SWidget> UMainMenuWidget::BuildMultiplayerScreen()
 				[
 					SNew(STextBlock)
 					.Text(NSLOCTEXT("PikeUI", "HostCard", "Host a room"))
-					.Font(FPikeUITheme::FontHeading(FPikeUITheme::TitlePx))
+					.Font(FPikeUITheme::FontDisplay(FPikeUITheme::TitlePx))
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(16.f), 0.f, 0.f)
 				[
@@ -901,7 +977,7 @@ TSharedRef<SWidget> UMainMenuWidget::BuildMultiplayerScreen()
 				[
 					SNew(STextBlock)
 					.Text(NSLOCTEXT("PikeUI", "JoinCard", "Join a room"))
-					.Font(FPikeUITheme::FontHeading(FPikeUITheme::TitlePx))
+					.Font(FPikeUITheme::FontDisplay(FPikeUITheme::TitlePx))
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, FPikeUITheme::Scaled(16.f), 0.f, 0.f)
 				[
@@ -918,7 +994,7 @@ TSharedRef<SWidget> UMainMenuWidget::BuildMultiplayerScreen()
 			MakeButton(FName(TEXT("arrow_back")), NSLOCTEXT("PikeUI", "Back", "Back"),
 				[this]() { SetScreen(EMainMenuScreen::Main); PlayUiSound(static_cast<uint8>(EPikeSound::UiClose)); })
 		];
-	return BuildScreenFrame(NSLOCTEXT("PikeUI", "MultiplayerTitle", "Multiplayer"), Body, 900.f);
+	return BuildScreenFrame(NSLOCTEXT("PikeUI", "MultiplayerTitle", "Multiplayer"), Body, 1000.f, 560.f);
 }
 
 TSharedRef<SWidget> UMainMenuWidget::MakeLakeCard(FName LakeId, int32 AllowedLevel, bool bForLobby)
@@ -1365,7 +1441,8 @@ TSharedRef<SWidget> UMainMenuWidget::BuildPauseScreen()
 					[
 						SNew(STextBlock)
 						.Text(NSLOCTEXT("PikeUI", "Paused", "Paused"))
-						.Font(FPikeUITheme::FontHeading(FPikeUITheme::TitlePx))
+						.Font(FPikeUITheme::FontDisplay(FPikeUITheme::BannerPx))
+						.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
 					]
 					+ SVerticalBox::Slot().AutoHeight()
 					[
@@ -1376,26 +1453,34 @@ TSharedRef<SWidget> UMainMenuWidget::BuildPauseScreen()
 		];
 }
 
-TSharedRef<SWidget> UMainMenuWidget::BuildScreenFrame(const FText& Title, const TSharedRef<SWidget>& Content, float Width1080)
+TSharedRef<SWidget> UMainMenuWidget::BuildScreenFrame(const FText& Title, const TSharedRef<SWidget>& Content, float Width1080, float Height1080)
 {
+	const TAttribute<FOptionalSize> HeightAttr = (Height1080 > 1.f)
+		? TAttribute<FOptionalSize>(FOptionalSize(FPikeUITheme::Scaled(Height1080)))
+		: TAttribute<FOptionalSize>();
+
 	return SNew(SOverlay)
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 		.Padding(FMargin(FPikeUITheme::Scaled(24.f)))
 		[
 			SNew(SBox)
 			.WidthOverride(FPikeUITheme::Scaled(Width1080))
+			.HeightOverride(HeightAttr)
 			[
-				SNew(SPikePanel).Padding(FMargin(FPikeUITheme::Scaled(28.f), FPikeUITheme::Scaled(24.f)))
+				SNew(SBorder)
+				.BorderImage(&FPikeUITheme::PanelFillBrush())
+				.BorderBackgroundColor(FSlateColor(FPikeUITheme::GlassPanelBg()))
+				.Padding(FMargin(FPikeUITheme::Scaled(32.f), FPikeUITheme::Scaled(28.f)))
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, FPikeUITheme::Scaled(20.f))
 					[
 						SNew(STextBlock)
 						.Text(Title)
-						.Font(FPikeUITheme::FontHeading(FPikeUITheme::BannerPx))
+						.Font(FPikeUITheme::FontDisplay(FPikeUITheme::BannerPx))
 						.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
 					]
-					+ SVerticalBox::Slot().AutoHeight()
+					+ SVerticalBox::Slot().FillHeight(1.f)
 					[
 						Content
 					]

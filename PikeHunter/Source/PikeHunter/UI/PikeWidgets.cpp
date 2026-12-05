@@ -1248,10 +1248,10 @@ void SPikeSlider::Construct(const FArguments& InArgs)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FPikeUITheme::Scaled(12.f), 0.f, 0.f, 0.f)
 		[
 			SNew(SBox)
-			.WidthOverride(FPikeUITheme::Scaled(56.f))
+			.WidthOverride(FPikeUITheme::Scaled(64.f))
 			[
 				SAssignNew(ValueText, STextBlock)
-				.Text(FText::AsNumber(FMath::RoundToInt(Value)))
+				.Text(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Value))))
 				.Font(FPikeUITheme::FontNumber(FPikeUITheme::BodyPx))
 				.ColorAndOpacity(FSlateColor(FPikeUITheme::TextPrimary()))
 				.Justification(ETextJustify::Right)
@@ -1271,7 +1271,7 @@ void SPikeSlider::SetValue(float InValue)
 	bUpdating = false;
 	if (ValueText.IsValid())
 	{
-		ValueText->SetText(FText::AsNumber(FMath::RoundToInt(Value)));
+		ValueText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Value))));
 	}
 }
 
@@ -1280,7 +1280,7 @@ void SPikeSlider::HandleValueChanged(float NormalizedValue)
 	Value = FMath::Clamp(NormalizedValue * 100.f, 0.f, 100.f);
 	if (ValueText.IsValid())
 	{
-		ValueText->SetText(FText::AsNumber(FMath::RoundToInt(Value)));
+		ValueText->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Value))));
 	}
 	if (!bUpdating)
 	{
@@ -1365,6 +1365,7 @@ void SPikeMenuButton::Construct(const FArguments& InArgs)
 	FPikeUITheme::EnsureInitialized();
 	bSelected = InArgs._bSelected;
 	bEnabled = InArgs._bEnabled;
+	bPrimary = InArgs._bPrimary;
 	OnClicked = InArgs._OnClicked;
 	OnHovered = InArgs._OnHovered;
 
@@ -1375,33 +1376,52 @@ void SPikeMenuButton::Construct(const FArguments& InArgs)
 		.MinDesiredHeight(FPikeUITheme::Scaled(
 			bHasSubtitle ? FPikeUITheme::MenuButtonHeightPx + 18.f : FPikeUITheme::MenuButtonHeightPx))
 		[
-			SAssignNew(Root, SBorder)
-			.BorderImage(&FPikeUITheme::PanelFillBrush())
-			.Padding(FMargin(FPikeUITheme::Scaled(16.f), FPikeUITheme::Scaled(10.f)))
+			SNew(SOverlay)
+			+ SOverlay::Slot()
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(14.f), 0.f)
+				SAssignNew(Root, SBorder)
+				.BorderImage(&FPikeUITheme::PanelFillBrush())
+				.Padding(FMargin(FPikeUITheme::Scaled(18.f), FPikeUITheme::Scaled(12.f)))
 				[
-					SAssignNew(IconText, STextBlock)
-					.Text(FPikeUITheme::IconGlyph(InArgs._Icon))
-					.Font(FPikeUITheme::FontIcon(FPikeUITheme::MenuButtonFontPx))
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, FPikeUITheme::Scaled(14.f), 0.f)
+					[
+						SAssignNew(IconText, STextBlock)
+						.Text(FPikeUITheme::IconGlyph(InArgs._Icon))
+						.Font(FPikeUITheme::FontIcon(FPikeUITheme::MenuButtonFontPx))
+						.Visibility(InArgs._Icon.IsNone() ? EVisibility::Collapsed : EVisibility::HitTestInvisible)
+					]
+					+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SAssignNew(LabelText, STextBlock)
+							.Text(InArgs._Label)
+							.Font(FPikeUITheme::FontBody(FPikeUITheme::MenuButtonFontPx))
+							.AutoWrapText(true)
+						]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SAssignNew(SubtitleText, STextBlock)
+							.Text(InArgs._Subtitle)
+							.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
+							.Visibility(bHasSubtitle ? EVisibility::HitTestInvisible : EVisibility::Collapsed)
+						]
+					]
 				]
-				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			]
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Fill)
+			.Padding(FMargin(0.f, FPikeUITheme::Scaled(8.f)))
+			[
+				SAssignNew(AccentBar, SBorder)
+				.BorderImage(&FPikeUITheme::WhiteBrush())
+				.BorderBackgroundColor(FSlateColor(FPikeUITheme::Accent()))
+				.Visibility(EVisibility::Collapsed)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SAssignNew(LabelText, STextBlock)
-						.Text(InArgs._Label)
-						.Font(FPikeUITheme::FontBody(FPikeUITheme::MenuButtonFontPx))
-					]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SAssignNew(SubtitleText, STextBlock)
-						.Text(InArgs._Subtitle)
-						.Font(FPikeUITheme::FontBody(FPikeUITheme::SecondaryPx))
-						.Visibility(bHasSubtitle ? EVisibility::HitTestInvisible : EVisibility::Collapsed)
-					]
+					SNew(SBox).WidthOverride(FPikeUITheme::Scaled(4.f))
 				]
 			]
 		]
@@ -1438,21 +1458,45 @@ void SPikeMenuButton::SetSubtitle(const FText& InSubtitle)
 	}
 }
 
+void SPikeMenuButton::SetPrimary(bool bInPrimary)
+{
+	bPrimary = bInPrimary;
+	RefreshChrome();
+}
+
 void SPikeMenuButton::RefreshChrome()
 {
 	const bool bHot = bEnabled && (bHovered || bSelected);
-	const FLinearColor Bg = bHot
-		? FLinearColor(FPikeUITheme::Accent().R, FPikeUITheme::Accent().G, FPikeUITheme::Accent().B, 0.30f)
-		: FLinearColor(0.03f, 0.06f, 0.08f, bEnabled ? 0.82f : 0.45f);
+	FLinearColor Bg;
+	if (!bEnabled)
+	{
+		Bg = FLinearColor(0.03f, 0.06f, 0.08f, 0.40f);
+	}
+	else if (bPrimary && !bHot)
+	{
+		Bg = FPikeUITheme::MenuPrimaryBtnBg();
+	}
+	else if (bHot)
+	{
+		Bg = FLinearColor(FPikeUITheme::Accent().R, FPikeUITheme::Accent().G, FPikeUITheme::Accent().B, bPrimary ? 0.78f : 0.38f);
+	}
+	else
+	{
+		Bg = FLinearColor(0.05f, 0.09f, 0.12f, 0.88f);
+	}
 	const FLinearColor Primary = bEnabled ? FPikeUITheme::TextPrimary() : FPikeUITheme::TextSecondary();
-	const FLinearColor Accent = bHot ? FPikeUITheme::Accent() : Primary;
+	const FLinearColor AccentCol = bHot || bPrimary ? FPikeUITheme::Accent() : Primary;
 	if (Root.IsValid())
 	{
 		Root->SetBorderBackgroundColor(FSlateColor(Bg));
 	}
+	if (AccentBar.IsValid())
+	{
+		AccentBar->SetVisibility(bHot ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	}
 	if (IconText.IsValid())
 	{
-		IconText->SetColorAndOpacity(FSlateColor(Accent));
+		IconText->SetColorAndOpacity(FSlateColor(AccentCol));
 	}
 	if (LabelText.IsValid())
 	{
@@ -1462,8 +1506,6 @@ void SPikeMenuButton::RefreshChrome()
 	{
 		SubtitleText->SetColorAndOpacity(FSlateColor(FPikeUITheme::TextSecondary()));
 	}
-	SetRenderTransform(FSlateRenderTransform(bHot ? 1.015f : 1.f));
-	SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
 }
 
 FReply SPikeMenuButton::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

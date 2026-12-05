@@ -310,6 +310,34 @@ FSlateFontInfo FPikeUITheme::FontNumber(float Size1080)
 	return MakeFallbackFont(Sz, TEXT("Bold"));
 }
 
+FSlateFontInfo FPikeUITheme::FontDisplay(float Size1080)
+{
+	EnsureInitialized();
+	const float Sz = Scaled(Size1080);
+	ReportFontSizePx(Sz);
+	const FString RobotoBold = FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Bold.ttf");
+	if (FPaths::FileExists(RobotoBold))
+	{
+		return MakeFileFont(RobotoBold, Sz, TEXT("Bold"));
+	}
+	return MakeFallbackFont(Sz, TEXT("Bold"));
+}
+
+FLinearColor FPikeUITheme::GlassPanelBg()
+{
+	return FLinearColor(0.02f, 0.04f, 0.06f, 0.78f);
+}
+
+FLinearColor FPikeUITheme::GlassPanelEdge()
+{
+	return FLinearColor(1.f, 1.f, 1.f, 0.08f);
+}
+
+FLinearColor FPikeUITheme::MenuPrimaryBtnBg()
+{
+	return FLinearColor(Accent().R, Accent().G, Accent().B, 0.55f);
+}
+
 FSlateFontInfo FPikeUITheme::FontIcon(float Size1080)
 {
 	EnsureInitialized();
