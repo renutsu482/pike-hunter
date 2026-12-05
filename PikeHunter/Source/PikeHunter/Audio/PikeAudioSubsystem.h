@@ -139,7 +139,7 @@ public:
 	/** Classify footstep surface at a world location (also used by autotest). */
 	EPikeSound ClassifyFootstepAt(const FVector& FeetLoc) const;
 
-	/** Distance to lake water XY (cm); large if no water. */
+	/** Distance to real shoreline XY (cm); 0 when over water; large if none. Cached ~0.5 s. */
 	float GetDistanceToWaterCm(const FVector& WorldLoc) const;
 
 	/** Autotest / debug: how many shore wave-lap one-shots have played. */
@@ -199,6 +199,9 @@ private:
 	void LoadVolumesFromConfig();
 	void SaveVolumesToConfig() const;
 
+	/** Uncached shoreline distance (WaterBody spline or visibility probe). */
+	float ComputeDistanceToWaterCm(const FVector& WorldLoc) const;
+
 	FPikeSoundDef SoundDefs[static_cast<int32>(EPikeSound::COUNT)];
 	FPikeSoundPlayRecord PlayRecords[static_cast<int32>(EPikeSound::COUNT)];
 	bool bMissingLogged[static_cast<int32>(EPikeSound::COUNT)] = {};
@@ -246,6 +249,12 @@ private:
 
 	float FightReelFadeLeft = -1.f;
 	float FightCreakFadeLeft = -1.f;
+
+	/** Ambience calls GetDistanceToWaterCm often; shoreline probes are relatively expensive. */
+	mutable bool bWaterDistCacheValid = false;
+	mutable double WaterDistCacheTime = -1.0;
+	mutable FVector WaterDistCacheLoc = FVector::ZeroVector;
+	mutable float WaterDistCacheValue = 1.e9f;
 
 #if !UE_BUILD_SHIPPING
 	FName LakeIdOverride = NAME_None;

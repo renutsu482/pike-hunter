@@ -7,6 +7,7 @@
 #include "Boats/BoatDock.h"
 #include "Boats/BoatRiderComponent.h"
 #include "Components/AudioComponent.h"
+#include "Components/SplineComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -25,6 +26,10 @@
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
+#include "WaterBodyActor.h"
+#include "WaterBodyComponent.h"
+#include "WaterBodyTypes.h"
+#include "WaterSplineComponent.h"
 #include "Weather/TimeWeatherSubsystem.h"
 
 DEFINE_LOG_CATEGORY(LogPikeAudio);
@@ -761,23 +766,113 @@ float UPikeAudioSubsystem::GetDistanceToWaterCm(const FVector& WorldLoc) const
 		return 1.e9f;
 	}
 
-	float Best = 1.e9f;
-	for (TActorIterator<AFishingWater> It(World); It; ++It)
+	constexpr float CacheSeconds = 0.5f;
+	constexpr float CacheMoveCm = 50.f;
+	const double Now = World->GetTimeSeconds();
+	if (bWaterDistCacheValid
+		&& (Now - WaterDistCacheTime) <= CacheSeconds
+		&& FVector::DistSquared2D(WorldLoc, WaterDistCacheLoc) <= FMath::Square(CacheMoveCm))
 	{
-		const AFishingWater* Water = *It;
-		if (!Water)
+		return WaterDistCacheValue;
+	}
+
+	const float Dist = ComputeDistanceToWaterCm(WorldLoc);
+	bWaterDistCacheValid = true;
+	WaterDistCacheTime = Now;
+	WaterDistCacheLoc = WorldLoc;
+	WaterDistCacheValue = Dist;
+	return Dist;
+}
+
+float UPikeAudioSubsystem::ComputeDistanceToWaterCm(const FVector& WorldLoc) const
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return 1.e9f;
+	}
+
+	const float WaterZ = ABoat::ResolveWaterSurfaceZ(World, WorldLoc);
+	if (ABoat::IsWaterAt(World, FVector2D(WorldLoc.X, WorldLoc.Y), WaterZ, nullptr))
+	{
+		return 0.f;
+	}
+
+	float Best = 1.e9f;
+	bool bUsedWaterBody = false;
+
+	for (TActorIterator<AWaterBody> It(World); It; ++It)
+	{
+		const AWaterBody* Body = *It;
+		if (!IsValid(Body))
 		{
 			continue;
 		}
-		const FVector Origin = Water->GetActorLocation();
-		const FVector Extent = Water->GetActorScale3D() * 50.f; // default box half-size approx
-		// Prefer collision bounds if available.
-		FVector OriginB, ExtentB;
-		Water->GetActorBounds(false, OriginB, ExtentB);
-		const float Dx = FMath::Max(0.f, FMath::Abs(WorldLoc.X - OriginB.X) - ExtentB.X);
-		const float Dy = FMath::Max(0.f, FMath::Abs(WorldLoc.Y - OriginB.Y) - ExtentB.Y);
-		Best = FMath::Min(Best, FMath::Sqrt(Dx * Dx + Dy * Dy));
+
+		UWaterBodyComponent* Comp = Body->GetWaterBodyComponent();
+		if (!Comp)
+		{
+			continue;
+		}
+
+		bUsedWaterBody = true;
+
+		const EWaterBodyQueryFlags Flags =
+			EWaterBodyQueryFlags::ComputeLocation | EWaterBodyQueryFlags::ComputeImmersionDepth;
+		const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> Query =
+			Comp->TryQueryWaterInfoClosestToWorldLocation(WorldLoc, Flags);
+		if (Query.HasValue())
+		{
+			const FWaterBodyQueryResult& Result = Query.GetValue();
+			if (Result.IsInWater())
+			{
+				return 0.f;
+			}
+		}
+
+		if (const UWaterSplineComponent* Spline = Comp->GetWaterSpline())
+		{
+			const float Key = Comp->FindInputKeyClosestToWorldLocation(WorldLoc);
+			const FVector ShorePt = Spline->GetLocationAtSplineInputKey(Key, ESplineCoordinateSpace::World);
+			Best = FMath::Min(Best, FVector::Dist2D(WorldLoc, ShorePt));
+		}
+		else if (Query.HasValue())
+		{
+			const FVector Surf = Query.GetValue().GetWaterSurfaceLocation();
+			Best = FMath::Min(Best, FVector::Dist2D(WorldLoc, Surf));
+		}
 	}
+
+	if (bUsedWaterBody && Best < 1.e8f)
+	{
+		return Best;
+	}
+
+	// Fallback: radial visibility probes — find nearest sample whose ground is under the water surface.
+	constexpr float ProbeMaxCm = 10000.f;
+	constexpr float StepCm = 100.f;
+	constexpr int32 NumDirs = 8;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(PikeAudioShoreDist), false);
+	for (TActorIterator<ABoat> BoatIt(World); BoatIt; ++BoatIt)
+	{
+		Params.AddIgnoredActor(*BoatIt);
+	}
+
+	for (int32 Dir = 0; Dir < NumDirs; ++Dir)
+	{
+		const float Ang = static_cast<float>(Dir) * (2.f * PI / static_cast<float>(NumDirs));
+		const FVector Horiz(FMath::Cos(Ang), FMath::Sin(Ang), 0.f);
+		for (float Dist = StepCm; Dist <= ProbeMaxCm + KINDA_SMALL_NUMBER; Dist += StepCm)
+		{
+			const FVector Sample = FVector(WorldLoc.X, WorldLoc.Y, 0.f) + Horiz * Dist;
+			if (ABoat::IsWaterAt(World, FVector2D(Sample.X, Sample.Y), WaterZ, nullptr))
+			{
+				Best = FMath::Min(Best, Dist);
+				break;
+			}
+		}
+	}
+
 	return Best;
 }
 

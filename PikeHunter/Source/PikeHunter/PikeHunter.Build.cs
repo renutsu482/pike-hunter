@@ -27,7 +27,8 @@ public class PikeHunter : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"ImageWrapper"
+			"ImageWrapper",
+			"Water"
 		});
 
 		PublicIncludePaths.AddRange(new string[] {

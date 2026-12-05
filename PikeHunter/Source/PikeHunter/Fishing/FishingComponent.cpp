@@ -9713,8 +9713,56 @@ void UFishingComponent::AutoTest_TickCalmAudio(float DeltaTime)
 			return;
 		}
 
-		// Far point: inland opposite the lake (~80 m+ from water).
-		AutoTestCalmAudioFarLoc = AutoTestCalmAudioNearLoc + FVector(0.f, -10000.f, 0.f);
+		// Far point: real dry land >=70 m from shoreline (not a fixed -Y offset into a huge water AABB).
+		const float WaterZ = ABoat::ResolveWaterSurfaceZ(World, AutoTestCalmAudioNearLoc);
+		const float WantDist = 7500.f;
+		const float MaxSearch = 25000.f;
+		const FVector Dirs[] = {
+			FVector(0.f, -1.f, 0.f), FVector(0.f, 1.f, 0.f),
+			FVector(-1.f, 0.f, 0.f), FVector(1.f, 0.f, 0.f),
+			FVector(-0.707f, -0.707f, 0.f), FVector(0.707f, -0.707f, 0.f),
+			FVector(-0.707f, 0.707f, 0.f), FVector(0.707f, 0.707f, 0.f)
+		};
+		bool bFoundFar = false;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(CalmAudioFarProbe), false, Char);
+		for (const FVector& Dir : Dirs)
+		{
+			for (float Dist = WantDist; Dist <= MaxSearch + KINDA_SMALL_NUMBER; Dist += 500.f)
+			{
+				const FVector XY = AutoTestCalmAudioNearLoc + Dir * Dist;
+				const FVector Start(XY.X, XY.Y, WaterZ + 5000.f);
+				const FVector End(XY.X, XY.Y, WaterZ - 3000.f);
+				FHitResult Hit;
+				if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+				{
+					continue;
+				}
+				if (ABoat::IsWaterAt(World, FVector2D(XY.X, XY.Y), WaterZ, Char))
+				{
+					continue;
+				}
+				const FVector Candidate = Hit.ImpactPoint + FVector(0.f, 0.f, 100.f);
+				const float DistWater = Audio->GetDistanceToWaterCm(Candidate);
+				if (DistWater >= 7000.f)
+				{
+					AutoTestCalmAudioFarLoc = Candidate;
+					bFoundFar = true;
+					UE_LOG(LogPikeFishing, Log, TEXT("AutoTest: CALMAUDIO far candidate distWater=%.0f at %s"),
+						DistWater, *Candidate.ToCompactString());
+					break;
+				}
+			}
+			if (bFoundFar)
+			{
+				break;
+			}
+		}
+		if (!bFoundFar)
+		{
+			FailAndDone(TEXT("no dry far probe >=7000 cm from shoreline"));
+			return;
+		}
+
 		Audio->AutoTest_ResetCounters();
 		Audio->ForceAmbienceUpdate();
 		Advance(1);
