@@ -1,4 +1,4 @@
-// Pike Hunter - staged screenshot tool (pike.shots 1 = lake, 2 = main menu).
+// Pike Hunter - staged screenshot tool (pike.shots 1 = lake, 2 = main menu, 3 = world close-ups).
 
 #include "Fishing/StageShotTool.h"
 
@@ -25,6 +25,7 @@
 #include "Fishing/UnderwaterSettings.h"
 #include "Fishing/UnderwaterView.h"
 #include "Boats/Boat.h"
+#include "Boats/BoatDock.h"
 #include "Equipment/EquipmentCatalog.h"
 #include "Equipment/EquipmentTypes.h"
 #include "Equipment/InventoryComponent.h"
@@ -32,19 +33,24 @@
 #include "Progression/ProfileHUDWidget.h"
 #include "UI/PikeUITheme.h"
 #include "PikeHunterCharacter.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerStart.h"
 #include "HAL/FileManager.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "Misc/FileHelper.h"
+#include "Misc/OutputDevice.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "UnrealClient.h"
@@ -57,11 +63,52 @@ DEFINE_LOG_CATEGORY_STATIC(LogPikeShots, Log, All);
 static TAutoConsoleVariable<int32> CVarPikeShots(
 	TEXT("pike.shots"),
 	0,
-	TEXT("Non-shipping: 1 = lake stage shots (Lvl_Lake01), 2 = main-menu stage shots (Lvl_MainMenu). Requires real render (not -nullrhi)."),
+	TEXT("Non-shipping: 1 = lake stage shots, 2 = main-menu stage shots, 3 = world close-ups (rocks/shore/dock). Requires real render (not -nullrhi)."),
 	ECVF_Default);
 
 static FStageShotTool GStageShots;
 static FMenuStageShotTool GMenuStageShots;
+static FWorldStageShotTool GWorldStageShots;
+
+/** Counts LogMaterial / LogShaders warnings while pike.shots 3 runs. */
+class FWorldShotLogCounter : public FOutputDevice
+{
+public:
+	int32 MaterialErrors = 0;
+	int32 MaterialWarnings = 0;
+	int32 ShaderErrors = 0;
+	int32 ShaderWarnings = 0;
+	int32 InstancedUsageWarns = 0;
+
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
+	{
+		const bool bErr = Verbosity <= ELogVerbosity::Error;
+		const bool bWarn = Verbosity == ELogVerbosity::Warning;
+		if (!bErr && !bWarn)
+		{
+			return;
+		}
+		const FString Cat = Category.ToString();
+		const FString Msg(V);
+		if (Cat.Contains(TEXT("LogMaterial")))
+		{
+			if (bErr) { ++MaterialErrors; }
+			if (bWarn) { ++MaterialWarnings; }
+		}
+		if (Cat.Contains(TEXT("LogShaders")) || Cat.Contains(TEXT("LogShader")))
+		{
+			if (bErr) { ++ShaderErrors; }
+			if (bWarn) { ++ShaderWarnings; }
+		}
+		if (Msg.Contains(TEXT("Used with Instanced Static Meshes"))
+			|| Msg.Contains(TEXT("bUsedWithInstancedStaticMeshes")))
+		{
+			++InstancedUsageWarns;
+		}
+	}
+};
+
+static TUniquePtr<FWorldShotLogCounter> GWorldShotLogCounter;
 
 static FString StageShotsDir()
 {
@@ -2744,6 +2791,883 @@ void PikeTickMenuStageShots(AMainMenuPlayerController* PC, float /*DeltaTime*/)
 	if (GMenuStageShots.bActive)
 	{
 		GMenuStageShots.Tick(PC);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// pike.shots 3 — world close-ups (rocks, shore, dock, forest, water)
+// ---------------------------------------------------------------------------
+
+namespace WorldShotPrivate
+{
+	static const TCHAR* RockKeys[3] = {
+		TEXT("SM_Granite_Rock"),
+		TEXT("SM_Mossy_Rock_Formation"),
+		TEXT("SM_Nordic_Forest_Cluster_Rock_Small")
+	};
+
+	static const TCHAR* ShotNames720[] = {
+		TEXT("w01_rock_close_a"), TEXT("w01_rock_close_b"), TEXT("w01_rock_close_c"),
+		TEXT("w02_shore_ring"), TEXT("w03_dock_close"), TEXT("w04_wide_lake"),
+		TEXT("w05_forest_edge"), TEXT("w06_water_close")
+	};
+
+	static const TCHAR* ShotNames1080[] = {
+		TEXT("w01_rock_close_a_1080"), TEXT("w01_rock_close_b_1080"), TEXT("w01_rock_close_c_1080"),
+		TEXT("w02_shore_ring_1080"), TEXT("w03_dock_close_1080"), TEXT("w04_wide_lake_1080"),
+		TEXT("w05_forest_edge_1080"), TEXT("w06_water_close_1080")
+	};
+
+	static bool IsRockMeshName(const FString& MeshName, int32& OutKeyIdx)
+	{
+		for (int32 i = 0; i < 3; ++i)
+		{
+			if (MeshName.Contains(RockKeys[i]))
+			{
+				OutKeyIdx = i;
+				return true;
+			}
+		}
+		// Broader fallback for renamed real-rock assets.
+		if (MeshName.Contains(TEXT("SM_")) && MeshName.Contains(TEXT("Rock")))
+		{
+			OutKeyIdx = -1;
+			return true;
+		}
+		return false;
+	}
+
+	static bool IsTreeMeshName(const FString& MeshName)
+	{
+		return MeshName.Contains(TEXT("Spruce"), ESearchCase::IgnoreCase)
+			|| MeshName.Contains(TEXT("Tree"), ESearchCase::IgnoreCase)
+			|| MeshName.Contains(TEXT("Pine"), ESearchCase::IgnoreCase);
+	}
+}
+
+void FWorldStageShotTool::Reset()
+{
+	Step = EStep::Boot;
+	Phase = EPhase::Cleanup;
+	StepStart = 0.0;
+	FramesInPhase = 0;
+	bActive = false;
+	bSetupDone = false;
+	Records.Reset();
+	LastShotPath.Reset();
+	PendingShotName.Reset();
+	PendingReadyNote.Reset();
+	bPendingReadyOk = false;
+	PrevViewportSize = FVector2D::ZeroVector;
+	bResizedFor1080 = false;
+	if (ACameraActor* Cam = ShotCamera.Get())
+	{
+		Cam->Destroy();
+	}
+	ShotCamera.Reset();
+	PlayerStartLoc = FVector::ZeroVector;
+	for (int32 i = 0; i < 3; ++i)
+	{
+		Rocks[i] = FRockPick();
+	}
+	MaterialErrors = MaterialWarnings = ShaderErrors = ShaderWarnings = InstancedUsageWarns = 0;
+	FPikeUITheme::SetForcedViewportHeight(0.f);
+}
+
+void FWorldStageShotTool::RestoreViewportSize()
+{
+	if (!bResizedFor1080)
+	{
+		return;
+	}
+	if (GEngine && GEngine->GameViewport)
+	{
+		if (TSharedPtr<SWindow> Win = GEngine->GameViewport->GetWindow())
+		{
+			const FVector2D Size = PrevViewportSize.X > 1.f ? PrevViewportSize : FVector2D(1280.f, 720.f);
+			Win->Resize(Size);
+		}
+	}
+	FPikeUITheme::SetForcedViewportHeight(0.f);
+	bResizedFor1080 = false;
+}
+
+void FWorldStageShotTool::LogReady(const TCHAR* Scene, bool bOk, const FString& Detail)
+{
+	if (bOk)
+	{
+		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: ready ok %s %s"), Scene, *Detail);
+	}
+	else
+	{
+		UE_LOG(LogPikeShots, Warning, TEXT("ShotTool: ready WARN %s %s"), Scene, *Detail);
+	}
+}
+
+void FWorldStageShotTool::AppendRecord(const TCHAR* Name, bool bOk, const FString& Note)
+{
+	FStageShotTool::FShotRecord Rec;
+	Rec.Name = Name;
+	Rec.bReadyOk = bOk;
+	Rec.ReadyNote = Note;
+	const FString Path = StageShotsDir() / FString::Printf(TEXT("%s.png"), Name);
+	if (IFileManager::Get().FileExists(*Path))
+	{
+		Rec.FileBytes = IFileManager::Get().FileSize(*Path);
+		if (!LastShotPath.IsEmpty())
+		{
+			Rec.DiffPct = PikeGetStageShotTool().ComputePngDiffPct(LastShotPath, Path);
+			Rec.bIdenticalWarn = Rec.DiffPct >= 0.f && Rec.DiffPct < 0.15f;
+		}
+		LastShotPath = Path;
+	}
+	Records.Add(Rec);
+}
+
+void FWorldStageShotTool::WriteReportFile() const
+{
+	const FString Path = StageShotsDir() / TEXT("report.txt");
+	FString Out;
+	Out += TEXT("Pike Hunter world stage shots report (pike.shots 3)\n");
+	Out += FString::Printf(TEXT("shots=%d\n"), Records.Num());
+	Out += FString::Printf(
+		TEXT("materials errors=%d warnings=%d shaders errors=%d warnings=%d instancedUsageWarns=%d\n"),
+		MaterialErrors, MaterialWarnings, ShaderErrors, ShaderWarnings, InstancedUsageWarns);
+	for (const FStageShotTool::FShotRecord& Rec : Records)
+	{
+		Out += FString::Printf(
+			TEXT("%s ready=%s bytes=%lld note=%s\n"),
+			*Rec.Name,
+			Rec.bReadyOk ? TEXT("ok") : TEXT("WARN"),
+			static_cast<long long>(Rec.FileBytes),
+			*Rec.ReadyNote);
+	}
+	FFileHelper::SaveStringToFile(Out, *Path);
+	UE_LOG(LogPikeShots, Log, TEXT("ShotTool: wrote %s"), *Path);
+	UE_LOG(LogPikeShots, Log,
+		TEXT("ShotTool: rock materials errors=%d warnings=%d shaders errors=%d warnings=%d instancedUsage=%d"),
+		MaterialErrors, MaterialWarnings, ShaderErrors, ShaderWarnings, InstancedUsageWarns);
+}
+
+bool FWorldStageShotTool::TakeShot(UWorld* World, const TCHAR* Name)
+{
+	if (!World || !GEngine)
+	{
+		return false;
+	}
+	const FString Dir = StageShotsDir();
+	IFileManager::Get().MakeDirectory(*Dir, true);
+	const FString AbsPath = Dir / FString::Printf(TEXT("%s.png"), Name);
+	if (UGameViewportClient* VPC = GEngine->GameViewport)
+	{
+		VPC->bDisableWorldRendering = false;
+	}
+	// World close-ups: no HUD chrome.
+	FScreenshotRequest::RequestScreenshot(AbsPath, /*bInShowUI=*/false, /*bAddFilenameSuffix=*/false);
+	UE_LOG(LogPikeShots, Log, TEXT("ShotTool: requested %s (showUI=0)"), *AbsPath);
+	return true;
+}
+
+void FWorldStageShotTool::EnsureCamera(UWorld* World)
+{
+	if (!World)
+	{
+		return;
+	}
+	if (ShotCamera.IsValid())
+	{
+		return;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ACameraActor* Cam = World->SpawnActor<ACameraActor>(
+		ACameraActor::StaticClass(),
+		PlayerStartLoc + FVector(0.f, 0.f, 170.f),
+		FRotator(-10.f, 90.f, 0.f),
+		Params);
+	if (Cam)
+	{
+		Cam->Tags.Add(FName(TEXT("WorldShotCamera")));
+		ShotCamera = Cam;
+	}
+}
+
+FVector FWorldStageShotTool::SnapGroundZ(UWorld* World, FVector Loc, float FallbackZ) const
+{
+	if (!World)
+	{
+		Loc.Z = FallbackZ;
+		return Loc;
+	}
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(WorldShotGround), true);
+	if (World->LineTraceSingleByChannel(
+		Hit,
+		Loc + FVector(0.f, 0.f, 2000.f),
+		Loc + FVector(0.f, 0.f, -5000.f),
+		ECC_Visibility,
+		Params))
+	{
+		Loc.Z = Hit.ImpactPoint.Z;
+	}
+	else
+	{
+		Loc.Z = FallbackZ;
+	}
+	return Loc;
+}
+
+void FWorldStageShotTool::PlaceCameraLookAt(
+	UWorld* World, APlayerController* PC, const FVector& LookAt, const FVector& CamLoc)
+{
+	EnsureCamera(World);
+	ACameraActor* Cam = ShotCamera.Get();
+	if (!Cam || !PC)
+	{
+		return;
+	}
+	const FVector Dir = (LookAt - CamLoc).GetSafeNormal();
+	FRotator Rot = Dir.Rotation();
+	Rot.Roll = 0.f;
+	Cam->SetActorLocationAndRotation(CamLoc, Rot);
+	if (UCameraComponent* Comp = Cam->GetCameraComponent())
+	{
+		Comp->SetWorldLocationAndRotation(CamLoc, Rot);
+	}
+	PC->SetViewTarget(Cam);
+}
+
+void FWorldStageShotTool::DiscoverRocks(UWorld* World, const FVector& Origin)
+{
+	using namespace WorldShotPrivate;
+	for (int32 i = 0; i < 3; ++i)
+	{
+		Rocks[i] = FRockPick();
+	}
+
+	struct FCand
+	{
+		FRockPick Pick;
+		float DistSq = TNumericLimits<float>::Max();
+	};
+	FCand BestKeyed[3];
+	FCand BestAny[3]; // fallback slots when keyed mesh missing
+	int32 AnyFilled = 0;
+
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		TInlineComponentArray<UInstancedStaticMeshComponent*> ISMs(*It);
+		for (UInstancedStaticMeshComponent* ISM : ISMs)
+		{
+			if (!ISM || !ISM->GetStaticMesh())
+			{
+				continue;
+			}
+			const FString MeshName = ISM->GetStaticMesh()->GetName();
+			int32 KeyIdx = -1;
+			if (!IsRockMeshName(MeshName, KeyIdx))
+			{
+				continue;
+			}
+			const FBoxSphereBounds MeshBounds = ISM->GetStaticMesh()->GetBounds();
+			const int32 Count = ISM->GetInstanceCount();
+			for (int32 Idx = 0; Idx < Count; ++Idx)
+			{
+				FTransform Xform;
+				if (!ISM->GetInstanceTransform(Idx, Xform, true))
+				{
+					continue;
+				}
+				const FVector Center = Xform.TransformPosition(MeshBounds.Origin);
+				const float DistSq = FVector::DistSquared(Origin, Center);
+				FRockPick Pick;
+				Pick.MeshName = MeshName;
+				Pick.Center = Center;
+				Pick.Scale = Xform.GetScale3D();
+				Pick.BoxExtent = MeshBounds.BoxExtent * Xform.GetScale3D().GetAbs();
+				const float HorizR = FMath::Max(Pick.BoxExtent.X, Pick.BoxExtent.Y);
+				Pick.CamDistCm = FMath::Clamp(HorizR * 2.2f + 80.f, 250.f, 400.f);
+				Pick.bValid = true;
+
+				if (KeyIdx >= 0 && KeyIdx < 3)
+				{
+					if (DistSq < BestKeyed[KeyIdx].DistSq)
+					{
+						BestKeyed[KeyIdx].Pick = Pick;
+						BestKeyed[KeyIdx].DistSq = DistSq;
+					}
+				}
+				else if (AnyFilled < 3)
+				{
+					// collect first few unkeyed for fallback fill
+					BestAny[AnyFilled].Pick = Pick;
+					BestAny[AnyFilled].DistSq = DistSq;
+					++AnyFilled;
+				}
+				else
+				{
+					// replace farthest if closer
+					int32 Far = 0;
+					for (int32 a = 1; a < 3; ++a)
+					{
+						if (BestAny[a].DistSq > BestAny[Far].DistSq)
+						{
+							Far = a;
+						}
+					}
+					if (DistSq < BestAny[Far].DistSq)
+					{
+						BestAny[Far].Pick = Pick;
+						BestAny[Far].DistSq = DistSq;
+					}
+				}
+			}
+		}
+	}
+
+	for (int32 i = 0; i < 3; ++i)
+	{
+		if (BestKeyed[i].Pick.bValid)
+		{
+			Rocks[i] = BestKeyed[i].Pick;
+		}
+	}
+	// Fill missing slots from nearest other rocks so a/b/c still fire.
+	TArray<FCand> Pool;
+	for (int32 i = 0; i < 3; ++i)
+	{
+		if (BestAny[i].Pick.bValid)
+		{
+			Pool.Add(BestAny[i]);
+		}
+		if (BestKeyed[i].Pick.bValid)
+		{
+			Pool.Add(BestKeyed[i]);
+		}
+	}
+	Pool.Sort([](const FCand& A, const FCand& B) { return A.DistSq < B.DistSq; });
+	for (int32 i = 0; i < 3; ++i)
+	{
+		if (Rocks[i].bValid)
+		{
+			continue;
+		}
+		for (const FCand& C : Pool)
+		{
+			bool bDup = false;
+			for (int32 j = 0; j < 3; ++j)
+			{
+				if (Rocks[j].bValid && FVector::DistSquared(Rocks[j].Center, C.Pick.Center) < 100.f)
+				{
+					bDup = true;
+					break;
+				}
+			}
+			if (!bDup && C.Pick.bValid)
+			{
+				Rocks[i] = C.Pick;
+				break;
+			}
+		}
+	}
+}
+
+void FWorldStageShotTool::LogRockChecklist() const
+{
+	for (int32 i = 0; i < 3; ++i)
+	{
+		const FRockPick& R = Rocks[i];
+		if (!R.bValid)
+		{
+			UE_LOG(LogPikeShots, Warning, TEXT("ShotTool: rock[%d] MISSING"), i);
+			continue;
+		}
+		UE_LOG(LogPikeShots, Log,
+			TEXT("ShotTool: rock[%d] mesh=%s scale=(%.2f,%.2f,%.2f) boundsExtent=(%.0f,%.0f,%.0f) camDist=%.0f center=(%.0f,%.0f,%.0f)"),
+			i, *R.MeshName,
+			R.Scale.X, R.Scale.Y, R.Scale.Z,
+			R.BoxExtent.X, R.BoxExtent.Y, R.BoxExtent.Z,
+			R.CamDistCm,
+			R.Center.X, R.Center.Y, R.Center.Z);
+	}
+}
+
+bool FWorldStageShotTool::StageScene(UFishingComponent* Fish, APikeHunterCharacter* Char, FString& OutNote)
+{
+	OutNote.Reset();
+	if (!Fish || !Char)
+	{
+		OutNote = TEXT("no fish/char");
+		return false;
+	}
+	UWorld* World = Fish->GetWorld();
+	APlayerController* PC = Cast<APlayerController>(Char->GetController());
+	if (!World || !PC)
+	{
+		OutNote = TEXT("no world/pc");
+		return false;
+	}
+
+	EnsureCamera(World);
+
+	const bool b1080 = Step >= EStep::RockA_1080 && Step <= EStep::WaterClose_1080;
+	if (b1080 && !bResizedFor1080)
+	{
+		if (GEngine && GEngine->GameViewport)
+		{
+			if (TSharedPtr<SWindow> Win = GEngine->GameViewport->GetWindow())
+			{
+				FVector2D Cur = FVector2D::ZeroVector;
+				GEngine->GameViewport->GetViewportSize(Cur);
+				PrevViewportSize = Cur.X > 1.f ? Cur : FVector2D(1280.f, 720.f);
+				Win->Resize(FVector2D(1920.f, 1080.f));
+				FPikeUITheme::SetForcedViewportHeight(1080.f);
+				bResizedFor1080 = true;
+			}
+		}
+	}
+
+	auto StageRock = [&](int32 RockIdx) -> bool
+	{
+		if (RockIdx < 0 || RockIdx >= 3 || !Rocks[RockIdx].bValid)
+		{
+			OutNote = FString::Printf(TEXT("rock[%d] missing"), RockIdx);
+			return false;
+		}
+		const FRockPick& R = Rocks[RockIdx];
+		const FVector ToStart = PlayerStartLoc - R.Center;
+		FVector Horiz = FVector(ToStart.X, ToStart.Y, 0.f).GetSafeNormal();
+		if (Horiz.IsNearlyZero())
+		{
+			Horiz = FVector(0.f, -1.f, 0.f);
+		}
+		FVector CamXY = R.Center + Horiz * R.CamDistCm;
+		CamXY = SnapGroundZ(World, CamXY, R.Center.Z);
+		const FVector CamLoc(CamXY.X, CamXY.Y, CamXY.Z + 170.f);
+		FVector LookAt = R.Center;
+		LookAt.Z = CamLoc.Z; // horizontal look at rock center height ≈ eye
+		// Prefer true rock center vertically a bit so the bulk fills frame.
+		LookAt.Z = FMath::Lerp(CamLoc.Z, R.Center.Z, 0.35f);
+		PlaceCameraLookAt(World, PC, LookAt, CamLoc);
+		OutNote = FString::Printf(
+			TEXT("mesh=%s dist=%.0f scale=(%.2f,%.2f,%.2f) extent=(%.0f,%.0f,%.0f)%s"),
+			*R.MeshName, R.CamDistCm, R.Scale.X, R.Scale.Y, R.Scale.Z,
+			R.BoxExtent.X, R.BoxExtent.Y, R.BoxExtent.Z,
+			b1080 ? TEXT(" res=1080") : TEXT(" res=720"));
+		return true;
+	};
+
+	auto FindWater = [&]() -> AFishingWater*
+	{
+		for (TActorIterator<AFishingWater> It(World); It; ++It)
+		{
+			return *It;
+		}
+		return nullptr;
+	};
+
+	EStep Base = Step;
+	if (b1080)
+	{
+		Base = static_cast<EStep>(static_cast<uint8>(Step) - (static_cast<uint8>(EStep::RockA_1080) - static_cast<uint8>(EStep::RockA)));
+	}
+
+	switch (Base)
+	{
+	case EStep::RockA: return StageRock(0);
+	case EStep::RockB: return StageRock(1);
+	case EStep::RockC: return StageRock(2);
+	case EStep::ShoreRing:
+	{
+		AFishingWater* Water = FindWater();
+		const float WaterZ = Water ? Water->GetSurfaceWorldZ() : PlayerStartLoc.Z - 50.f;
+		const FVector LakeCenter = Water ? Water->GetActorLocation() : PlayerStartLoc + FVector(0.f, 3000.f, 0.f);
+		// Prefer a rock near the shoreline; else stand on shore looking along it.
+		FVector Focus = PlayerStartLoc;
+		float Best = TNumericLimits<float>::Max();
+		for (int32 i = 0; i < 3; ++i)
+		{
+			if (!Rocks[i].bValid)
+			{
+				continue;
+			}
+			const float ShoreScore = FMath::Abs(Rocks[i].Center.Z - WaterZ) + FVector::Dist2D(Rocks[i].Center, PlayerStartLoc) * 0.05f;
+			if (ShoreScore < Best)
+			{
+				Best = ShoreScore;
+				Focus = Rocks[i].Center;
+			}
+		}
+		FVector Inland = PlayerStartLoc - LakeCenter;
+		Inland.Z = 0.f;
+		Inland = Inland.GetSafeNormal();
+		if (Inland.IsNearlyZero())
+		{
+			Inland = FVector(0.f, -1.f, 0.f);
+		}
+		const FVector AlongShore = FVector(-Inland.Y, Inland.X, 0.f); // parallel to shore
+		FVector CamXY = Focus + Inland * 280.f;
+		CamXY = SnapGroundZ(World, CamXY, WaterZ + 20.f);
+		const FVector CamLoc(CamXY.X, CamXY.Y, CamXY.Z + 170.f);
+		const FVector LookAt = Focus + AlongShore * 200.f;
+		PlaceCameraLookAt(World, PC, FVector(LookAt.X, LookAt.Y, CamLoc.Z - 20.f), CamLoc);
+		OutNote = FString::Printf(TEXT("shore lookAlong focus=(%.0f,%.0f,%.0f)%s"),
+			Focus.X, Focus.Y, Focus.Z, b1080 ? TEXT(" res=1080") : TEXT(" res=720"));
+		return true;
+	}
+	case EStep::DockClose:
+	{
+		ABoatDock* Dock = ABoatDock::FindNearest(World, PlayerStartLoc, 200000.f);
+		if (!Dock)
+		{
+			OutNote = TEXT("no BoatDock");
+			return false;
+		}
+		const FBox Bounds = Dock->GetDockBounds();
+		const FVector Center = Bounds.IsValid ? Bounds.GetCenter() : Dock->GetActorLocation();
+		FVector Inland = PlayerStartLoc - Center;
+		Inland.Z = 0.f;
+		Inland = Inland.GetSafeNormal();
+		if (Inland.IsNearlyZero())
+		{
+			Inland = FVector(0.f, -1.f, 0.f);
+		}
+		FVector CamXY = Center + Inland * 220.f;
+		CamXY = SnapGroundZ(World, CamXY, Center.Z);
+		const FVector CamLoc(CamXY.X, CamXY.Y, FMath::Max(CamXY.Z, Center.Z) + 140.f);
+		PlaceCameraLookAt(World, PC, Center + FVector(0.f, 0.f, 40.f), CamLoc);
+		OutNote = FString::Printf(TEXT("dock center=(%.0f,%.0f,%.0f)%s"),
+			Center.X, Center.Y, Center.Z, b1080 ? TEXT(" res=1080") : TEXT(" res=720"));
+		return true;
+	}
+	case EStep::WideLake:
+	{
+		AFishingWater* Water = FindWater();
+		const FVector LakeCenter = Water ? Water->GetActorLocation() : PlayerStartLoc + FVector(0.f, 4000.f, 0.f);
+		FVector CamXY = PlayerStartLoc;
+		CamXY = SnapGroundZ(World, CamXY, PlayerStartLoc.Z);
+		const FVector CamLoc(CamXY.X, CamXY.Y, CamXY.Z + 170.f);
+		const FVector LookAt(LakeCenter.X, LakeCenter.Y, CamLoc.Z + 80.f);
+		PlaceCameraLookAt(World, PC, LookAt, CamLoc);
+		OutNote = FString::Printf(TEXT("wide from start look lake%s"),
+			b1080 ? TEXT(" res=1080") : TEXT(" res=720"));
+		return true;
+	}
+	case EStep::ForestEdge:
+	{
+		using namespace WorldShotPrivate;
+		FVector TreeLoc = FVector::ZeroVector;
+		float BestDist = TNumericLimits<float>::Max();
+		bool bFound = false;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			TInlineComponentArray<UInstancedStaticMeshComponent*> ISMs(*It);
+			for (UInstancedStaticMeshComponent* ISM : ISMs)
+			{
+				if (!ISM || !ISM->GetStaticMesh())
+				{
+					continue;
+				}
+				const FString MeshName = ISM->GetStaticMesh()->GetName();
+				if (!IsTreeMeshName(MeshName))
+				{
+					continue;
+				}
+				const FBoxSphereBounds MeshBounds = ISM->GetStaticMesh()->GetBounds();
+				const int32 Count = ISM->GetInstanceCount();
+				const int32 StepN = FMath::Max(1, Count / 40);
+				for (int32 Idx = 0; Idx < Count; Idx += StepN)
+				{
+					FTransform Xform;
+					if (!ISM->GetInstanceTransform(Idx, Xform, true))
+					{
+						continue;
+					}
+					const FVector Center = Xform.TransformPosition(MeshBounds.Origin);
+					const float D = FVector::DistSquared(PlayerStartLoc, Center);
+					// Prefer trees a bit inland / near start (20–80 m).
+					const float Dist2D = FVector::Dist2D(PlayerStartLoc, Center);
+					if (Dist2D < 1500.f || Dist2D > 9000.f)
+					{
+						continue;
+					}
+					if (D < BestDist)
+					{
+						BestDist = D;
+						TreeLoc = Center;
+						bFound = true;
+					}
+				}
+			}
+		}
+		if (!bFound)
+		{
+			TreeLoc = PlayerStartLoc + FVector(-2500.f, 0.f, 0.f);
+		}
+		FVector CamXY = TreeLoc + (PlayerStartLoc - TreeLoc).GetSafeNormal2D() * 350.f;
+		CamXY = SnapGroundZ(World, CamXY, PlayerStartLoc.Z);
+		const FVector CamLoc(CamXY.X, CamXY.Y, CamXY.Z + 160.f);
+		PlaceCameraLookAt(World, PC, TreeLoc + FVector(0.f, 0.f, 200.f), CamLoc);
+		OutNote = FString::Printf(TEXT("forest tree=(%.0f,%.0f,%.0f) found=%d%s"),
+			TreeLoc.X, TreeLoc.Y, TreeLoc.Z, bFound ? 1 : 0,
+			b1080 ? TEXT(" res=1080") : TEXT(" res=720"));
+		return true;
+	}
+	case EStep::WaterClose:
+	{
+		AFishingWater* Water = FindWater();
+		const float WaterZ = Water ? Water->GetSurfaceWorldZ() : PlayerStartLoc.Z - 40.f;
+		const FVector LakeCenter = Water ? Water->GetActorLocation() : PlayerStartLoc + FVector(0.f, 3000.f, 0.f);
+		FVector ToLake = LakeCenter - PlayerStartLoc;
+		ToLake.Z = 0.f;
+		ToLake = ToLake.GetSafeNormal();
+		if (ToLake.IsNearlyZero())
+		{
+			ToLake = FVector(0.f, 1.f, 0.f);
+		}
+		// Walk toward lake until near the waterline.
+		FVector Shore = PlayerStartLoc;
+		for (float D = 200.f; D <= 4000.f; D += 100.f)
+		{
+			FVector Cand = PlayerStartLoc + ToLake * D;
+			Cand = SnapGroundZ(World, Cand, WaterZ + 10.f);
+			if (Cand.Z <= WaterZ + 25.f)
+			{
+				Shore = Cand;
+				break;
+			}
+			Shore = Cand;
+		}
+		const FVector CamLoc = Shore - ToLake * 80.f + FVector(0.f, 0.f, 90.f);
+		const FVector LookAt = Shore + ToLake * 120.f + FVector(0.f, 0.f, -20.f);
+		PlaceCameraLookAt(World, PC, LookAt, CamLoc);
+		OutNote = FString::Printf(TEXT("water shore=(%.0f,%.0f,%.0f) waterZ=%.0f%s"),
+			Shore.X, Shore.Y, Shore.Z, WaterZ, b1080 ? TEXT(" res=1080") : TEXT(" res=720"));
+		return true;
+	}
+	default:
+		OutNote = TEXT("unknown step");
+		return false;
+	}
+}
+
+bool FWorldStageShotTool::AdvanceAfterShot(double Now)
+{
+	auto Go = [&](EStep Next)
+	{
+		Step = Next;
+		Phase = EPhase::Cleanup;
+		StepStart = Now;
+		FramesInPhase = 0;
+		bSetupDone = false;
+		PendingShotName.Reset();
+	};
+
+	switch (Step)
+	{
+	case EStep::RockA: Go(EStep::RockB); break;
+	case EStep::RockB: Go(EStep::RockC); break;
+	case EStep::RockC: Go(EStep::ShoreRing); break;
+	case EStep::ShoreRing: Go(EStep::DockClose); break;
+	case EStep::DockClose: Go(EStep::WideLake); break;
+	case EStep::WideLake: Go(EStep::ForestEdge); break;
+	case EStep::ForestEdge: Go(EStep::WaterClose); break;
+	case EStep::WaterClose: Go(EStep::RockA_1080); break;
+	case EStep::RockA_1080: Go(EStep::RockB_1080); break;
+	case EStep::RockB_1080: Go(EStep::RockC_1080); break;
+	case EStep::RockC_1080: Go(EStep::ShoreRing_1080); break;
+	case EStep::ShoreRing_1080: Go(EStep::DockClose_1080); break;
+	case EStep::DockClose_1080: Go(EStep::WideLake_1080); break;
+	case EStep::WideLake_1080: Go(EStep::ForestEdge_1080); break;
+	case EStep::ForestEdge_1080: Go(EStep::WaterClose_1080); break;
+	case EStep::WaterClose_1080: Go(EStep::WriteReport); break;
+	default: Go(EStep::WriteReport); break;
+	}
+	return true;
+}
+
+void FWorldStageShotTool::Tick(UFishingComponent* Fish, float /*DeltaTime*/)
+{
+	if (!Fish || !bActive)
+	{
+		return;
+	}
+
+	UWorld* World = Fish->GetWorld();
+	APikeHunterCharacter* Char = Cast<APikeHunterCharacter>(Fish->GetOwner());
+	if (!World || !Char || !Char->HasAuthority())
+	{
+		return;
+	}
+
+	APlayerController* PC = Cast<APlayerController>(Char->GetController());
+	const double Now = World->GetTimeSeconds();
+	++FramesInPhase;
+
+	auto BeginPhase = [&](EPhase Next)
+	{
+		Phase = Next;
+		StepStart = Now;
+		FramesInPhase = 0;
+	};
+
+	if (Step == EStep::Boot)
+	{
+		PlayerStartLoc = Char->GetActorLocation();
+		for (TActorIterator<APlayerStart> It(World); It; ++It)
+		{
+			PlayerStartLoc = It->GetActorLocation();
+			break;
+		}
+		DiscoverRocks(World, PlayerStartLoc);
+		LogRockChecklist();
+		EnsureCamera(World);
+		if (PC && ShotCamera.IsValid())
+		{
+			PC->SetViewTarget(ShotCamera.Get());
+		}
+		// Hide first-person hands / mesh while we use the free camera.
+		if (Char->GetMesh())
+		{
+			Char->GetMesh()->SetHiddenInGame(true);
+		}
+		Fish->NetTest_CancelToIdle();
+		Step = EStep::RockA;
+		Phase = EPhase::Cleanup;
+		StepStart = Now;
+		FramesInPhase = 0;
+		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: boot → world RockA (mode 3)"));
+		return;
+	}
+
+	if (Step == EStep::WriteReport)
+	{
+		if (GWorldShotLogCounter)
+		{
+			MaterialErrors = GWorldShotLogCounter->MaterialErrors;
+			MaterialWarnings = GWorldShotLogCounter->MaterialWarnings;
+			ShaderErrors = GWorldShotLogCounter->ShaderErrors;
+			ShaderWarnings = GWorldShotLogCounter->ShaderWarnings;
+			InstancedUsageWarns = GWorldShotLogCounter->InstancedUsageWarns;
+			if (GLog)
+			{
+				GLog->RemoveOutputDevice(GWorldShotLogCounter.Get());
+			}
+			GWorldShotLogCounter.Reset();
+		}
+		RestoreViewportSize();
+		if (PC)
+		{
+			PC->SetViewTarget(Char);
+		}
+		if (ACameraActor* Cam = ShotCamera.Get())
+		{
+			Cam->Destroy();
+		}
+		ShotCamera.Reset();
+		WriteReportFile();
+		Step = EStep::Done;
+		return;
+	}
+
+	if (Step == EStep::Done)
+	{
+		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: DONE"));
+		bActive = false;
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+
+	switch (Phase)
+	{
+	case EPhase::Cleanup:
+		BeginPhase(EPhase::WaitCleanup);
+		break;
+
+	case EPhase::WaitCleanup:
+		if (FramesInPhase >= 6 && (Now - StepStart) >= 0.3)
+		{
+			BeginPhase(EPhase::Setup);
+		}
+		break;
+
+	case EPhase::Setup:
+	{
+		using namespace WorldShotPrivate;
+		const bool b1080 = Step >= EStep::RockA_1080 && Step <= EStep::WaterClose_1080;
+		const int32 Idx = b1080
+			? (static_cast<int32>(Step) - static_cast<int32>(EStep::RockA_1080))
+			: (static_cast<int32>(Step) - static_cast<int32>(EStep::RockA));
+		PendingShotName = (Idx >= 0 && Idx < 8)
+			? (b1080 ? ShotNames1080[Idx] : ShotNames720[Idx])
+			: TEXT("w_unknown");
+		bPendingReadyOk = StageScene(Fish, Char, PendingReadyNote);
+		LogReady(*PendingShotName, bPendingReadyOk, PendingReadyNote);
+		bSetupDone = true;
+		BeginPhase(EPhase::Settle);
+		break;
+	}
+
+	case EPhase::Settle:
+		if (FramesInPhase >= 20 && (Now - StepStart) >= 0.4)
+		{
+			BeginPhase(EPhase::Fire);
+		}
+		break;
+
+	case EPhase::Fire:
+		TakeShot(World, *PendingShotName);
+		BeginPhase(EPhase::WaitCapture);
+		break;
+
+	case EPhase::WaitCapture:
+		if (!FScreenshotRequest::IsScreenshotRequested())
+		{
+			BeginPhase(EPhase::WaitExtra);
+		}
+		else if ((Now - StepStart) > 8.0)
+		{
+			UE_LOG(LogPikeShots, Warning, TEXT("ShotTool: WARNING screenshot timeout %s"), *PendingShotName);
+			BeginPhase(EPhase::WaitExtra);
+		}
+		break;
+
+	case EPhase::WaitExtra:
+		if (FramesInPhase >= 3)
+		{
+			AppendRecord(*PendingShotName, bPendingReadyOk, PendingReadyNote);
+			AdvanceAfterShot(Now);
+		}
+		break;
+	}
+}
+
+FWorldStageShotTool& PikeGetWorldStageShotTool()
+{
+	return GWorldStageShots;
+}
+
+void PikeTryStartWorldStageShots(UFishingComponent* Fish)
+{
+	if (CVarPikeShots.GetValueOnGameThread() != 3)
+	{
+		return;
+	}
+	if (!GWorldStageShots.bActive && Fish && Fish->GetOwner() && Fish->GetOwner()->HasAuthority())
+	{
+		GWorldStageShots.Reset();
+		GWorldStageShots.bActive = true;
+		GWorldStageShots.StepStart = Fish->GetWorld() ? Fish->GetWorld()->GetTimeSeconds() : 0.0;
+		IFileManager::Get().MakeDirectory(*StageShotsDir(), true);
+		if (!GWorldShotLogCounter)
+		{
+			GWorldShotLogCounter = MakeUnique<FWorldShotLogCounter>();
+			if (GLog)
+			{
+				GLog->AddOutputDevice(GWorldShotLogCounter.Get());
+			}
+		}
+		UE_LOG(LogPikeShots, Log, TEXT("ShotTool: starting world close-up screenshots (mode 3)"));
 	}
 }
 

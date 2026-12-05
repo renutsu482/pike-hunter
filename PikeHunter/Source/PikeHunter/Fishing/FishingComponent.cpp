@@ -17423,6 +17423,11 @@ void UFishingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	{
 		PikeGetStageShotTool().Tick(this, DeltaTime);
 	}
+	PikeTryStartWorldStageShots(this);
+	if (PikeGetWorldStageShotTool().bActive)
+	{
+		PikeGetWorldStageShotTool().Tick(this, DeltaTime);
+	}
 
 	if (OwnerPawn && OwnerPawn->HasAuthority() && OwnerPawn->IsPlayerControlled() && !bAutoTestFinished)
 	{

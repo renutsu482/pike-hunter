@@ -1,4 +1,4 @@
-// Pike Hunter - non-shipping staged screenshot tool (pike.shots 1 = lake, 2 = main menu).
+// Pike Hunter - non-shipping staged screenshot tool (pike.shots 1 = lake, 2 = main menu, 3 = world close-ups).
 
 #pragma once
 
@@ -14,6 +14,8 @@ class UFishingComponent;
 class APikeHunterCharacter;
 class AMainMenuPlayerController;
 class UMainMenuWidget;
+class ACameraActor;
+class UInstancedStaticMeshComponent;
 
 /** Drive pike.shots 1 staging from the fishing component tick. */
 struct FStageShotTool
@@ -200,5 +202,94 @@ struct FMenuStageShotTool
 FMenuStageShotTool& PikeGetMenuStageShotTool();
 void PikeTryStartMenuStageShots(AMainMenuPlayerController* PC);
 void PikeTickMenuStageShots(AMainMenuPlayerController* PC, float DeltaTime);
+
+/** Drive pike.shots 3 world close-ups (rocks / shore / dock / forest / water) from FishingComponent. */
+struct FWorldStageShotTool
+{
+	enum class EStep : uint8
+	{
+		Boot = 0,
+		RockA,
+		RockB,
+		RockC,
+		ShoreRing,
+		DockClose,
+		WideLake,
+		ForestEdge,
+		WaterClose,
+		// Second pass at 1920x1080 (same scenes).
+		RockA_1080,
+		RockB_1080,
+		RockC_1080,
+		ShoreRing_1080,
+		DockClose_1080,
+		WideLake_1080,
+		ForestEdge_1080,
+		WaterClose_1080,
+		WriteReport,
+		Done
+	};
+
+	enum class EPhase : uint8
+	{
+		Cleanup = 0,
+		WaitCleanup,
+		Setup,
+		Settle,
+		Fire,
+		WaitCapture,
+		WaitExtra
+	};
+
+	struct FRockPick
+	{
+		FString MeshName;
+		FVector Center = FVector::ZeroVector;
+		FVector Scale = FVector::OneVector;
+		FVector BoxExtent = FVector::ZeroVector;
+		float CamDistCm = 300.f;
+		bool bValid = false;
+	};
+
+	EStep Step = EStep::Boot;
+	EPhase Phase = EPhase::Cleanup;
+	double StepStart = 0.0;
+	int32 FramesInPhase = 0;
+	bool bActive = false;
+	bool bSetupDone = false;
+	TArray<FStageShotTool::FShotRecord> Records;
+	FString LastShotPath;
+	FString PendingShotName;
+	FString PendingReadyNote;
+	bool bPendingReadyOk = false;
+	FVector2D PrevViewportSize = FVector2D::ZeroVector;
+	bool bResizedFor1080 = false;
+	TWeakObjectPtr<ACameraActor> ShotCamera;
+	FVector PlayerStartLoc = FVector::ZeroVector;
+	FRockPick Rocks[3];
+	int32 MaterialErrors = 0;
+	int32 MaterialWarnings = 0;
+	int32 ShaderErrors = 0;
+	int32 ShaderWarnings = 0;
+	int32 InstancedUsageWarns = 0;
+
+	void Reset();
+	void Tick(UFishingComponent* Fish, float DeltaTime);
+	bool TakeShot(UWorld* World, const TCHAR* Name);
+	void LogReady(const TCHAR* Scene, bool bOk, const FString& Detail);
+	void AppendRecord(const TCHAR* Name, bool bOk, const FString& Note);
+	void WriteReportFile() const;
+	bool AdvanceAfterShot(double Now);
+	void RestoreViewportSize();
+	void EnsureCamera(UWorld* World);
+	void PlaceCameraLookAt(UWorld* World, APlayerController* PC, const FVector& LookAt, const FVector& CamLoc);
+	void DiscoverRocks(UWorld* World, const FVector& Origin);
+	void LogRockChecklist() const;
+	bool StageScene(UFishingComponent* Fish, APikeHunterCharacter* Char, FString& OutNote);
+	FVector SnapGroundZ(UWorld* World, FVector Loc, float FallbackZ) const;
+};
+
+FWorldStageShotTool& PikeGetWorldStageShotTool();
+void PikeTryStartWorldStageShots(UFishingComponent* Fish);
 
 #endif

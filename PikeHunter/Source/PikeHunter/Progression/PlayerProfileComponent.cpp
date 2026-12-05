@@ -89,6 +89,11 @@ namespace PlayerProfilePrivate
 		return ParseAutoTestCVar(TEXT("pike.net.autotest"));
 	}
 
+	int32 GetShotsMode()
+	{
+		return ParseAutoTestCVar(TEXT("pike.shots"));
+	}
+
 	FString PlayerLabel(const AActor* Owner)
 	{
 		if (const APawn* Pawn = Cast<APawn>(Owner))
@@ -275,8 +280,10 @@ void UPlayerProfileComponent::BeginPlay()
 #if !UE_BUILD_SHIPPING
 				// Autotest needs the raw saved LastLakeId (e.g. mode 23). Syncing from the
 				// current map would overwrite lake_02 with lake_01. Mode 37 calls Sync explicitly.
+				// Stage shots also pin -Map and must not rewrite the player's LastLakeId.
 				if (PlayerProfilePrivate::GetAutoTestMode() <= 0
-					&& PlayerProfilePrivate::GetNetAutoTestMode() <= 0)
+					&& PlayerProfilePrivate::GetNetAutoTestMode() <= 0
+					&& PlayerProfilePrivate::GetShotsMode() <= 0)
 #endif
 				{
 					SyncLastLakeIdFromWorld();
@@ -825,8 +832,10 @@ bool UPlayerProfileComponent::TryStartupLakeTravel()
 	}
 
 	if (PlayerProfilePrivate::GetAutoTestMode() > 0
-		|| PlayerProfilePrivate::GetNetAutoTestMode() > 0)
+		|| PlayerProfilePrivate::GetNetAutoTestMode() > 0
+		|| PlayerProfilePrivate::GetShotsMode() > 0)
 	{
+		// Autotest / stage-shot runs pin the -Map they launched with; do not redirect.
 		return false;
 	}
 

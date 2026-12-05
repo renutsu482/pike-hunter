@@ -1,7 +1,7 @@
 # STATUS: Pike Hunter
 
 Son güncelleme: 2026-12-05
-**Mevcut faz: Recep'in ilk oynanış testi sonrası düzeltme programı (Faz 7–13, bkz. `docs/POLISH_PLAN.md`). Bitti: Faz 7–14.9, **15.1–15.7**. 15.7: mod 52 WALK artık RockCollisionProxy (ISM pawn Ignore beklenen); üç gölde OK; mod 74 OK. Menü boşlukları yerelleştirildi (LangTab/ControlsTab/ApplySave + shop/journal); ayarlar paneli 1400 design (~%55+); mod 69 OK (437 çeviri). `pike.shots 2` TR/EN m01/m03 `Saved/StageShots/lang/` (m03 TR: Dil/Kontroller/Uygula / Kaydet). Regresyon: mod 3 `Landed 59.3 sn` +21/+67; 51–75 OK (64 CALMAUDIO OK, 60 MAINMENU, 75 PLAYBOT). Sürüyor: dünya ışık/sis, göl 2/3 su, Steam.**
+**Mevcut faz: Recep'in ilk oynanış testi sonrası düzeltme programı (Faz 7–13, bkz. `docs/POLISH_PLAN.md`). Bitti: Faz 7–14.9, **15.1–15.8**. 15.8: `pike.shots 3` dünya yakın çekimleri (w01–w06 + `_1080`, üç göl, `Saved/StageShots/`, materyal hata 0); `pike.shots` iken LastLakeId travel yok. Regresyon: mod 3 `Landed 59.3 sn` +21/+67; 52/74/75 üç gölde OK (proxy değişmedi). FPS lake_01 ~82 (12.3 ms), lake_03 ~92 (10.9 ms); önceki ~105'ten ~2–3 ms fark, >10 ms düşüş yok. Sürüyor: dünya ışık/sis, göl 2/3 su, Steam.**
 
 ## Faz 0 özeti (bitti)
 Bitti ölçütü (GDD): boş sahnede yürüyen/bakan karakter, 60 FPS, repo hazır. Üçü de sağlandı.
